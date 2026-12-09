@@ -4,6 +4,8 @@ import { colName, parseRef, rewriteFormula, stringLiterals, tokenizeFormula } fr
 import { relsPartFor, resolveTarget, sourceOfRels } from './package.ts';
 import { DOCX_POLICY, findRule, globToRegExp, isMacroPart, normalizePartName, PPTX_POLICY, XLSX_POLICY } from './policy.ts';
 import { decodeXstr, distributeEdits, encodeXstr, type Piece } from './xmlpart.ts';
+import { SkipFileError } from '../../types.ts';
+import { ZIP_LIMITS } from '../zipio.ts';
 import { crc32, inflateEntry, readZip, writeZip } from './zip.ts';
 
 describe('zip', () => {
@@ -13,8 +15,26 @@ describe('zip', () => {
     expect(entries.map((e) => e.name)).toEqual(['[Content_Types].xml', 'a/b.xml', 'c.bin']);
     expect(new TextDecoder().decode(inflateEntry(entries[1]!))).toBe('<b>Ä</b>');
     const again = readZip(writeZip(entries));
-    expect(again.map((e) => [e.name, e.crc, e.compressedSize])).toEqual(entries.map((e) => [e.name, e.crc, e.compressedSize]));
+    expect(again.map((e) => [e.name, e.crc, e.csize])).toEqual(entries.map((e) => [e.name, e.crc, e.csize]));
     expect(crc32(strToU8('123456789'))).toBe(0xcbf43926);
+  });
+
+  it('has the ZIP limits and checks every CRC, with Office reasons', () => {
+    const bomb = zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'xl/sharedStrings.xml': new Uint8Array(ZIP_LIMITS.ratioMinSize * 4) }, { level: 9 });
+    expect(() => readZip(bomb)).toThrow(expect.objectContaining({ reason: 'too-large' }));
+    const z = zipSync({ 'a.xml': strToU8('<a>Anna</a>') }, { level: 0 });
+    // flip one stored byte: the content no longer matches its CRC
+    const at = Buffer.from(z).indexOf('<a>Anna') + 3;
+    z[at] = 0x42;
+    const err = (() => {
+      try {
+        inflateEntry(readZip(z)[0]!);
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect(err).toBeInstanceOf(SkipFileError);
+    expect((err as SkipFileError).reason).toBe('corrupt');
   });
 });
 

@@ -8,6 +8,7 @@ import { CONTENT_TYPES, OoxmlPackage, parseRels, relType, sourceOfRels } from '.
 import { appUnits, chartUnits, coreUnits, drawingUnits, emitUnits, genericUnits, relsUnits, vmlUnits } from './parts.ts';
 import { DROPPED_RELATIONSHIP_TYPES, findRule, isMacroPart, type PartKind, type PartRule } from './policy.ts';
 import type { Unit, XmlPart } from './xmlpart.ts';
+import { IMAGE_EXT } from '../media.ts';
 import { isCompoundFile, isZip } from './zip.ts';
 
 export type PartProcessor = (px: XmlPart, pkg: OoxmlPackage, ctx: HandlerContext) => Unit[];
@@ -40,7 +41,6 @@ export const SHARED_PROCESSORS: Partial<Record<PartKind, PartProcessor>> = {
   generic: (px) => genericUnits(px),
 };
 
-const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'jpe', 'jfif', 'gif', 'bmp', 'dib', 'tif', 'tiff', 'emf', 'wmf', 'emz', 'wmz', 'svg', 'wdp', 'jxr', 'hdp', 'ico', 'pict', 'pct', 'webp']);
 
 export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
   const exts = new Set(format.extensions);
