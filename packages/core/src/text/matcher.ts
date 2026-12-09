@@ -53,6 +53,14 @@ function lowerChar(ch: string): string {
   return l.length === ch.length ? l : ch;
 }
 
+// lowercase of one BMP unit that is not a surrogate (0: not yet known)
+const lowerCache = new Uint16Array(65536);
+function lowerUnit(c: number): number {
+  let l = lowerCache[c]!;
+  if (!l) lowerCache[c] = l = lowerChar(String.fromCharCode(c)).charCodeAt(0);
+  return l;
+}
+
 let lastText: string | undefined;
 let lastFolded: Folded | undefined;
 
@@ -65,22 +73,17 @@ export function fold(text: string): Folded {
   let from = new Int32Array(cap);
   let to = new Int32Array(cap);
   let len = 0;
-  const push = (u: number, a: number, b: number) => {
-    if (len === cap) {
-      cap *= 2;
-      const u2 = new Uint16Array(cap);
-      u2.set(units);
-      units = u2;
-      const f2 = new Int32Array(cap);
-      f2.set(from);
-      from = f2;
-      const t2 = new Int32Array(cap);
-      t2.set(to);
-      to = t2;
-    }
-    units[len] = u;
-    from[len] = a;
-    to[len++] = b;
+  const grow = () => {
+    cap *= 2;
+    const u2 = new Uint16Array(cap);
+    u2.set(units);
+    units = u2;
+    const f2 = new Int32Array(cap);
+    f2.set(from);
+    from = f2;
+    const t2 = new Int32Array(cap);
+    t2.set(to);
+    to = t2;
   };
   let i = 0;
   while (i < n) {
@@ -92,7 +95,10 @@ export function fold(text: string): Folded {
         if (!isSpace(d) && !isDrop(d)) break;
         j++;
       }
-      push(0x20, i, j);
+      if (len === cap) grow();
+      units[len] = 0x20;
+      from[len] = i;
+      to[len++] = j;
       i = j;
       continue;
     }
@@ -100,9 +106,12 @@ export function fold(text: string): Folded {
       i++;
       continue;
     }
-    // ASCII without a combining mark after it: lowercase in place
-    if (c < 0x80 && !(i + 1 < n && isMarkAt(text, i + 1))) {
-      push(c >= 0x41 && c <= 0x5a ? c + 0x20 : c, i, i + 1);
+    // one BMP unit without a combining mark after it: lowercase on its own
+    if ((c < 0xd800 || c > 0xdfff) && !(i + 1 < n && isMarkAt(text, i + 1))) {
+      if (len === cap) grow();
+      units[len] = c < 0x80 ? (c >= 0x41 && c <= 0x5a ? c + 0x20 : c) : lowerUnit(c);
+      from[len] = i;
+      to[len++] = i + 1;
       i++;
       continue;
     }
@@ -118,7 +127,12 @@ export function fold(text: string): Folded {
     const composed = ch.length > 1 ? ch.normalize('NFC') : ch;
     for (const cc of composed) {
       const l = lowerChar(cc);
-      for (let k = 0; k < l.length; k++) push(l.charCodeAt(k), i, j);
+      for (let k = 0; k < l.length; k++) {
+        if (len === cap) grow();
+        units[len] = l.charCodeAt(k);
+        from[len] = i;
+        to[len++] = j;
+      }
     }
     i = j;
   }
