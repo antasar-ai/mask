@@ -75,8 +75,9 @@ function loadModel(): Promise<NerModel | undefined> {
       post({ type: 'progress', phase: 'model', done: loaded, total });
       if (total && loaded >= total) post({ type: 'progress', phase: 'prepare', done: 0, total: 1 });
     };
-    const wasmPaths = { mjs: `${BASE}ort/ort-wasm-simd-threaded.asyncify.mjs`, wasm: `${BASE}ort/ort-wasm-simd-threaded.asyncify.wasm` };
-    // threads need a cross-origin isolated page (the app's headers make it one)
+    const wasmPaths = { mjs: `${BASE}ort/ort-wasm-simd-threaded.mjs`, wasm: `${BASE}ort/ort-wasm-simd-threaded.wasm` };
+    // threads need a cross-origin isolated page and runtime files (the app's headers make them so);
+    // four is the measured best on a 10-core laptop: eight are slower
     const numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1)) : 1;
     const m = await PiiModel.load({ localModelPath: `${BASE}models/`, wasmPaths, onLoad, numThreads, device: 'wasm' });
     post({ type: 'model', device: `wasm×${numThreads}` });

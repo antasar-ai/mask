@@ -49,7 +49,9 @@ function localAssets(): Plugin {
       }
       res.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream');
       res.setHeader('Content-Length', String(statSync(file).size));
-      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      // all of them, as in production: the runtime's thread workers start from /ort/ and get shared memory
+      // only when their own script is cross-origin isolated too; without COEP they wait forever
+      for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
       createReadStream(file).pipe(res);
       return;
     }
@@ -60,11 +62,12 @@ function localAssets(): Plugin {
     configureServer: (s) => void s.middlewares.use(middleware),
     configurePreviewServer: (s) => void s.middlewares.use(middleware),
     generateBundle() {
-      // word lists and the runtime ship with the app; the model does not (about 0.8 GB)
+      // word lists and the runtime ship with the app; the model does not (309 MB)
       for (const prefix of ['/data/', '/ort/']) {
         const dir = MOUNTS[prefix]!();
         for (const name of readdirSync(dir)) {
-          if (prefix === '/ort/' && !/^ort-wasm-simd-threaded\.asyncify\.(mjs|wasm)$/.test(name)) continue;
+          // the plain threaded build: CPU only, half the size of the asyncify build WebGPU would need
+          if (prefix === '/ort/' && !/^ort-wasm-simd-threaded\.(mjs|wasm)$/.test(name)) continue;
           if (prefix === '/data/' && !/\.(json|txt)$/.test(name)) continue;
           this.emitFile({ type: 'asset', fileName: `${prefix.slice(1)}${name}`, source: readFileSync(join(dir, name)) });
         }

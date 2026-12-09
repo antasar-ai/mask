@@ -118,9 +118,9 @@ export class PiiModel implements NerModel {
     });
     // windows of similar length share a padded batch; texts never share a window
     const order = windows.map((_, k) => k).sort((a, b) => windows[b]!.e - windows[b]!.s - (windows[a]!.e - windows[a]!.s));
-    const left = new Int32Array(texts.length);
-    for (const w of windows) left[w.text]!++;
-    let done = texts.length - new Set(windows.map((w) => w.text)).size;
+    // progress in tokens read, so it moves evenly: texts finish late, as their windows are sorted by length
+    const work = windows.reduce((n, x) => n + x.e - x.s, 0);
+    let worked = 0;
     for (let w = 0; w < order.length; ) {
       const L = windows[order[w]!]!.e - windows[order[w]!]!.s + 2;
       const batch: (typeof windows)[number][] = [];
@@ -145,8 +145,9 @@ export class PiiModel implements NerModel {
           }
           cnt[b.text]![c]!++;
         }
-        if (--left[b.text]! === 0) onProgress?.(++done, texts.length);
+        worked += b.e - b.s;
       });
+      onProgress?.(worked, work);
     }
     return texts.map((text, i) => this.words(text, acc[i]!, cnt[i]!, bmass[i]!));
   }

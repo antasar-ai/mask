@@ -118,6 +118,15 @@ export interface Question {
 }
 
 
+// formats found by their first bytes: such a file that no handler takes is damaged, not of an unknown kind
+const BY_CONTENT = new Set(['docx', 'docm', 'dotx', 'dotm', 'xlsx', 'xlsm', 'xltx', 'xltm', 'pptx', 'pptm', 'potx', 'potm', 'pdf', 'msg']);
+
+/** Why no handler takes a file: an Office file, PDF or Outlook mail whose bytes are not one is damaged. */
+function noHandler(path: string): [SkipReason, string?] {
+  const ext = extOf(path);
+  return BY_CONTENT.has(ext) ? ['error', `The file is damaged: it does not open as a .${ext} file`] : ['unsupported'];
+}
+
 export class MaskJob {
   readonly lex: Lexicon;
   readonly handlers: HandlerRegistry;
@@ -171,7 +180,7 @@ export class MaskJob {
     });
     const bytes = await file.read();
     const h = this.handlers.find(file.path, bytes);
-    if (!h) return this.skip(file.path, 'unsupported');
+    if (!h) return this.skip(file.path, ...noHandler(file.path));
     const issues: FileIssue[] = [];
     const rewrite: Rewrite = (seg: Segment) => {
       if (seg.ctx.kind === 'file-name') this.scanner.fileName(seg.text, file.path);
@@ -199,8 +208,13 @@ export class MaskJob {
   async classify(model: NerModel | undefined, onProgress?: (done: number, total: number) => void): Promise<void> {
     if (this.options.detection === 'thorough' && model) {
       const small = this.scanner.texts.length > 0 && !this.scanner.overBudget;
-      if (small) await classifyFullText(this.scanner, model, this.options.threshold, onProgress);
-      await classifyCandidates(this.scanner, model, onProgress);
+      // one progress over both reads, in characters; the second read's size is known only after the first
+      let base = 0;
+      let last = 0;
+      const report = onProgress && ((d: number, t: number) => ((last = t), onProgress(base + d, base + t)));
+      if (small) await classifyFullText(this.scanner, model, this.options.threshold, report);
+      base += last;
+      await classifyCandidates(this.scanner, model, report);
     }
     decide(this.scanner, {
       detection: this.options.detection === 'thorough' && model ? 'thorough' : 'basic',
@@ -341,7 +355,7 @@ export class MaskJob {
     const skipped = (reason: SkipReason, detail?: string, issues: FileIssue[] = []): FileOutcome => ({ result: { path: file.path, status: 'skipped', reason, detail, issues } });
     const bytes = await file.read();
     const h = this.handlers.find(file.path, bytes);
-    if (!h) return skipped('unsupported');
+    if (!h) return skipped(...noHandler(file.path));
     const m = this.getMasker();
     const issues: FileIssue[] = [];
     let replacements = 0;

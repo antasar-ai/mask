@@ -93,6 +93,10 @@ export function parsePersonName(raw: string, lex: Lexicon): ParsedName | undefin
   if (rest.length === 0 || rest.length > 5) return undefined;
   // all lowercase ordinary words: not a name
   if (rest.every((t) => !isCapitalized(t)) && rest.every((t) => lex.isWord(t))) return undefined;
+  // a capitalised name has no lowercase word but a particle: "This is the Author" is a sentence
+  if (rest.some(isCapitalized) && rest.some((t) => !isCapitalized(t) && !isParticle(t))) return undefined;
+  // only dictionary words and no known name: "Slide Number", "Your User Name", "SERVER" (Koch, Rose stay names)
+  if (rest.every((t) => lex.isWord(t) && !lex.isLexiconName(t))) return undefined;
   if (rest.length === 1) {
     const t = rest[0]!;
     if (t.length < 2) return undefined;

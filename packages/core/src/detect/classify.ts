@@ -16,9 +16,10 @@ export interface NerSpan {
   soft?: boolean;
 }
 
-/** A token classifier that runs on this machine. The app wraps OpenAI Privacy Filter; tests use fakes. */
+/** A token classifier that runs on this machine. The app wraps a multilingual PII model; tests use fakes. */
 export interface NerModel {
   readonly id: string;
+  /** onProgress: how far this call is, done of total in any unit (the app's model counts tokens). */
   detect(texts: string[], onProgress?: (done: number, total: number) => void): Promise<NerSpan[][]>;
 }
 
@@ -39,16 +40,24 @@ const CONTEXTS_PER_CANDIDATE = 6;
 const DETECT_CHUNK = 2000;
 const DETECT_CHARS = 200_000;
 
-async function detectInChunks(model: NerModel, texts: string[], onProgress?: (done: number, total: number) => void): Promise<NerSpan[][]> {
+/** Progress of the model step in characters read: done and total over all calls of one job. */
+export type Progress = (done: number, total: number) => void;
+
+/** Reports a part of the work as characters: `before` are done, `size` are in this part, `total` in all. */
+const part = (onProgress: Progress | undefined, before: number, size: number, total: number) =>
+  onProgress && ((d: number, t: number) => onProgress(Math.round(before + (t ? (size * d) / t : size)), total));
+
+async function detectInChunks(model: NerModel, texts: string[], onProgress?: Progress): Promise<NerSpan[][]> {
   const out: NerSpan[][] = [];
-  for (let at = 0; at < texts.length; ) {
+  const total = texts.reduce((n, t) => n + t.length, 0);
+  for (let at = 0, before = 0; at < texts.length; ) {
     // at most DETECT_CHUNK texts and DETECT_CHARS characters per call: the decoder keeps a few numbers per character
     let end = at + 1;
-    for (let chars = texts[at]!.length; end < texts.length && end - at < DETECT_CHUNK && chars + texts[end]!.length <= DETECT_CHARS; end++) chars += texts[end]!.length;
-    const part = texts.slice(at, end);
-    const from = at;
-    const res = await model.detect(part, onProgress && ((done) => onProgress(from + done, texts.length)));
-    for (let i = 0; i < part.length; i++) out.push(res[i] ?? []);
+    let chars = texts[at]!.length;
+    for (; end < texts.length && end - at < DETECT_CHUNK && chars + texts[end]!.length <= DETECT_CHARS; end++) chars += texts[end]!.length;
+    const res = await model.detect(texts.slice(at, end), part(onProgress, before, chars, total));
+    for (let i = at; i < end; i++) out.push(res[i - at] ?? []);
+    before += chars;
     at = end;
   }
   return out;
@@ -60,12 +69,18 @@ const DOC_CHARS = 100_000;
 /**
  * The model reads each file as one text and the spans go back to the pieces they fall in: a name is easier to see
  * with the page around it ("- Okonkwo hat die Matrix abgestimmt" alone reads as nothing, in the report as a person).
+ * A piece seen before (a status, a repeated cell, a quoted mail) is read once and gets the spans of its first time.
  */
-async function detectInFiles(model: NerModel, pieces: { text: string; path: string }[], onProgress?: (done: number, total: number) => void): Promise<NerSpan[][]> {
-  const docs: { text: string; at: number[]; piece: number[] }[] = [];
+async function detectInFiles(model: NerModel, pieces: { text: string; path: string }[], onProgress?: Progress): Promise<NerSpan[][]> {
+  const docs: { text: string; at: number[]; piece: number[]; path: string }[] = [];
   let doc: (typeof docs)[number] | undefined;
+  const first = new Map<string, number>();
+  const same: number[] = [];
   pieces.forEach((p, i) => {
-    if (!doc || pieces[i - 1]!.path !== p.path || doc.text.length + p.text.length > DOC_CHARS) docs.push((doc = { text: '', at: [], piece: [] }));
+    const seen = first.get(p.text);
+    if (seen !== undefined) return void (same[i] = seen);
+    first.set(p.text, i);
+    if (!doc || doc.path !== p.path || doc.text.length + p.text.length > DOC_CHARS) docs.push((doc = { text: '', at: [], piece: [], path: p.path }));
     if (doc.text) doc.text += '\n\n';
     doc.at.push(doc.text.length);
     doc.piece.push(i);
@@ -88,6 +103,7 @@ async function detectInFiles(model: NerModel, pieces: { text: string; path: stri
       out[i]!.push({ ...s, start: s.start - d.at[lo]!, end: s.end - d.at[lo]! });
     }
   });
+  same.forEach((k, i) => (out[i] = out[k]!));
   return out;
 }
 
@@ -102,7 +118,11 @@ function open(scanner: Scanner): Candidate[] {
   });
 }
 
-export async function classifyCandidates(scanner: Scanner, model: NerModel, onProgress?: (done: number, total: number) => void): Promise<void> {
+/**
+ * The model reads each open candidate in a few of its contexts. Also after a full read: a short context is a
+ * second look that finds names the long text hid (GermEval: 20 of 895 more).
+ */
+export async function classifyCandidates(scanner: Scanner, model: NerModel, onProgress?: Progress): Promise<void> {
   const cands = open(scanner);
   const texts: string[] = [];
   const owners: { cand: Candidate; at: number; len: number }[] = [];
@@ -160,7 +180,8 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex'], sure = fals
     // Papadakis's team: the possessive ends the name
     const w = word.replace(/['’]s$/, '');
     if (!w) break;
-    if (!out.length && HONORIFIC.test(w)) continue;
+    // "Herrn Quaschning", "mit Mai Linh": a title or a protected word (a month) before the name is no part of it
+    if (!out.length && (HONORIFIC.test(w) || lex.isNeverMask(w))) continue;
     if (LABEL.test(w) || lex.isNeverMask(w) || (lex.isCity(w) && !lex.isLexiconName(w))) break;
     const particle = out.length > 0 && isParticle(w);
     const shortCaps = w.length <= 4 && w === w.toUpperCase() && !lex.isLexiconName(w); // TPL, PMO, KM
@@ -175,7 +196,7 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex'], sure = fals
 }
 
 /** Small jobs: the model reads all running text once, for names in places no rule covers. */
-export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: (done: number, total: number) => void): Promise<void> {
+export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: Progress): Promise<void> {
   const texts = scanner.texts.map((t) => t.text);
   if (!texts.length) return;
   const results = await detectInFiles(model, scanner.texts, onProgress);

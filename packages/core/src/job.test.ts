@@ -175,6 +175,14 @@ describe('MaskJob without the model', () => {
     expect(r.status).toBe('skipped');
     expect(r.reason).toBe('image');
   });
+
+  it('calls a damaged Word file damaged and an unknown file unsupported', async () => {
+    const job = new MaskJob(testLexicon(), registry());
+    const junk = new Uint8Array(600).fill(7);
+    const damaged = await job.scanFile({ path: 'Bericht.docx', size: 600, read: async () => junk });
+    expect([damaged.reason, damaged.detail]).toEqual(['error', 'The file is damaged: it does not open as a .docx file']);
+    expect((await job.scanFile({ path: 'daten.bin', size: 600, read: async () => junk })).reason).toBe('unsupported');
+  });
 });
 
 describe('MaskJob with a model', () => {
