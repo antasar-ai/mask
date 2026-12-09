@@ -58,6 +58,8 @@ export interface NameToken {
   decision: Decision;
   /** Set when the user answered a question about it. */
   answered?: boolean;
+  /** Every spelling seen: Gülsoy from a header, guelsoy from an address. */
+  variants: Set<string>;
 }
 
 export interface OrgEntry {
@@ -92,6 +94,8 @@ export interface LiteralEntry {
 export interface PairEntry {
   first: string;
   last: string;
+  /** The surname as written, with particles and hyphens: van Loon, Middendorf-Hüls. */
+  lastFull: string;
   mentions: number;
 }
 
@@ -104,6 +108,10 @@ export class Register {
   readonly orgs = new Map<string, OrgEntry>();
   readonly literals = new Map<string, LiteralEntry>();
   readonly pairs = new Map<string, PairEntry>();
+  /** Surnames with particles or hyphens, as written: van den Berg, Braun-Falck. */
+  readonly phrases = new Map<string, string>();
+  /** Initials seen where a person belongs (a Kürzel column, an owner cell): AK, YK. */
+  readonly initials = new Set<string>();
   /** Words the user told us never to mask. */
   readonly kept = new Set<string>();
 
@@ -112,26 +120,35 @@ export class Register {
   }
 
   addName(first: string | undefined, last: string | undefined, source: Source, confidence: number, ctx?: Context) {
-    const f = first ? this.addToken(first, 'first', source, confidence, ctx) : undefined;
+    const paired = !!(first && last);
+    const f = first ? this.addToken(first, 'first', source, confidence, ctx, paired) : undefined;
     // multi-part surnames ("van der Berg", "Müller-Lüdenscheidt") are kept whole and per part
     let l: NameToken | undefined;
     if (last) {
       const bare = last.split(' ').filter((t) => !/^(von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)$/i.test(t)).join(' ');
-      for (const part of bare.split(/[\s-]+/)) if (part.length > 1) l = this.addToken(part, 'last', source, confidence, ctx) ?? l;
+      const parts = bare.split(/[\s-]+/).filter((p) => p.length > 1);
+      for (const part of parts) l = this.addToken(part, 'last', source, confidence, ctx, paired) ?? l;
+      // the whole surname as written, so "van den Berg" is replaced even though "den Berg" reads as a word
+      const whole = last.trim().replace(/\s+/g, ' ');
+      if (l && (whole.includes(" ") || whole.includes("-"))) {
+        if (parts.every((p) => this.last.has(nameKey(p)))) this.phrases.set(nameKey(whole), whole);
+      }
     }
     if (f && l) {
       const key = `${f.key}|${l.key}`;
       const p = this.pairs.get(key);
       if (p) p.mentions++;
-      else this.pairs.set(key, { first: f.text, last: l.text, mentions: 1 });
+      else this.pairs.set(key, { first: f.text, last: l.text, lastFull: (last ?? l.text).trim().replace(/\s+/g, ' '), mentions: 1 });
     }
   }
 
-  addToken(text: string, role: 'first' | 'last', source: Source, confidence: number, ctx?: Context): NameToken | undefined {
+  addToken(text: string, role: 'first' | 'last', source: Source, confidence: number, ctx?: Context, paired = false): NameToken | undefined {
     const t = text.trim().replace(/[.,;:]+$/, '');
     if (t.length < 2 || /\d/.test(t)) return undefined;
     const key = nameKey(t);
-    if (this.kept.has(key) || this.lex.isNeverMask(t) || this.lex.isCity(t)) return undefined;
+    if (this.kept.has(key) || this.lex.isNeverMask(t) || this.lex.isHonorific(t)) return undefined;
+    // a city name is a surname only with strong evidence: Herr Eschenbach, Rami von Eschenbach
+    if (this.lex.isCity(t) && !(confidence >= 0.9 || (paired && confidence >= 0.8))) return undefined;
     const map = role === 'first' ? this.first : this.last;
     let tok = map.get(key);
     if (!tok) {
@@ -147,9 +164,13 @@ export class Register {
         files: new Set(),
         contexts: [],
         decision: 'mask',
+        variants: new Set(),
       };
       map.set(key, tok);
     }
+    tok.variants.add(t);
+    // show the richest spelling: Gülsoy rather than guelsoy, Müller rather than MÜLLER
+    if (richer(t, tok.text)) tok.text = t;
     tok.confidence = Math.max(tok.confidence, confidence);
     tok.sources.add(source);
     tok.mentions++;
@@ -225,6 +246,11 @@ export class Register {
     const o = this.orgs.get(key);
     if (o) o.decision = 'keep';
   }
+}
+
+function richer(a: string, b: string): boolean {
+  const score = (s: string) => (/[^\x00-\x7F]/.test(s) ? 2 : 0) + (/^\p{Lu}\p{Ll}/u.test(s) ? 1 : 0);
+  return score(a) > score(b);
 }
 
 function addContext(list: Context[], ctx: Context) {

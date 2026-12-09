@@ -4,6 +4,7 @@ export * from './formats/encoding.ts';
 export * from './formats/registry.ts';
 export * from './formats/text-family.ts';
 export * from './lexicon.ts';
+export * from './data.ts';
 export * from './text/normalize.ts';
 export * from './text/matcher.ts';
 export * from './detect/patterns.ts';

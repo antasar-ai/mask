@@ -18,6 +18,8 @@ export interface LexiconData {
   surnames: { n: string; w?: boolean }[];
   /** Common German and English words, lowercase. */
   dictionary: string[];
+  /** The most frequent words: a company name made of one of these is only replaced in full. */
+  common?: string[];
   cities: string[];
   neverMask: string[];
   legalForms: string[];
@@ -27,11 +29,19 @@ export interface LexiconData {
   substitutes: SubstitutePools;
 }
 
+const HONORIFICS = new Set(['herr', 'herrn', 'frau', 'hr', 'fr', 'mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'sir', 'madam', 'dame', 'fräulein']);
+
+/** Last parts that make a word read as a surname, not a compound noun. */
+const NAME_HEADS = new Set(
+  'mann manns bach berg berger horst feld felder dorf dorfer hausen häuser hauser heim heimer stein steiner burg burger thal tal hof hofer hoff meier meyer mayer maier bauer brink brock kamp kemper beck born brunn brunner hagen holz huber kötter wald winkel mühle müller schmidt schneider rath roth ried rode scheid haus lein ling eicher bücher bichler wieser hammer hauer macher sieker kötter brügge brügger ahrens dieck diek kötter wedel kirch kircher mund münder wiese wiesen grube gruber reuter reiter lohner bender kotte kotten trupp hövel'.split(' '),
+);
+
 export class Lexicon {
   readonly data: LexiconData;
   private first = new Map<string, Gender>();
   private last = new Set<string>();
   private words = new Set<string>();
+  private common = new Set<string>();
   private cities = new Set<string>();
   private never = new Set<string>();
   private industry = new Set<string>();
@@ -43,11 +53,16 @@ export class Lexicon {
   constructor(data: LexiconData) {
     this.data = data;
     for (const f of data.firstNames) if (!this.first.has(nameKey(f.n))) this.first.set(nameKey(f.n), f.g);
-    for (const s of data.surnames) this.last.add(nameKey(s.n));
+    for (const s of data.surnames) {
+      this.last.add(nameKey(s.n));
+      // Koch, Fischer, Pfeffer: also ordinary words, so only replaced where they read as a name
+      if (s.w) this.words.add(s.n.toLowerCase());
+    }
     for (const w of data.dictionary) {
       const l = w.trim().toLowerCase();
       if (l) this.words.add(l);
     }
+    for (const w of data.common ?? []) this.common.add(w.toLowerCase());
     for (const c of data.cities) this.cities.add(nameKey(c));
     for (const n of data.neverMask) this.never.add(n.trim().toLowerCase());
     for (const w of data.industryWords) this.industry.add(w.toLowerCase());
@@ -80,16 +95,22 @@ export class Lexicon {
   }
 
   /** German compounds: Freigabeprozess = Freigabe + Prozess, Lenkungskreissitzung = Lenkungs-kreis-sitzung. */
+  /**
+   * A German compound of dictionary words (Projektleitung, Abnahmetermin). Parts have at least four
+   * letters, and a compound never ends in a typical surname part: Waltermann, Eschenbach and
+   * Langenhorst are names, not compounds.
+   */
   isCompound(token: string, depth = 0): boolean {
     const w = token.toLowerCase();
-    if (w.length < 7 || depth > 2) return false;
-    for (let i = w.length - 3; i >= 3; i--) {
+    if (w.length < 8 || depth > 2) return false;
+    for (let i = w.length - 4; i >= 4; i--) {
       const right = w.slice(i);
+      if (depth === 0 && NAME_HEADS.has(right)) continue;
       if (!(this.words.has(right) || this.isCompound(right, depth + 1))) continue;
       const left = w.slice(0, i);
       if (this.words.has(left)) return true;
       for (const link of ['s', 'es', 'n', 'en', 'e', 'er']) {
-        if (left.endsWith(link) && left.length - link.length >= 3 && this.words.has(left.slice(0, -link.length))) return true;
+        if (left.endsWith(link) && left.length - link.length >= 4 && this.words.has(left.slice(0, -link.length))) return true;
       }
       if (depth < 2 && this.isCompound(left, depth + 1)) return true;
     }
@@ -97,6 +118,16 @@ export class Lexicon {
   }
 
   /** An ordinary word or compound: not a name candidate unless a name list says otherwise. */
+  /** Among the most frequent words (Stein, Berg, Delta), as opposed to rare ones (Zeta, Helix). */
+  isCommonWord(token: string): boolean {
+    const l = token.toLowerCase();
+    return this.common.size ? this.common.has(l) || this.common.has(foldUmlauts(l)) : this.isWord(token);
+  }
+
+  isHonorific(token: string): boolean {
+    return HONORIFICS.has(token.toLowerCase().replace(/\.$/, ''));
+  }
+
   isOrdinary(token: string): boolean {
     return this.isWord(token) || this.isCompound(token);
   }

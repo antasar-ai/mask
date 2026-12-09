@@ -29,6 +29,8 @@ const ID_RULES: { re: RegExp; cue?: RegExp }[] = [
   { re: /(?<![\p{N}])(?:\d[ -]?){12,18}\d(?![\p{N}])/gu },
 ];
 
+const LOOSE_ID_CUE = /(?:steuer-?id|steuernummer|sozialversicherungs|sv-?nr|personal-?(?:nummer|nr)|pers\.?-?nr|mitarbeiter-?(?:nummer|nr|id)|employee\s*(?:id|no|number)|staff\s*(?:id|no|number)|personnel\s*(?:id|no|number)|kunden-?(?:nummer|nr)|customer\s*(?:id|no|number)|ausweis|passport|reisepass|führerschein|krankenversicherten|versicherungsnummer)/i;
+
 const SECRET_RE = /(?:passwor[dt]|kennwort|pwd|pin|api[-_ ]?key|token|secret|zugangsdaten)\s*[:=]\s*(\S{4,})/gi;
 
 export function findPatterns(text: string): PatternHit[] {
@@ -46,7 +48,11 @@ export function findPatterns(text: string): PatternHit[] {
     for (const m of text.matchAll(rule.re)) {
       const s = m[0].trim();
       const start = m.index + m[0].indexOf(s);
-      if (rule.cue && !rule.cue.test(text.slice(Math.max(0, start - 40), start))) continue;
+      if (rule.cue && !rule.cue.test(text.slice(Math.max(0, start - 40), start))) {
+        // "Personalnummer von Alina Rother lautet PN-556849": cue a few words back, code-like value
+        const near = text.slice(Math.max(0, start - 80), start);
+        if (!(LOOSE_ID_CUE.test(near) && /^(?:[A-Z]{1,4}[-\s]?\d{4,}|\d{6,})$/.test(s))) continue;
+      }
       if (rule === ID_RULES[2] && !luhn(s)) continue;
       hits.push({ type: 'id', start, end: start + s.length, text: s });
     }
@@ -74,7 +80,7 @@ function resolveOverlaps(hits: PatternHit[]): PatternHit[] {
 const DATE_LIKE = /^(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}[./-]\d{1,2}[./-]\d{1,2})$/;
 
 function isPhone(s: string, before: string): boolean {
-  const digits = s.replace(/\D/g, '');
+  const digits = s.replace(/\D/g, '').replace(/^00/, '');
   if (digits.length < 7 || digits.length > 15) return false;
   if (DATE_LIKE.test(s)) return false;
   if (/^\d{1,3}([.,]\d{3})+$/.test(s)) return false; // amount like 1.187.400

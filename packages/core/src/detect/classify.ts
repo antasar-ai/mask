@@ -12,6 +12,8 @@ export interface NerSpan {
   end: number;
   label: NerLabel;
   score: number;
+  /** Off the decoded path: the model saw some chance of an entity here, below its own cut. */
+  soft?: boolean;
 }
 
 /** A token classifier that runs on this machine. The app wraps OpenAI Privacy Filter; tests use fakes. */
@@ -67,8 +69,9 @@ export async function classifyCandidates(scanner: Scanner, model: NerModel, onPr
         label = s.label;
       }
       // the span may cover the whole name: "Rolf Zimmermann", "von der Heide"
-      if (s.label === 'person' && s.score >= 0.5) {
-        const p = parsePersonName(texts[i]!.slice(s.start, s.end), scanner.lex);
+      if (s.label === 'person' && !s.soft && s.score >= 0.5) {
+        const trimmed = trimPersonSpan(texts[i]!.slice(s.start, s.end), scanner.lex);
+        const p = trimmed ? parsePersonName(trimmed, scanner.lex) : undefined;
         if (p && p.first && p.last) scanner.reg.addName(p.first, p.last, 'model', s.score);
       }
     }
@@ -79,6 +82,30 @@ export async function classifyCandidates(scanner: Scanner, model: NerModel, onPr
   }
 }
 
+const HONORIFIC = /^(herrn?|frau|hr|fr|mr|mrs|ms|miss|dr|prof|dipl|ing)\.?$/i;
+
+/**
+ * The model's person spans can run into the next words ("Herrn Quaschning ist verschoben").
+ * Keeps the run of name-like words: capitalised, a known name or not an ordinary word, plus particles.
+ */
+export function trimPersonSpan(surface: string, lex: Scanner['lex']): string | undefined {
+  const words = surface.split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  for (const raw of words) {
+    const w = raw.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '');
+    if (!w) break;
+    if (!out.length && HONORIFIC.test(w)) continue;
+    const particle = out.length > 0 && /^(von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)$/i.test(w);
+    const shortCaps = w.length <= 4 && w === w.toUpperCase() && !lex.isLexiconName(w); // TPL, PMO, KM
+    const nameLike = /^\p{Lu}/u.test(w) && !shortCaps && (lex.isLexiconName(w.replace(/s$/, '')) || !lex.isOrdinary(w));
+    if (!particle && !nameLike) break;
+    out.push(w.replace(/\.$/, ''));
+    if (raw !== w && /[,;:!?)]$/.test(raw)) break;
+  }
+  while (out.length && /^(von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)$/i.test(out[out.length - 1]!)) out.pop();
+  return out.length && out.length <= 4 ? out.join(' ') : undefined;
+}
+
 /** Small jobs: the model reads all running text once, for names in places no rule covers. */
 export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: (done: number, total: number) => void): Promise<void> {
   const texts = scanner.texts.map((t) => t.text);
@@ -87,9 +114,12 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
   for (let i = 0; i < texts.length; i++) {
     const text = texts[i]!;
     for (const s of results[i] ?? []) {
-      const surface = text.slice(s.start, s.end).trim();
+      let surface = text.slice(s.start, s.end).trim();
+      if (!surface) continue;
+      if (s.label === 'person') surface = trimPersonSpan(surface, scanner.lex) ?? '';
       if (!surface) continue;
       if (s.label === 'person') {
+        if (s.soft && s.score < threshold) continue;
         const p = parsePersonName(surface, scanner.lex);
         if (!p) continue;
         for (const part of [p.first, p.last]) {
@@ -100,8 +130,8 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
             c.modelLabel = 'person';
           }
         }
-        if (s.score >= threshold) scanner.reg.addName(p.first, p.last, 'model', s.score);
-      } else if (s.score >= threshold && (s.label === 'phone' || s.label === 'account' || s.label === 'secret')) {
+        if (!s.soft && s.score >= threshold) scanner.reg.addName(p.first, p.last, 'model', s.score);
+      } else if (!s.soft && s.score >= threshold && (s.label === 'phone' || s.label === 'account' || s.label === 'secret')) {
         scanner.reg.addLiteral(s.label === 'phone' ? 'phone' : s.label === 'secret' ? 'secret' : 'id', surface, scanner.texts[i]!.path);
       }
     }
@@ -123,7 +153,8 @@ export function decide(scanner: Scanner, opts: DecideOptions): void {
     const score = c.modelScore ?? 0;
     if (c.modelLabel === 'address' && score >= opts.threshold) continue; // streets are handled as addresses
     if (score >= opts.threshold) add(reg, c, role, score, 'mask');
-    else if (score >= opts.low || c.lexicon) add(reg, c, role, score, frequent ? 'ask' : 'mask');
+    // a known name that is also a word (Best, Kind, May) needs some sign from the model
+    else if (score >= opts.low || (c.lexicon && !lex.isWord(c.text))) add(reg, c, role, score, frequent ? 'ask' : 'mask');
   }
   // the most frequent uncertain words become questions; the rest follow the default (mask)
   const asks = [...reg.first.values(), ...reg.last.values(), ...reg.orgs.values()]

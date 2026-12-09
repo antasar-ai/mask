@@ -34,7 +34,7 @@ export async function writeRestoreFile(data: RestoreData, password?: string): Pr
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const key = await deriveKey(password, salt, ITERATIONS);
-    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, utf8(json)));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(utf8(json))));
     env = { format: 'antasar-restore', version: 1, encrypted: true, kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: ITERATIONS, salt: b64(salt) }, iv: b64(iv), data: b64(ct) };
   } else {
     env = { format: 'antasar-restore', version: 1, encrypted: false, data: json };
@@ -49,7 +49,7 @@ export async function readRestoreFile(bytes: Uint8Array, password?: string): Pro
   if (!password) throw new Error('This restore file needs its password');
   const key = await deriveKey(password, unb64(env.kdf!.salt), env.kdf!.iterations);
   try {
-    const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(env.iv!) }, key, unb64(env.data)));
+    const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ab(unb64(env.iv!)) }, key, ab(unb64(env.data))));
     return JSON.parse(fromUtf8(pt)) as RestoreData;
   } catch {
     throw new Error('Wrong password');
@@ -65,8 +65,8 @@ export function isEncrypted(bytes: Uint8Array): boolean {
 }
 
 async function deriveKey(password: string, salt: Uint8Array, iterations: number) {
-  const base = await crypto.subtle.importKey('raw', utf8(password), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const base = await crypto.subtle.importKey('raw', ab(utf8(password)), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: ab(salt), iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
 /** Puts real names back into text produced from masked data, e.g. an AI's answer. */
@@ -94,6 +94,11 @@ export class Restorer {
     }
     return { text: out + text.slice(at), count };
   }
+}
+
+/** A copy backed by a plain ArrayBuffer, as WebCrypto's types require. */
+function ab(u: Uint8Array): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(u);
 }
 
 function b64(bytes: Uint8Array): string {

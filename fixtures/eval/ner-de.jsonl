@@ -1,0 +1,400 @@
+{"id":"de-0001","text":"Die Personalnummer von Thibaud Szczepański lautet PN-727146, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":42,"label":"person"}],"tags":["status"]}
+{"id":"de-0002","text":"Viele Grüße\nRami von Eschenbach\nTeilprojektleitung Finanzen | Ebbe Engineering B.V.\nTel. 0511 352994726\nMobil 0511 352994726\nrami.von-eschenbach@ebbe-engineering.nl","spans":[{"start":12,"end":31,"label":"person"},{"start":62,"end":83,"label":"org"},{"start":89,"end":103,"label":"phone"},{"start":110,"end":124,"label":"phone"},{"start":125,"end":164,"label":"email"}],"tags":["mail-signature"]}
+{"id":"de-0003","text":"Rami von Eschenbach hat den Termin abgesagt.","spans":[{"start":0,"end":19,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0004","text":"Ticket OPS-310 steht in ServiceNow auf „In Arbeit“.","spans":[],"tags":["no-pii"]}
+{"id":"de-0005","text":"Der Fuchs ist das Maskottchen des Teams. Die Abnahme der Schnittstelle ist für den 13.08.2026 geplant.","spans":[],"tags":["no-pii"]}
+{"id":"de-0006","text":"- [ ] @Janneke: Berechtigungskonzept überarbeiten bis 09.09.2026","spans":[{"start":7,"end":14,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0007","text":"Frau Topçu bittet darum, a.werner-lobo@sigma-robotics.de in den Verteiler für Artemis aufzunehmen.","spans":[{"start":5,"end":10,"label":"person"},{"start":25,"end":56,"label":"email"}],"tags":["status"]}
+{"id":"de-0008","text":"Der Server in Frankfurt ist wieder erreichbar. Das Lastenheft wurde in Version 1.3 freigegeben.","spans":[],"tags":["no-pii"]}
+{"id":"de-0009","text":"- KP: Angebot einholen (04.02.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0010","text":"Beste Grüße\nMin-jun Meindl\nSenior Consultant | Schlaufe Robotics AG\nTel. 0049 171 5458766\nMobil 0171 5458766\nmeindl@schlaufe-robotics.de","spans":[{"start":12,"end":26,"label":"person"},{"start":47,"end":67,"label":"org"},{"start":73,"end":89,"label":"phone"},{"start":96,"end":108,"label":"phone"},{"start":109,"end":136,"label":"email"}],"tags":["mail-signature"]}
+{"id":"de-0011","text":"Der Bauer liefert die Milch für das Sommerfest.","spans":[],"tags":["no-pii"]}
+{"id":"de-0012","text":"VG\nWladyslaw Hessenbruch\nSenior Consultant | Ebbe Engineering B.V.\nTel. +491524854133\nwladyslaw.hessenbruch@ebbe-engineering.nl","spans":[{"start":3,"end":24,"label":"person"},{"start":45,"end":66,"label":"org"},{"start":72,"end":85,"label":"phone"},{"start":86,"end":127,"label":"email"}],"tags":["mail-signature"]}
+{"id":"de-0013","text":"- [ ] @Joost-Hinnerk: Termin mit dem Fachbereich abstimmen bis 12.12.2026","spans":[{"start":7,"end":20,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0014","text":"Hackenbroichs Vorschlag zum Berechtigungskonzept wurde vom Fachbereich angenommen.","spans":[{"start":0,"end":13,"label":"person"}],"tags":["status"]}
+{"id":"de-0015","text":"Budget: 818.500 € verbraucht, Prognose im Plan. Ticket OPS-555 steht in GitLab auf „In Arbeit“.","spans":[],"tags":["no-pii"]}
+{"id":"de-0016","text":"Laut Frau Pfannkuch ist das ein Duplikat von OPS-752. Amra, bitte schließen.","spans":[{"start":10,"end":19,"label":"person"},{"start":54,"end":58,"label":"person"}],"tags":["jira"]}
+{"id":"de-0017","text":"- Termin mit dem Fachbereich abstimmen – verantwortlich: Alen Staiger","spans":[{"start":57,"end":69,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0018","text":"Euphemia Cacciapuoti und Bas Markmann haben den Cutover-Plan in Power BI abgestimmt.","spans":[{"start":0,"end":20,"label":"person"},{"start":25,"end":37,"label":"person"}],"tags":["status"]}
+{"id":"de-0019","text":"Frank und frei: das Budget reicht nicht.","spans":[],"tags":["no-pii"]}
+{"id":"de-0020","text":"Rückmeldung von Quagliarella steht noch aus; Lone fragt bis 18.01.2026 nach.","spans":[{"start":16,"end":28,"label":"person"},{"start":45,"end":49,"label":"person"}],"tags":["status"]}
+{"id":"de-0021","text":"Das Lastenheft wurde in Version 1.3 freigegeben.","spans":[],"tags":["no-pii"]}
+{"id":"de-0022","text":"Die Performance-Tests in Confluence laufen stabil, keine neuen Risiken. Weiterhin offen: Berechtigungskonzept und Testdaten für die Integrationstests.","spans":[],"tags":["no-pii"]}
+{"id":"de-0023","text":"Der Lenkungskreis hat beschlossen, dass Dusan Szczepanski die Projektleitung von Gottlob Dzeko-Hasic übernimmt.","spans":[{"start":40,"end":57,"label":"person"},{"start":81,"end":100,"label":"person"}],"tags":["status"]}
+{"id":"de-0024","text":"ok, yngve übernimmt das.","spans":[{"start":4,"end":9,"label":"person"}],"tags":["lowercase"]}
+{"id":"de-0025","text":"Lieferadresse:\nBrynova Services Ltd.\nAm Graben 16\n48477 Hörstel","spans":[{"start":15,"end":36,"label":"org"},{"start":37,"end":63,"label":"address"}],"tags":["address"]}
+{"id":"de-0026","text":"kannst du das bitte mit lisandro rahimi klären?","spans":[{"start":24,"end":39,"label":"person"}],"tags":["lowercase"]}
+{"id":"de-0027","text":"- Termin mit dem Fachbereich abstimmen – verantwortlich: Dzenana Gençer","spans":[{"start":57,"end":71,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0028","text":"Freigabe durch Dr. Wladyslaw Hessenbruch liegt vor.","spans":[{"start":19,"end":40,"label":"person"}],"tags":["title"]}
+{"id":"de-0029","text":"ACHTUNG: CACCIAPUOTI IST AB MONTAG IM URLAUB.","spans":[{"start":9,"end":20,"label":"person"}],"tags":["uppercase"]}
+{"id":"de-0030","text":"Sehr geehrte Frau Dr. Topçu,","spans":[{"start":22,"end":27,"label":"person"}],"tags":["title"]}
+{"id":"de-0031","text":"Bei Rückfragen bitte direkt an Nemanja Conte wenden: n.conte@pfeiler-handel.co.uk oder 0151/0122296.","spans":[{"start":31,"end":44,"label":"person"},{"start":53,"end":81,"label":"email"},{"start":87,"end":99,"label":"phone"}],"tags":["status"]}
+{"id":"de-0032","text":"Nach Rücksprache mit Rami von Eschenbach und bridget oppermann-rau verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":40,"label":"person"},{"start":45,"end":66,"label":"person"}],"tags":["status"]}
+{"id":"de-0033","text":"Neue Lieferadresse für die Hardware: Lessingweg 33, 09212 Limbach-Oberfrohna, z. Hd. Frau Pfannkuch.","spans":[{"start":37,"end":76,"label":"address"},{"start":90,"end":99,"label":"person"}],"tags":["status"]}
+{"id":"de-0034","text":"Testfall OPS-178 schlägt in QA fehl","spans":[],"tags":["jira","no-pii"]}
+{"id":"de-0035","text":"Laut Fuchs ist die Abnahme verschoben.","spans":[{"start":5,"end":10,"label":"person"}],"tags":["name-is-word"]}
+{"id":"de-0036","text":"Sehr geehrte Frau Oppermann-Rau,","spans":[{"start":18,"end":31,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0037","text":"Das Lastenheft wurde in Version 1.3 freigegeben. Die Performance-Tests in Power BI laufen stabil, keine neuen Risiken.","spans":[],"tags":["no-pii"]}
+{"id":"de-0038","text":"Die Performance-Tests in GitLab laufen stabil, keine neuen Risiken. Budget: 237.000 € verbraucht, Prognose im Plan.","spans":[],"tags":["no-pii"]}
+{"id":"de-0039","text":"Viele Grüße\nEmeran Łukasik","spans":[{"start":12,"end":26,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0040","text":"Wir brauchen eine Entscheidung zum Datenschutzkonzept bis Ende des Monats.","spans":[],"tags":["no-pii"]}
+{"id":"de-0041","text":"Sehr geehrte Frau Pfannkuch,","spans":[{"start":18,"end":27,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0042","text":"Zanzottera meldet sich morgen mit den Zahlen.","spans":[{"start":0,"end":10,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0043","text":"Sehr geehrter Herr Dr. Reddy,","spans":[{"start":23,"end":28,"label":"person"}],"tags":["title"]}
+{"id":"de-0044","text":"Name | Rolle | Firma | Kürzel Serpil Wallisch | PL | Brynova | SW Lippold, Janneke | PL | Pfeiler | JL Jorinde Windisch | PMO | Sigma | JW Zellner, Horatio | PL | Pfeiler | HZ","spans":[{"start":30,"end":45,"label":"person"},{"start":53,"end":60,"label":"org"},{"start":63,"end":65,"label":"person"},{"start":66,"end":82,"label":"person"},{"start":90,"end":97,"label":"org"},{"start":100,"end":102,"label":"person"},{"start":103,"end":119,"label":"person"},{"start":128,"end":133,"label":"org"},{"start":136,"end":138,"label":"person"},{"start":139,"end":155,"label":"person"},{"start":163,"end":170,"label":"org"},{"start":173,"end":175,"label":"person"}],"tags":["table"]}
+{"id":"de-0045","text":"Sina Langley (Brynova) übernimmt den Cutover.","spans":[{"start":0,"end":12,"label":"person"},{"start":14,"end":21,"label":"org"}],"tags":["transliteration"]}
+{"id":"de-0046","text":"- Termin mit dem Fachbereich abstimmen – verantwortlich: Min-jun Meindl","spans":[{"start":57,"end":71,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0047","text":"Mit freundlichen Grüßen\nCajus Soenmez","spans":[{"start":24,"end":37,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0048","text":"Ich habe heute mit Encarnación telefoniert, die Freigabe kommt voraussichtlich in KW 6.","spans":[{"start":19,"end":30,"label":"person"}],"tags":["status"]}
+{"id":"de-0049","text":"Der Rollout der Welle 2 verschiebt sich um zwei Wochen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0050","text":"Weiterhin offen: Berechtigungskonzept und Testdaten für die Integrationstests. Budget: 374.500 € verbraucht, Prognose im Plan.","spans":[],"tags":["no-pii"]}
+{"id":"de-0051","text":"Wir treffen uns im Mai wieder. Die Performance-Tests in SAP laufen stabil, keine neuen Risiken.","spans":[],"tags":["no-pii"]}
+{"id":"de-0052","text":"Rückmeldung von Langenhorst steht noch aus; Hamza fragt bis 19.02.2026 nach.","spans":[{"start":16,"end":27,"label":"person"},{"start":44,"end":49,"label":"person"}],"tags":["status"]}
+{"id":"de-0053","text":"Sehr geehrter Herr Kloß,","spans":[{"start":19,"end":23,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0054","text":"Ladwigs Vorschlag wurde angenommen.","spans":[{"start":0,"end":7,"label":"person"}],"tags":["genitive"]}
+{"id":"de-0055","text":"Gottlob Dzeko-Hasic eskaliert an Dieter Altenhöfer, weil die Schnittstelle zu Sigma noch nicht freigegeben ist.","spans":[{"start":0,"end":19,"label":"person"},{"start":33,"end":50,"label":"person"},{"start":78,"end":83,"label":"org"}],"tags":["status"]}
+{"id":"de-0056","text":"Frau Fuchs hat zugestimmt, Amra schickt das Protokoll.","spans":[{"start":5,"end":10,"label":"person"},{"start":27,"end":31,"label":"person"}],"tags":["name-is-word"]}
+{"id":"de-0057","text":"Teilnehmer: Fitzpatrick, AF, Lehmann-Grube, Al-Najjar, Duc vom Hofe","spans":[{"start":12,"end":23,"label":"person"},{"start":25,"end":27,"label":"person"},{"start":29,"end":42,"label":"person"},{"start":44,"end":53,"label":"person"},{"start":55,"end":67,"label":"person"}],"tags":["list"]}
+{"id":"de-0058","text":"Beste Grüße\nFriedlinde Mulder","spans":[{"start":12,"end":29,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0059","text":"Madhuri Langenhorst (Brynova) übernimmt ab 25.09.2026 das Testmanagement.","spans":[{"start":0,"end":19,"label":"person"},{"start":21,"end":28,"label":"org"}],"tags":["status"]}
+{"id":"de-0060","text":"Das Logo bleibt schwarz auf weiß.","spans":[],"tags":["no-pii"]}
+{"id":"de-0061","text":"Al-Najjars Vorschlag wurde angenommen.","spans":[{"start":0,"end":10,"label":"person"}],"tags":["genitive"]}
+{"id":"de-0062","text":"Wladyslaw Hessenbruch hat den Termin abgesagt.","spans":[{"start":0,"end":21,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0063","text":"ACHTUNG: ZUMSTEIN IST AB MONTAG IM URLAUB.","spans":[{"start":9,"end":17,"label":"person"}],"tags":["uppercase"]}
+{"id":"de-0064","text":"Der Lenkungskreis tagt am 11.03.2026 in Wiesbaden. Hypercare endet am 28.05.2026.","spans":[],"tags":["no-pii"]}
+{"id":"de-0065","text":"Die Performance-Tests in Power BI laufen stabil, keine neuen Risiken. Ticket OPS-628 steht in Power BI auf „In Arbeit“.","spans":[],"tags":["no-pii"]}
+{"id":"de-0066","text":"Bei Rückfragen bitte direkt an Sahin Bağcı wenden: bagc@pfeiler-handel.co.uk oder +49 (0)911 666094724.","spans":[{"start":31,"end":42,"label":"person"},{"start":51,"end":76,"label":"email"},{"start":82,"end":102,"label":"phone"}],"tags":["status"]}
+{"id":"de-0067","text":"Bei Rückfragen bitte direkt an Félicité Pfannkuch wenden: f.pfannkuch@pfeiler-handel.co.uk oder +49 176 3535504.","spans":[{"start":31,"end":49,"label":"person"},{"start":58,"end":90,"label":"email"},{"start":96,"end":111,"label":"phone"}],"tags":["status"]}
+{"id":"de-0068","text":"ML: Das Lastenheft wurde in Version 1.3 freigegeben.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"de-0069","text":"ok, lone übernimmt das.","spans":[{"start":4,"end":8,"label":"person"}],"tags":["lowercase"]}
+{"id":"de-0070","text":"Die Performance-Tests in Salesforce laufen stabil, keine neuen Risiken.","spans":[],"tags":["no-pii"]}
+{"id":"de-0071","text":"Nach Rücksprache mit Bjoerne und Yeşilyurt verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":28,"label":"person"},{"start":33,"end":42,"label":"person"}],"tags":["status"]}
+{"id":"de-0072","text":"OM: Hypercare endet am 23.02.2026.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"de-0073","text":"Change Request 14 wurde abgelehnt, weil der Nutzen nicht belegt ist.","spans":[],"tags":["no-pii"]}
+{"id":"de-0074","text":"Die Testumgebung ist wieder verfügbar, der Datenbank-Refresh ist abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0075","text":"Nach Rücksprache mit Rotter und Rami von Eschenbach verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":27,"label":"person"},{"start":32,"end":51,"label":"person"}],"tags":["status"]}
+{"id":"de-0076","text":"Der Lenkungskreis tagt am 02.10.2026 in Cham.","spans":[],"tags":["no-pii"]}
+{"id":"de-0077","text":"kurze info von onni dohrmann: der export aus SAP S/4HANA läuft wieder.","spans":[{"start":15,"end":28,"label":"person"}],"tags":["status"]}
+{"id":"de-0078","text":"Wir brauchen eine Entscheidung zum Datenschutzkonzept bis Ende des Monats. Change Request 14 wurde abgelehnt, weil der Nutzen nicht belegt ist.","spans":[],"tags":["no-pii"]}
+{"id":"de-0079","text":"Herr Siebeneicher bittet darum, meena.hilgenstock@breisgau-it.co.uk in den Verteiler für Pulsar aufzunehmen.","spans":[{"start":5,"end":17,"label":"person"},{"start":32,"end":67,"label":"email"}],"tags":["status"]}
+{"id":"de-0080","text":"Der Hase liegt im Pfeffer: die Testdaten fehlen. Hypercare endet am 24.06.2026.","spans":[],"tags":["no-pii"]}
+{"id":"de-0081","text":"Die Abnahme der Schnittstelle ist für den 20.02.2026 geplant. Hypercare endet am 06.11.2026.","spans":[],"tags":["no-pii"]}
+{"id":"de-0082","text":"[~accountid:2339c0:18e8ec65-c7aa-49e1-8bee-021bfc39f871] kannst du bitte prüfen, ob Aram Werner-Lobo Zugriff hat? Danke, Ulrika-Marie","spans":[{"start":84,"end":100,"label":"person"},{"start":121,"end":133,"label":"person"}],"tags":["jira"]}
+{"id":"de-0083","text":"Weiterhin offen: Berechtigungskonzept und Testdaten für die Integrationstests.","spans":[],"tags":["no-pii"]}
+{"id":"de-0084","text":"HEPP hat das Risiko OPS-155 auf „hoch“ gesetzt.","spans":[{"start":0,"end":4,"label":"person"}],"tags":["status"]}
+{"id":"de-0085","text":"Pfeiler liefert die Schnittstellenbeschreibung erst in KW 5, Hahnenkamp ist informiert.","spans":[{"start":0,"end":7,"label":"org"},{"start":61,"end":71,"label":"person"}],"tags":["status"]}
+{"id":"de-0086","text":"Min-jun hat die Testfälle in Workday aktualisiert, Arjun reviewt sie bis 27.05.2026.","spans":[{"start":0,"end":7,"label":"person"},{"start":51,"end":56,"label":"person"}],"tags":["status"]}
+{"id":"de-0087","text":"Die Migration läuft über das Wochenende. Der Lenkungskreis tagt am 24.12.2026 in Neuchâtel.","spans":[],"tags":["no-pii"]}
+{"id":"de-0088","text":"Laut Herr Schüttler ist das ein Duplikat von OPS-25. Nemanja, bitte schließen.","spans":[{"start":10,"end":19,"label":"person"},{"start":53,"end":60,"label":"person"}],"tags":["jira"]}
+{"id":"de-0089","text":"Hallo Bahar,","spans":[{"start":6,"end":11,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0090","text":"Sehr geehrter Herr Markmann,","spans":[{"start":19,"end":27,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0091","text":"Alen Staiger (Contura) übernimmt ab 20.03.2026 das Testmanagement.","spans":[{"start":0,"end":12,"label":"person"},{"start":14,"end":21,"label":"org"}],"tags":["status"]}
+{"id":"de-0092","text":"Die Personalnummer von Edwin Mahr lautet PN-162483, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":33,"label":"person"}],"tags":["status"]}
+{"id":"de-0093","text":"Für Pulsar fehlen noch zwei Entwickler; Stanislav Pawlik prüft Unterstützung durch Contura Chemie GmbH & Co. KG.","spans":[{"start":40,"end":56,"label":"person"},{"start":83,"end":111,"label":"org"}],"tags":["status"]}
+{"id":"de-0094","text":"Der Lenkungskreis hat beschlossen, dass Gottlob Dzeko-Hasic die Projektleitung von Zeno-Marco Glasmeier übernimmt.","spans":[{"start":40,"end":59,"label":"person"},{"start":83,"end":103,"label":"person"}],"tags":["status"]}
+{"id":"de-0095","text":"Hypercare endet am 20.07.2026. Hypercare endet am 19.04.2026.","spans":[],"tags":["no-pii"]}
+{"id":"de-0096","text":"Joost-Hinnerk Tiedtke (Breisgau) übernimmt ab 26.12.2026 das Testmanagement.","spans":[{"start":0,"end":21,"label":"person"},{"start":23,"end":31,"label":"org"}],"tags":["status"]}
+{"id":"de-0097","text":"Ich habe heute mit Amela telefoniert, die Freigabe kommt voraussichtlich in KW 48.","spans":[{"start":19,"end":24,"label":"person"}],"tags":["status"]}
+{"id":"de-0098","text":"Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0099","text":"Der Lenkungskreis hat beschlossen, dass Janneke Lippold die Projektleitung von Clotilde Sondermeier übernimmt.","spans":[{"start":40,"end":55,"label":"person"},{"start":79,"end":99,"label":"person"}],"tags":["status"]}
+{"id":"de-0100","text":"Mit freundlichen Grüßen\nMeena Hilgenstock","spans":[{"start":24,"end":41,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0101","text":"FP: Die Performance-Tests in Workday laufen stabil, keine neuen Risiken.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"de-0102","text":"ACHTUNG: CONTE IST AB MONTAG IM URLAUB.","spans":[{"start":9,"end":14,"label":"person"}],"tags":["uppercase"]}
+{"id":"de-0103","text":"Mit freundlichen Grüßen\nYngve Burger\nSenior Consultant | Contura Chemie GmbH & Co. KG\nTel. 0421/53877572\nMobil 0421 53877572\nyngve.burger@contura-chemie.de","spans":[{"start":24,"end":36,"label":"person"},{"start":57,"end":85,"label":"org"},{"start":91,"end":104,"label":"phone"},{"start":111,"end":124,"label":"phone"},{"start":125,"end":155,"label":"email"}],"tags":["mail-signature"]}
+{"id":"de-0104","text":"Beste Grüße\nSperanza von Zitzewitz\nPMO | Pfeiler Handel Ltd.\nTel. 0049 69 956631410\nMobil 069 956631410\ns.von-zitzewitz@pfeiler-handel.co.uk\nBrauereiufer 24, 98587 Steinbach-Hallenberg","spans":[{"start":12,"end":34,"label":"person"},{"start":41,"end":60,"label":"org"},{"start":66,"end":83,"label":"phone"},{"start":90,"end":103,"label":"phone"},{"start":104,"end":140,"label":"email"},{"start":141,"end":184,"label":"address"}],"tags":["mail-signature"]}
+{"id":"de-0105","text":"Der Rollout der Welle 2 verschiebt sich um zwei Wochen. Hypercare endet am 01.02.2026.","spans":[],"tags":["no-pii"]}
+{"id":"de-0106","text":"Meindl meldet sich morgen mit den Zahlen.","spans":[{"start":0,"end":6,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0107","text":"Lieferadresse:\nSchlaufe Robotics AG\nLessingweg 33\n09212 Limbach-Oberfrohna","spans":[{"start":15,"end":35,"label":"org"},{"start":36,"end":74,"label":"address"}],"tags":["address"]}
+{"id":"de-0108","text":"- Testdaten bereitstellen – verantwortlich: Ulrika-Marie Gerdemann","spans":[{"start":44,"end":66,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0109","text":"Mulders Team übernimmt die Datenmigration für Artemis.","spans":[{"start":0,"end":7,"label":"person"}],"tags":["status"]}
+{"id":"de-0110","text":"Vertretung während des Urlaubs: Zumstein, Domitilla.","spans":[{"start":32,"end":51,"label":"person"}],"tags":["status"]}
+{"id":"de-0111","text":"ACHTUNG: HAHNENKAMP IST AB MONTAG IM URLAUB.","spans":[{"start":9,"end":19,"label":"person"}],"tags":["uppercase"]}
+{"id":"de-0112","text":"kannst du das bitte mit roswitha-anna quagliarella klären?","spans":[{"start":24,"end":50,"label":"person"}],"tags":["lowercase"]}
+{"id":"de-0113","text":"Sarics Team übernimmt die Datenmigration für Tesla.","spans":[{"start":0,"end":6,"label":"person"}],"tags":["status"]}
+{"id":"de-0114","text":"Encarnación Brzęczyszczykiewicz (Pfeiler) übernimmt ab 05.04.2026 das Testmanagement.","spans":[{"start":0,"end":31,"label":"person"},{"start":33,"end":40,"label":"org"}],"tags":["status"]}
+{"id":"de-0115","text":"Name | Rolle | Firma | Kürzel\nAmra Fuchs | Architekt | Pfeiler | AF\nSandeep Hahnenkamp | PMO | Pfeiler | SH","spans":[{"start":30,"end":40,"label":"person"},{"start":55,"end":62,"label":"org"},{"start":65,"end":67,"label":"person"},{"start":68,"end":86,"label":"person"},{"start":95,"end":102,"label":"org"},{"start":105,"end":107,"label":"person"}],"tags":["table"]}
+{"id":"de-0116","text":"Viele Grüße\nLiesa Winterbottom\nPMO | Brynova Services Ltd.\nTel. 0211/299617659\nMobil 0211 299617659\nwinterbottom@brynova-services.co.uk\nLessingweg 33, 09212 Limbach-Oberfrohna","spans":[{"start":12,"end":30,"label":"person"},{"start":37,"end":58,"label":"org"},{"start":64,"end":78,"label":"phone"},{"start":85,"end":99,"label":"phone"},{"start":100,"end":135,"label":"email"},{"start":136,"end":175,"label":"address"}],"tags":["mail-signature"]}
+{"id":"de-0117","text":"Die Performance-Tests in SharePoint laufen stabil, keine neuen Risiken. Die Abnahme der Schnittstelle ist für den 22.12.2026 geplant.","spans":[],"tags":["no-pii"]}
+{"id":"de-0118","text":"Lowie Rotter (Pfeiler) übernimmt den Cutover.","spans":[{"start":0,"end":12,"label":"person"},{"start":14,"end":21,"label":"org"}],"tags":["transliteration"]}
+{"id":"de-0119","text":"Lieferadresse:\nBreisgau IT Ltd.\nBachstr. 113\n48151 Münster","spans":[{"start":15,"end":31,"label":"org"},{"start":32,"end":58,"label":"address"}],"tags":["address"]}
+{"id":"de-0120","text":"- ML: Angebot einholen (20.10.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0121","text":"Beste Grüße\nEmilio\nProjektleiter | Contura Chemie GmbH & Co. KG\nTel. 0049 89 68961724\nMobil 089 68961724\ne.van-den-berg@contura-chemie.de\nAm Graben 16, 48477 Hörstel","spans":[{"start":12,"end":18,"label":"person"},{"start":35,"end":63,"label":"org"},{"start":69,"end":85,"label":"phone"},{"start":92,"end":104,"label":"phone"},{"start":105,"end":137,"label":"email"},{"start":138,"end":165,"label":"address"}],"tags":["mail-signature"]}
+{"id":"de-0122","text":"- Risiko bewerten – verantwortlich: Fermín Streicher","spans":[{"start":36,"end":52,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0123","text":"Der König der Schnittstellen ist und bleibt der Batch-Export. Hypercare endet am 17.07.2026.","spans":[],"tags":["no-pii"]}
+{"id":"de-0124","text":"Mit freundlichen Grüßen\nFermín Streicher","spans":[{"start":24,"end":40,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0125","text":"Laut Herr Herget ist das ein Duplikat von OPS-999. Houda, bitte schließen.","spans":[{"start":10,"end":16,"label":"person"},{"start":51,"end":56,"label":"person"}],"tags":["jira"]}
+{"id":"de-0126","text":"ok, chloé übernimmt das.","spans":[{"start":4,"end":9,"label":"person"}],"tags":["lowercase"]}
+{"id":"de-0127","text":"Neue Lieferadresse für die Hardware: Lessingweg 33, 09212 Limbach-Oberfrohna, z. Hd. Frau Winterbottom.","spans":[{"start":37,"end":76,"label":"address"},{"start":90,"end":102,"label":"person"}],"tags":["status"]}
+{"id":"de-0128","text":"Nach Rücksprache mit Euphemia und Félicité Pfannkuch verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":29,"label":"person"},{"start":34,"end":52,"label":"person"}],"tags":["status"]}
+{"id":"de-0129","text":"Zugang für Félicité Pfannkuch einrichten","spans":[{"start":11,"end":29,"label":"person"}],"tags":["jira"]}
+{"id":"de-0130","text":"Meena Hilgenstock (Schlaufe) übernimmt den Cutover.","spans":[{"start":0,"end":17,"label":"person"},{"start":19,"end":27,"label":"org"}],"tags":["transliteration"]}
+{"id":"de-0131","text":"Beste Grüße\nYngve Burger","spans":[{"start":12,"end":24,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0132","text":"Name | Rolle | Firma | Kürzel\nWallisch, Serpil | Architekt | Brynova | SW\nNekrassow, Apolline | Architekt | Pfeiler | AN\nMin-jun Meindl | TPL | Schlaufe | MM","spans":[{"start":30,"end":46,"label":"person"},{"start":61,"end":68,"label":"org"},{"start":71,"end":73,"label":"person"},{"start":74,"end":93,"label":"person"},{"start":108,"end":115,"label":"org"},{"start":118,"end":120,"label":"person"},{"start":121,"end":135,"label":"person"},{"start":144,"end":152,"label":"org"},{"start":155,"end":157,"label":"person"}],"tags":["table"]}
+{"id":"de-0133","text":"ØR: Die Abnahme der Schnittstelle ist für den 28.04.2026 geplant.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"de-0134","text":"Der Server in Frankfurt ist wieder erreichbar.","spans":[],"tags":["no-pii"]}
+{"id":"de-0135","text":"Der König der Schnittstellen ist und bleibt der Batch-Export. Das Lastenheft wurde in Version 1.3 freigegeben.","spans":[],"tags":["no-pii"]}
+{"id":"de-0136","text":"RF: Der Rollout der Welle 2 verschiebt sich um zwei Wochen.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"de-0137","text":"Lieferadresse:\nBrynova Services Ltd.\nLessingweg 33\n09212 Limbach-Oberfrohna","spans":[{"start":15,"end":36,"label":"org"},{"start":37,"end":75,"label":"address"}],"tags":["address"]}
+{"id":"de-0138","text":"Budget: 344.500 € verbraucht, Prognose im Plan. Die Testumgebung ist wieder verfügbar, der Datenbank-Refresh ist abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0139","text":"Frank und frei: das Budget reicht nicht. Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0140","text":"- [ ] @Lowie: Angebot einholen bis 10.01.2026","spans":[{"start":7,"end":12,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0141","text":"da Silvas Vorschlag zum Berechtigungskonzept wurde vom Fachbereich angenommen.","spans":[{"start":0,"end":9,"label":"person"}],"tags":["status"]}
+{"id":"de-0142","text":"[~accountid:67ec74:bbaad16d-0036-1e4a-5e3a-2aa095ba89ca] kannst du bitte prüfen, ob Thibaud Szczepański Zugriff hat? Danke, Otar","spans":[{"start":84,"end":103,"label":"person"},{"start":124,"end":128,"label":"person"}],"tags":["jira"]}
+{"id":"de-0143","text":"- CS: Testdaten bereitstellen (20.06.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0144","text":"Lieferadresse:\nContura Chemie GmbH & Co. KG\nBachstr. 113\n48151 Münster","spans":[{"start":15,"end":43,"label":"org"},{"start":44,"end":70,"label":"address"}],"tags":["address"]}
+{"id":"de-0145","text":"Rückmeldung von Nekrassow steht noch aus; Zuriñe fragt bis 04.09.2026 nach.","spans":[{"start":16,"end":25,"label":"person"},{"start":42,"end":48,"label":"person"}],"tags":["status"]}
+{"id":"de-0146","text":"- SW: Risiko bewerten (21.07.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0147","text":"Der Lenkungskreis tagt am 05.11.2026 in Neuchâtel.","spans":[],"tags":["no-pii"]}
+{"id":"de-0148","text":"Freigabe durch Dr. Chukwuemeka de Wit liegt vor.","spans":[{"start":19,"end":37,"label":"person"}],"tags":["title"]}
+{"id":"de-0149","text":"Die Kantine sucht einen neuen Koch.","spans":[],"tags":["no-pii"]}
+{"id":"de-0150","text":"Ticket OPS-864 steht in Workday auf „In Arbeit“. Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0151","text":"Lisandro Zapfenberg eskaliert an Fermín Streicher, weil die Schnittstelle zu Ebbe noch nicht freigegeben ist.","spans":[{"start":0,"end":19,"label":"person"},{"start":33,"end":49,"label":"person"},{"start":77,"end":81,"label":"org"}],"tags":["status"]}
+{"id":"de-0152","text":"Lieferadresse:\nPfeiler Handel Ltd.\nBrauereiufer 24\n98587 Steinbach-Hallenberg","spans":[{"start":15,"end":34,"label":"org"},{"start":35,"end":77,"label":"address"}],"tags":["address"]}
+{"id":"de-0153","text":"Mit freundlichen Grüßen\nSperanza von Zitzewitz","spans":[{"start":24,"end":46,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0154","text":"amra fuchs hat den Workaround dokumentiert. Bei Fragen amra.fuchs@pfeiler-handel.co.uk anschreiben.","spans":[{"start":0,"end":10,"label":"person"},{"start":55,"end":86,"label":"email"}],"tags":["jira"]}
+{"id":"de-0155","text":"Teilnehmer: Sultan Keskin, Cajus Soenmez, Clotilde Sondermeier","spans":[{"start":12,"end":25,"label":"person"},{"start":27,"end":40,"label":"person"},{"start":42,"end":62,"label":"person"}],"tags":["list"]}
+{"id":"de-0156","text":"Sehr geehrte Frau Brzęczyszczykiewicz,","spans":[{"start":18,"end":37,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0157","text":"Teilnehmer: Emeran Łukasik, Sina Langley, Griesenbeck, Langenhorst, Joost-Hinnerk Tiedtke, Schmidt-Jortzig","spans":[{"start":12,"end":26,"label":"person"},{"start":28,"end":40,"label":"person"},{"start":42,"end":53,"label":"person"},{"start":55,"end":66,"label":"person"},{"start":68,"end":89,"label":"person"},{"start":91,"end":106,"label":"person"}],"tags":["list"]}
+{"id":"de-0158","text":"Die Personalnummer von Onni Dohrmann lautet PN-122535, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":36,"label":"person"}],"tags":["status"]}
+{"id":"de-0159","text":"Offene Punkte aus dem Workshop in Cham: Berechtigungskonzept (OT), Testdaten (AS).","spans":[{"start":62,"end":64,"label":"person"},{"start":78,"end":80,"label":"person"}],"tags":["status"]}
+{"id":"de-0160","text":"ok, djordje übernimmt das.","spans":[{"start":4,"end":11,"label":"person"}],"tags":["lowercase"]}
+{"id":"de-0161","text":"Die Abnahme durch Contura Chemie GmbH & Co. KG ist für den 02.10.2026 geplant (Ansprechpartner: Onni Dohrmann, Tel. 0151/9128210).","spans":[{"start":18,"end":46,"label":"org"},{"start":96,"end":109,"label":"person"},{"start":116,"end":128,"label":"phone"}],"tags":["status"]}
+{"id":"de-0162","text":"Lieferadresse:\nBrynova Services Ltd.\nBrauereiufer 24\n98587 Steinbach-Hallenberg","spans":[{"start":15,"end":36,"label":"org"},{"start":37,"end":79,"label":"address"}],"tags":["address"]}
+{"id":"de-0163","text":"Beste Grüße\nOlena Moldovan","spans":[{"start":12,"end":26,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0164","text":"Budget: 137.500 € verbraucht, Prognose im Plan. Das Lastenheft wurde in Version 1.3 freigegeben.","spans":[],"tags":["no-pii"]}
+{"id":"de-0165","text":"Laut Herr Reddy ist das ein Duplikat von OPS-297. Øystein, bitte schließen.","spans":[{"start":10,"end":15,"label":"person"},{"start":50,"end":57,"label":"person"}],"tags":["jira"]}
+{"id":"de-0166","text":"Die Rechnung von Brynova Services Ltd. geht an Am Graben 16, 48477 Hörstel; Zahlung auf DE36 5651 0343 5196 0744 73.","spans":[{"start":17,"end":38,"label":"org"},{"start":47,"end":74,"label":"address"},{"start":88,"end":115,"label":"iban"}],"tags":["status"]}
+{"id":"de-0167","text":"Wir treffen uns im Mai wieder. Budget: 325.000 € verbraucht, Prognose im Plan.","spans":[],"tags":["no-pii"]}
+{"id":"de-0168","text":"Sehr geehrte Frau Schnettler,","spans":[{"start":18,"end":28,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0169","text":"Viele Grüße\nÉvariste Hellweger\nProjektleiter | Pfeiler Handel Ltd.\nTel. +49 351 212043-51\ne.hellweger@pfeiler-handel.co.uk","spans":[{"start":12,"end":30,"label":"person"},{"start":47,"end":66,"label":"org"},{"start":72,"end":89,"label":"phone"},{"start":90,"end":122,"label":"email"}],"tags":["mail-signature"]}
+{"id":"de-0170","text":"ok, zeno-marco übernimmt das.","spans":[{"start":4,"end":14,"label":"person"}],"tags":["lowercase"]}
+{"id":"de-0171","text":"Weiterhin offen: Berechtigungskonzept und Testdaten für die Integrationstests. Budget: 559.500 € verbraucht, Prognose im Plan.","spans":[],"tags":["no-pii"]}
+{"id":"de-0172","text":"Ich habe heute mit Alen telefoniert, die Freigabe kommt voraussichtlich in KW 18.","spans":[{"start":19,"end":23,"label":"person"}],"tags":["status"]}
+{"id":"de-0173","text":"Reddys Vorschlag zum Berechtigungskonzept wurde vom Fachbereich angenommen.","spans":[{"start":0,"end":6,"label":"person"}],"tags":["status"]}
+{"id":"de-0174","text":"Name | Rolle | Firma | Kürzel Emilio van den Berg | PL | Contura | EB Moldovan, Olena | Architekt | Brynova | OM","spans":[{"start":30,"end":49,"label":"person"},{"start":57,"end":64,"label":"org"},{"start":67,"end":69,"label":"person"},{"start":70,"end":85,"label":"person"},{"start":100,"end":107,"label":"org"},{"start":110,"end":112,"label":"person"}],"tags":["table"]}
+{"id":"de-0175","text":"Der Rollout der Welle 2 verschiebt sich um zwei Wochen. Die Abnahme der Schnittstelle ist für den 06.02.2026 geplant.","spans":[],"tags":["no-pii"]}
+{"id":"de-0176","text":"Die Kantine sucht einen neuen Koch. Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0177","text":"Meiners' Vorschlag zum Berechtigungskonzept wurde vom Fachbereich angenommen.","spans":[{"start":0,"end":8,"label":"person"}],"tags":["status"]}
+{"id":"de-0178","text":"Change Request 14 wurde abgelehnt, weil der Nutzen nicht belegt ist. Für das Arbeitspaket Datenmigration sind noch 18 Personentage offen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0179","text":"Sehr geehrte Frau Prof. Dr. Zanzottera,","spans":[{"start":28,"end":38,"label":"person"}],"tags":["title"]}
+{"id":"de-0180","text":"- Berechtigungskonzept überarbeiten – verantwortlich: Hari Al-Masri","spans":[{"start":54,"end":67,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0181","text":"Für Artemis fehlen noch zwei Entwickler; Domitilla Zumstein prüft Unterstützung durch Pfeiler Handel Ltd..","spans":[{"start":41,"end":59,"label":"person"},{"start":86,"end":105,"label":"org"}],"tags":["status"]}
+{"id":"de-0182","text":"Ridders Team übernimmt die Datenmigration für Artemis.","spans":[{"start":0,"end":7,"label":"person"}],"tags":["status"]}
+{"id":"de-0183","text":"Für Pulsar fehlen noch zwei Entwickler; Hiroshi Keller prüft Unterstützung durch Schlaufe Robotics AG.","spans":[{"start":40,"end":54,"label":"person"},{"start":81,"end":101,"label":"org"}],"tags":["status"]}
+{"id":"de-0184","text":"Brittany Blumenröder eskaliert an Almudena Bektas, weil die Schnittstelle zu Brynova noch nicht freigegeben ist.","spans":[{"start":0,"end":20,"label":"person"},{"start":34,"end":49,"label":"person"},{"start":77,"end":84,"label":"org"}],"tags":["status"]}
+{"id":"de-0185","text":"Lisandro Zapfenberg (Pfeiler) übernimmt den Cutover.","spans":[{"start":0,"end":19,"label":"person"},{"start":21,"end":28,"label":"org"}],"tags":["transliteration"]}
+{"id":"de-0186","text":"Ticket OPS-149 steht in Power BI auf „In Arbeit“. Die Performance-Tests in SharePoint laufen stabil, keine neuen Risiken.","spans":[],"tags":["no-pii"]}
+{"id":"de-0187","text":"kurze info von rajesh pavlova-dimova: der export aus SharePoint läuft wieder.","spans":[{"start":15,"end":36,"label":"person"}],"tags":["status"]}
+{"id":"de-0188","text":"Kellers Team übernimmt die Datenmigration für Pulsar.","spans":[{"start":0,"end":7,"label":"person"}],"tags":["status"]}
+{"id":"de-0189","text":"Change Request 14 wurde abgelehnt, weil der Nutzen nicht belegt ist. Ticket OPS-289 steht in Workday auf „In Arbeit“.","spans":[],"tags":["no-pii"]}
+{"id":"de-0190","text":"Die Abnahme durch Schlaufe Robotics AG ist für den 10.04.2026 geplant (Ansprechpartner: Quang Fragkiskos, Tel. 0177 3974954).","spans":[{"start":18,"end":38,"label":"org"},{"start":88,"end":104,"label":"person"},{"start":111,"end":123,"label":"phone"}],"tags":["status"]}
+{"id":"de-0191","text":"Mit freundlichen Grüßen\nAlmudena Bektas\nSenior Consultant | Ebbe Engineering B.V.\nTel. 0049 6221 6735433\nalmudena.bektas@ebbe-engineering.nl\nBunsenweg 137, 49744 Geeste","spans":[{"start":24,"end":39,"label":"person"},{"start":60,"end":81,"label":"org"},{"start":87,"end":104,"label":"phone"},{"start":105,"end":140,"label":"email"},{"start":141,"end":168,"label":"address"}],"tags":["mail-signature"]}
+{"id":"de-0192","text":"Das Lastenheft wurde in Version 1.3 freigegeben. Die Abnahme der Schnittstelle ist für den 11.07.2026 geplant.","spans":[],"tags":["no-pii"]}
+{"id":"de-0193","text":"Bei Rückfragen bitte direkt an Félicité Pfannkuch wenden: f.pfannkuch@pfeiler-handel.co.uk oder +49 (0)176 3535504.","spans":[{"start":31,"end":49,"label":"person"},{"start":58,"end":90,"label":"email"},{"start":96,"end":114,"label":"phone"}],"tags":["status"]}
+{"id":"de-0194","text":"Teilnehmer: Dieter Altenhöfer, HZ, Stanislav Pawlik, Sina Langley","spans":[{"start":12,"end":29,"label":"person"},{"start":31,"end":33,"label":"person"},{"start":35,"end":51,"label":"person"},{"start":53,"end":65,"label":"person"}],"tags":["list"]}
+{"id":"de-0195","text":"Budget: 1,1 Mio. € verbraucht, Prognose im Plan.","spans":[],"tags":["no-pii"]}
+{"id":"de-0196","text":"MAHR hat das Risiko OPS-88 auf „hoch“ gesetzt.","spans":[{"start":0,"end":4,"label":"person"}],"tags":["status"]}
+{"id":"de-0197","text":"saša fitzpatrick hat den Workaround dokumentiert. Bei Fragen f.pfannkuch@pfeiler-handel.co.uk anschreiben.","spans":[{"start":0,"end":16,"label":"person"},{"start":61,"end":93,"label":"email"}],"tags":["jira"]}
+{"id":"de-0198","text":"Hypercare endet am 28.08.2026. Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0199","text":"Budget: 307.000 € verbraucht, Prognose im Plan. Budget: 463.500 € verbraucht, Prognose im Plan.","spans":[],"tags":["no-pii"]}
+{"id":"de-0200","text":"Sarıkaya meldet sich morgen mit den Zahlen.","spans":[{"start":0,"end":8,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0201","text":"Sehr geehrter Herr Dr. Lindenblatt,","spans":[{"start":23,"end":34,"label":"person"}],"tags":["title"]}
+{"id":"de-0202","text":"Øystein Reddy und Emeran Łukasik haben den Cutover-Plan in Azure DevOps abgestimmt.","spans":[{"start":0,"end":13,"label":"person"},{"start":18,"end":32,"label":"person"}],"tags":["status"]}
+{"id":"de-0203","text":"- ML: Termin mit dem Fachbereich abstimmen (16.06.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0204","text":"Djordje Ziani und Tiedtke haben den Cutover-Plan in Power BI abgestimmt.","spans":[{"start":0,"end":13,"label":"person"},{"start":18,"end":25,"label":"person"}],"tags":["status"]}
+{"id":"de-0205","text":"Wir treffen uns im Mai wieder.","spans":[],"tags":["no-pii"]}
+{"id":"de-0206","text":"GERDEMANN hat das Risiko OPS-141 auf „hoch“ gesetzt.","spans":[{"start":0,"end":9,"label":"person"}],"tags":["status"]}
+{"id":"de-0207","text":"Die Performance-Tests in Microsoft Teams laufen stabil, keine neuen Risiken.","spans":[],"tags":["no-pii"]}
+{"id":"de-0208","text":"VG\nStanislav Pawlik\nProjektleiter | Brynova Services Ltd.\nTel. 01523 7081117\nstanislav.pawlik@brynova-services.co.uk\nLessingweg 33, 09212 Limbach-Oberfrohna","spans":[{"start":3,"end":19,"label":"person"},{"start":36,"end":57,"label":"org"},{"start":63,"end":76,"label":"phone"},{"start":77,"end":116,"label":"email"},{"start":117,"end":156,"label":"address"}],"tags":["mail-signature"]}
+{"id":"de-0209","text":"Der Server in Frankfurt ist wieder erreichbar. Der Rollout der Welle 2 verschiebt sich um zwei Wochen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0210","text":"Sehr geehrte Frau Ehrenpfordt,","spans":[{"start":18,"end":29,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0211","text":"Ich habe heute mit Encarnación telefoniert, die Freigabe kommt voraussichtlich in KW 38.","spans":[{"start":19,"end":30,"label":"person"}],"tags":["status"]}
+{"id":"de-0212","text":"- Testdaten bereitstellen – verantwortlich: Gaizka Kloß","spans":[{"start":44,"end":55,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0213","text":"[~accountid:e3a625:2a2da120-9fd3-6c0f-666d-9788b6238a27] kannst du bitte prüfen, ob Onni Dohrmann Zugriff hat? Danke, Amra","spans":[{"start":84,"end":97,"label":"person"},{"start":118,"end":122,"label":"person"}],"tags":["jira"]}
+{"id":"de-0214","text":"Teilnehmer: Burger, Soenmez, Benni Middendorf-Hüls, Philippe Griesenbeck, Windisch","spans":[{"start":12,"end":18,"label":"person"},{"start":20,"end":27,"label":"person"},{"start":29,"end":50,"label":"person"},{"start":52,"end":72,"label":"person"},{"start":74,"end":82,"label":"person"}],"tags":["list"]}
+{"id":"de-0215","text":"Sehr geehrter Herr Dr. Streicher,","spans":[{"start":23,"end":32,"label":"person"}],"tags":["title"]}
+{"id":"de-0216","text":"Bitte alle offenen Punkte bis Freitag in Jira pflegen. Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0217","text":"Name | Rolle | Firma | Kürzel Emilio van den Berg | PMO | Contura | EB Radomil Çakır | PMO | Pfeiler | RÇ Janneke Lippold | PL | Pfeiler | JL","spans":[{"start":30,"end":49,"label":"person"},{"start":58,"end":65,"label":"org"},{"start":68,"end":70,"label":"person"},{"start":71,"end":84,"label":"person"},{"start":93,"end":100,"label":"org"},{"start":103,"end":105,"label":"person"},{"start":106,"end":121,"label":"person"},{"start":129,"end":136,"label":"org"},{"start":139,"end":141,"label":"person"}],"tags":["table"]}
+{"id":"de-0218","text":"Laut Herr Dr. Meister ist das ein Duplikat von OPS-677. Alexei, bitte schließen.","spans":[{"start":14,"end":21,"label":"person"},{"start":56,"end":62,"label":"person"}],"tags":["jira"]}
+{"id":"de-0219","text":"DA SILVA hat das Risiko OPS-610 auf „hoch“ gesetzt.","spans":[{"start":0,"end":8,"label":"person"}],"tags":["status"]}
+{"id":"de-0220","text":"Frau Prof. Dr. Sarıkaya bittet darum, d.zumstein@brynova-services.co.uk in den Verteiler für Tesla aufzunehmen.","spans":[{"start":15,"end":23,"label":"person"},{"start":38,"end":71,"label":"email"}],"tags":["status"]}
+{"id":"de-0221","text":"Langleys Vorschlag wurde angenommen.","spans":[{"start":0,"end":8,"label":"person"}],"tags":["genitive"]}
+{"id":"de-0222","text":"AB: Weiterhin offen: Berechtigungskonzept und Testdaten für die Integrationstests.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"de-0223","text":"Wir brauchen eine Entscheidung zum Datenschutzkonzept bis Ende des Monats. Das Lastenheft wurde in Version 1.3 freigegeben.","spans":[],"tags":["no-pii"]}
+{"id":"de-0224","text":"- [ ] @Ulrika-Marie: Termin mit dem Fachbereich abstimmen bis 24.05.2026","spans":[{"start":7,"end":19,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0225","text":"Die Abnahme durch Ebbe Engineering B.V. ist für den 22.06.2026 geplant (Ansprechpartner: Liesa Winterbottom, Tel. (0211) 299 617 659).","spans":[{"start":18,"end":39,"label":"org"},{"start":89,"end":107,"label":"person"},{"start":114,"end":132,"label":"phone"}],"tags":["status"]}
+{"id":"de-0226","text":"Viele Grüße\nRăzvan","spans":[{"start":12,"end":18,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0227","text":"Die Abnahme der Schnittstelle ist für den 11.12.2026 geplant. Die Performance-Tests in SAP laufen stabil, keine neuen Risiken.","spans":[],"tags":["no-pii"]}
+{"id":"de-0228","text":"Vertretung während des Urlaubs: Griebel, Sigurd.","spans":[{"start":32,"end":47,"label":"person"}],"tags":["status"]}
+{"id":"de-0229","text":"Das Lastenheft wurde in Version 1.3 freigegeben. Weiterhin offen: Berechtigungskonzept und Testdaten für die Integrationstests.","spans":[],"tags":["no-pii"]}
+{"id":"de-0230","text":"- VY: Termin mit dem Fachbereich abstimmen (07.05.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0231","text":"Mit freundlichen Grüßen\nStanislav Pawlik\nPMO | Brynova Services Ltd.\nTel. +49 (0)1523 7081117\nMobil 01523 7081117\nstanislav.pawlik@brynova-services.co.uk\nLessingweg 33, 09212 Limbach-Oberfrohna","spans":[{"start":24,"end":40,"label":"person"},{"start":47,"end":68,"label":"org"},{"start":74,"end":93,"label":"phone"},{"start":100,"end":113,"label":"phone"},{"start":114,"end":153,"label":"email"},{"start":154,"end":193,"label":"address"}],"tags":["mail-signature"]}
+{"id":"de-0232","text":"Budgetabweichung von 564.500 € – Mart Meiners klärt das mit dem Controlling.","spans":[{"start":33,"end":45,"label":"person"}],"tags":["status"]}
+{"id":"de-0233","text":"Name | Rolle | Firma | Kürzel\nWinterbottom, Liesa | TPL | Brynova | LW\nBahar Schaar | PL | Pfeiler | BS\nZeno-Marco Glasmeier | TPL | Aargauer | ZG\nMin-jun Meindl | Architekt | Schlaufe | MM","spans":[{"start":30,"end":49,"label":"person"},{"start":58,"end":65,"label":"org"},{"start":68,"end":70,"label":"person"},{"start":71,"end":83,"label":"person"},{"start":91,"end":98,"label":"org"},{"start":101,"end":103,"label":"person"},{"start":104,"end":124,"label":"person"},{"start":133,"end":141,"label":"org"},{"start":144,"end":146,"label":"person"},{"start":147,"end":161,"label":"person"},{"start":176,"end":184,"label":"org"},{"start":187,"end":189,"label":"person"}],"tags":["table"]}
+{"id":"de-0234","text":"Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen. Der Lenkungskreis tagt am 24.04.2026 in Neuchâtel.","spans":[],"tags":["no-pii"]}
+{"id":"de-0235","text":"Im Winter ist die Hotline länger besetzt.","spans":[],"tags":["no-pii"]}
+{"id":"de-0236","text":"Freigabe durch Dr. Ermelinde Herzog liegt vor.","spans":[{"start":19,"end":35,"label":"person"}],"tags":["title"]}
+{"id":"de-0237","text":"Viele Grüße\nJanneke Lippold","spans":[{"start":12,"end":27,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0238","text":"Budget: 21.000 € verbraucht, Prognose im Plan. Für das Arbeitspaket Datenmigration sind noch 12 Personentage offen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0239","text":"Budget: 892.000 € verbraucht, Prognose im Plan. Budget: 771.500 € verbraucht, Prognose im Plan.","spans":[],"tags":["no-pii"]}
+{"id":"de-0240","text":"Der Fuchs ist das Maskottchen des Teams. Ticket OPS-637 steht in ServiceNow auf „In Arbeit“.","spans":[],"tags":["no-pii"]}
+{"id":"de-0241","text":"Die Abnahme durch Aargauer Automotive GmbH ist für den 24.03.2026 geplant (Ansprechpartner: Otar Ridder, Tel. +49 (0)177 1401890).","spans":[{"start":18,"end":42,"label":"org"},{"start":92,"end":103,"label":"person"},{"start":110,"end":128,"label":"phone"}],"tags":["status"]}
+{"id":"de-0242","text":"Change Request 14 wurde abgelehnt, weil der Nutzen nicht belegt ist. Die Testumgebung ist wieder verfügbar, der Datenbank-Refresh ist abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0243","text":"Ich habe heute mit Sherzod telefoniert, die Freigabe kommt voraussichtlich in KW 27.","spans":[{"start":19,"end":26,"label":"person"}],"tags":["status"]}
+{"id":"de-0244","text":"Hypercare endet am 08.09.2026.","spans":[],"tags":["no-pii"]}
+{"id":"de-0245","text":"Der Hase liegt im Pfeffer: die Testdaten fehlen. Für das Arbeitspaket Datenmigration sind noch 23 Personentage offen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0246","text":"Laut Herr Zellner ist das ein Duplikat von OPS-718. Wladyslaw, bitte schließen.","spans":[{"start":10,"end":17,"label":"person"},{"start":52,"end":61,"label":"person"}],"tags":["jira"]}
+{"id":"de-0247","text":"Beste Grüße\nErmelinde\nProjektleiter | Sigma Robotics e.K.\nTel. +4922849005793\nMobil 0228 49005793\nermelinde.herzog@sigma-robotics.de","spans":[{"start":12,"end":21,"label":"person"},{"start":38,"end":57,"label":"org"},{"start":63,"end":77,"label":"phone"},{"start":84,"end":97,"label":"phone"},{"start":98,"end":132,"label":"email"}],"tags":["mail-signature"]}
+{"id":"de-0248","text":"Der Lenkungskreis hat beschlossen, dass Évariste Hellweger die Projektleitung von Dieter Altenhöfer übernimmt.","spans":[{"start":40,"end":58,"label":"person"},{"start":82,"end":99,"label":"person"}],"tags":["status"]}
+{"id":"de-0249","text":"Thibaud Szczepański hat den Termin abgesagt.","spans":[{"start":0,"end":19,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0250","text":"EŁ: Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"de-0251","text":"Budget: 948.000 € verbraucht, Prognose im Plan. Der Lenkungskreis tagt am 05.08.2026 in Lausanne.","spans":[],"tags":["no-pii"]}
+{"id":"de-0252","text":"Offene Punkte aus dem Workshop in Neuchâtel: Berechtigungskonzept (QF), Testdaten (VS).","spans":[{"start":67,"end":69,"label":"person"},{"start":83,"end":85,"label":"person"}],"tags":["status"]}
+{"id":"de-0253","text":"Weiterhin offen: Berechtigungskonzept und Testdaten für die Integrationstests. Die Testumgebung ist wieder verfügbar, der Datenbank-Refresh ist abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0254","text":"Viele Grüße\nBahar Al-Najjar","spans":[{"start":12,"end":27,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0255","text":"Sigurd Griebel hat den Termin abgesagt.","spans":[{"start":0,"end":14,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0256","text":"Hypercare endet am 24.05.2026.","spans":[],"tags":["no-pii"]}
+{"id":"de-0257","text":"- DS: Risiko bewerten (19.05.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0258","text":"kurze info von ermelinde herzog: der export aus ServiceNow läuft wieder.","spans":[{"start":15,"end":31,"label":"person"}],"tags":["status"]}
+{"id":"de-0259","text":"Der Server in Frankfurt ist wieder erreichbar. Für das Arbeitspaket Datenmigration sind noch 28 Personentage offen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0260","text":"Houda Laaroussi (Schlaufe) übernimmt den Cutover.","spans":[{"start":0,"end":15,"label":"person"},{"start":17,"end":25,"label":"org"}],"tags":["transliteration"]}
+{"id":"de-0261","text":"Laut Frau Lockhart ist das ein Duplikat von OPS-554. Kamila, bitte schließen.","spans":[{"start":10,"end":18,"label":"person"},{"start":53,"end":59,"label":"person"}],"tags":["jira"]}
+{"id":"de-0262","text":"ok, emilio übernimmt das.","spans":[{"start":4,"end":10,"label":"person"}],"tags":["lowercase"]}
+{"id":"de-0263","text":"Die Migration läuft über das Wochenende.","spans":[],"tags":["no-pii"]}
+{"id":"de-0264","text":"Die Abnahme der Schnittstelle ist für den 16.10.2026 geplant.","spans":[],"tags":["no-pii"]}
+{"id":"de-0265","text":"Der Lenkungskreis hat beschlossen, dass Jorinde Windisch die Projektleitung von Arjun Fahrenhorst übernimmt.","spans":[{"start":40,"end":56,"label":"person"},{"start":80,"end":97,"label":"person"}],"tags":["status"]}
+{"id":"de-0266","text":"Saša Fitzpatrick hat den Termin abgesagt.","spans":[{"start":0,"end":16,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0267","text":"Nemanja Conte eskaliert an Cajus Soenmez, weil die Schnittstelle zu Contura noch nicht freigegeben ist.","spans":[{"start":0,"end":13,"label":"person"},{"start":27,"end":40,"label":"person"},{"start":68,"end":75,"label":"org"}],"tags":["status"]}
+{"id":"de-0268","text":"Die Rose im Logo wird blau.","spans":[],"tags":["no-pii"]}
+{"id":"de-0269","text":"Wladyslaw Hessenbruch und Weber-Köhler haben den Cutover-Plan in Confluence abgestimmt.","spans":[{"start":0,"end":21,"label":"person"},{"start":26,"end":38,"label":"person"}],"tags":["status"]}
+{"id":"de-0270","text":"Viele Grüße\nOda Löser\nPMO | Contura Chemie GmbH & Co. KG\nTel. 0341 257577637\nMobil 0341 257577637\noda.loeser@contura-chemie.de","spans":[{"start":12,"end":21,"label":"person"},{"start":28,"end":56,"label":"org"},{"start":62,"end":76,"label":"phone"},{"start":83,"end":97,"label":"phone"},{"start":98,"end":126,"label":"email"}],"tags":["mail-signature"]}
+{"id":"de-0271","text":"Beste Grüße\nVytautas Yeşilyurt\nPMO | Pfeiler Handel Ltd.\nTel. (0152) 101 9998\nvytautas.yesilyurt@pfeiler-handel.co.uk","spans":[{"start":12,"end":30,"label":"person"},{"start":37,"end":56,"label":"org"},{"start":62,"end":77,"label":"phone"},{"start":78,"end":117,"label":"email"}],"tags":["mail-signature"]}
+{"id":"de-0272","text":"Lieferadresse:\nAargauer Automotive GmbH\nAm Graben 16\n48477 Hörstel","spans":[{"start":15,"end":39,"label":"org"},{"start":40,"end":66,"label":"address"}],"tags":["address"]}
+{"id":"de-0273","text":"Viele Grüße\nAlexej Herbst\nSenior Consultant | Breisgau IT Ltd.\nTel. +49 221 732800-050\nMobil 0221 732800050\nalexej.herbst@breisgau-it.co.uk\nDompromenade 127, 49074 Osnabrück","spans":[{"start":12,"end":25,"label":"person"},{"start":46,"end":62,"label":"org"},{"start":68,"end":86,"label":"phone"},{"start":93,"end":107,"label":"phone"},{"start":108,"end":139,"label":"email"},{"start":140,"end":173,"label":"address"}],"tags":["mail-signature"]}
+{"id":"de-0274","text":"[~accountid:1b5772:d912bae8-00c6-9f06-49fe-33bb60336cc2] kannst du bitte prüfen, ob Alen Staiger Zugriff hat? Danke, Sandeep","spans":[{"start":84,"end":96,"label":"person"},{"start":117,"end":124,"label":"person"}],"tags":["jira"]}
+{"id":"de-0275","text":"Die Performance-Tests in Salesforce laufen stabil, keine neuen Risiken. Change Request 14 wurde abgelehnt, weil der Nutzen nicht belegt ist.","spans":[],"tags":["no-pii"]}
+{"id":"de-0276","text":"Die Personalnummer von Joost-Hinnerk Tiedtke lautet PN-660217, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":44,"label":"person"}],"tags":["status"]}
+{"id":"de-0277","text":"Achilleas Schmidt-Jortzig (Schlaufe) übernimmt den Cutover.","spans":[{"start":0,"end":25,"label":"person"},{"start":27,"end":35,"label":"org"}],"tags":["transliteration"]}
+{"id":"de-0278","text":"Nach Rücksprache mit Serpil Wallisch und Chloé Thornbury verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":36,"label":"person"},{"start":41,"end":56,"label":"person"}],"tags":["status"]}
+{"id":"de-0279","text":"Rückmeldung von Kneževićeva steht noch aus.","spans":[{"start":16,"end":27,"label":"person"}],"tags":["surname-alone"]}
+{"id":"de-0280","text":"Für das Arbeitspaket Datenmigration sind noch 7 Personentage offen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0281","text":"Budget: 286.000 € verbraucht, Prognose im Plan.","spans":[],"tags":["no-pii"]}
+{"id":"de-0282","text":"Liebe Thusnelda,","spans":[{"start":6,"end":15,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0283","text":"Budgetabweichung von 116.500 € – Raúl Fumagalli-Neri klärt das mit dem Controlling.","spans":[{"start":33,"end":52,"label":"person"}],"tags":["status"]}
+{"id":"de-0284","text":"Lieber Øystein,","spans":[{"start":7,"end":14,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0285","text":"Markmanns Vorschlag zum Berechtigungskonzept wurde vom Fachbereich angenommen.","spans":[{"start":0,"end":9,"label":"person"}],"tags":["status"]}
+{"id":"de-0286","text":"Budgetabweichung von 788.500 € – Hellweger klärt das mit dem Controlling.","spans":[{"start":33,"end":42,"label":"person"}],"tags":["status"]}
+{"id":"de-0287","text":"Okke Michailidis und Okke Michailidis haben den Cutover-Plan in ServiceNow abgestimmt.","spans":[{"start":0,"end":16,"label":"person"},{"start":21,"end":37,"label":"person"}],"tags":["status"]}
+{"id":"de-0288","text":"Für das Arbeitspaket Datenmigration sind noch 20 Personentage offen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0289","text":"wladyslaw herget hat den Workaround dokumentiert. Bei Fragen horatio.zellner@pfeiler-handel.co.uk anschreiben.","spans":[{"start":0,"end":16,"label":"person"},{"start":61,"end":97,"label":"email"}],"tags":["jira"]}
+{"id":"de-0290","text":"Lieferadresse:\nEbbe Engineering B.V.\nAm Graben 16\n48477 Hörstel","spans":[{"start":15,"end":36,"label":"org"},{"start":37,"end":63,"label":"address"}],"tags":["address"]}
+{"id":"de-0291","text":"Das Logo bleibt schwarz auf weiß. Für das Arbeitspaket Datenmigration sind noch 11 Personentage offen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0292","text":"Der Lenkungskreis tagt am 02.10.2026 in Gelsenkirchen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0293","text":"- [ ] @Kjetil: Angebot einholen bis 19.11.2026","spans":[{"start":7,"end":13,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0294","text":"Der Fuchs ist das Maskottchen des Teams. Weiterhin offen: Berechtigungskonzept und Testdaten für die Integrationstests.","spans":[],"tags":["no-pii"]}
+{"id":"de-0295","text":"Viele Grüße\nDieter Altenhöfer","spans":[{"start":12,"end":29,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0296","text":"Mit freundlichen Grüßen\nErmelinde\nPMO | Sigma Robotics e.K.\nTel. +4922849005793\nMobil 0228 49005793\nermelinde.herzog@sigma-robotics.de","spans":[{"start":24,"end":33,"label":"person"},{"start":40,"end":59,"label":"org"},{"start":65,"end":79,"label":"phone"},{"start":86,"end":99,"label":"phone"},{"start":100,"end":134,"label":"email"}],"tags":["mail-signature"]}
+{"id":"de-0297","text":"Der Fuchs ist das Maskottchen des Teams. Das Lastenheft wurde in Version 1.3 freigegeben.","spans":[],"tags":["no-pii"]}
+{"id":"de-0298","text":"Der Rollout der Welle 2 verschiebt sich um zwei Wochen. Die Performance-Tests in ServiceNow laufen stabil, keine neuen Risiken.","spans":[],"tags":["no-pii"]}
+{"id":"de-0299","text":"Ebbe liefert die Schnittstellenbeschreibung erst in KW 16, Tadić ist informiert.","spans":[{"start":0,"end":4,"label":"org"},{"start":59,"end":64,"label":"person"}],"tags":["status"]}
+{"id":"de-0300","text":"Das Ticket wurde ohne Kommentar geschlossen. Der Rollout der Welle 2 verschiebt sich um zwei Wochen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0301","text":"Sigma liefert die Schnittstellenbeschreibung erst in KW 25, Al-Masri ist informiert.","spans":[{"start":0,"end":5,"label":"org"},{"start":60,"end":68,"label":"person"}],"tags":["status"]}
+{"id":"de-0302","text":"Otar Ridder hat den Termin abgesagt.","spans":[{"start":0,"end":11,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0303","text":"Name | Rolle | Firma | Kürzel Dusan Szczepanski | Architekt | Pfeiler | DS Conte, Nemanja | PMO | Pfeiler | NC zu Solms, Amela | Architekt | Pfeiler | AS","spans":[{"start":30,"end":47,"label":"person"},{"start":62,"end":69,"label":"org"},{"start":72,"end":74,"label":"person"},{"start":75,"end":89,"label":"person"},{"start":98,"end":105,"label":"org"},{"start":108,"end":110,"label":"person"},{"start":111,"end":126,"label":"person"},{"start":141,"end":148,"label":"org"},{"start":151,"end":153,"label":"person"}],"tags":["table"]}
+{"id":"de-0304","text":"Frank und frei: das Budget reicht nicht. Das Lastenheft wurde in Version 1.3 freigegeben.","spans":[],"tags":["no-pii"]}
+{"id":"de-0305","text":"Justine Weber-Köhler (Schlaufe) übernimmt ab 15.03.2026 das Testmanagement.","spans":[{"start":0,"end":20,"label":"person"},{"start":22,"end":30,"label":"org"}],"tags":["status"]}
+{"id":"de-0306","text":"Nach Rücksprache mit Mulder und Mesut Saric verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":27,"label":"person"},{"start":32,"end":43,"label":"person"}],"tags":["status"]}
+{"id":"de-0307","text":"Die Personalnummer von Almudena Bektas lautet PN-793461, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":38,"label":"person"}],"tags":["status"]}
+{"id":"de-0308","text":"Laut Frau Bakke ist das ein Duplikat von OPS-369. Deborah, bitte schließen.","spans":[{"start":10,"end":15,"label":"person"},{"start":50,"end":57,"label":"person"}],"tags":["jira"]}
+{"id":"de-0309","text":"Dohrmanns Team übernimmt die Datenmigration für Pulsar.","spans":[{"start":0,"end":9,"label":"person"}],"tags":["status"]}
+{"id":"de-0310","text":"kurze info von nemanja conte: der export aus GitLab läuft wieder.","spans":[{"start":15,"end":28,"label":"person"}],"tags":["status"]}
+{"id":"de-0311","text":"Nach Rücksprache mit Aleksi-Juhani Dittberner und Amra Fuchs verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":45,"label":"person"},{"start":50,"end":60,"label":"person"}],"tags":["status"]}
+{"id":"de-0312","text":"Bei Rückfragen bitte direkt an Sultan Keskin wenden: sultan.keskin@pfeiler-handel.co.uk oder +49 177 2750099.","spans":[{"start":31,"end":44,"label":"person"},{"start":53,"end":87,"label":"email"},{"start":93,"end":108,"label":"phone"}],"tags":["status"]}
+{"id":"de-0313","text":"Weiterhin offen: Berechtigungskonzept und Testdaten für die Integrationstests. Die Performance-Tests in Workday laufen stabil, keine neuen Risiken.","spans":[],"tags":["no-pii"]}
+{"id":"de-0314","text":"Houda hat die Testfälle in Confluence aktualisiert, Hamza reviewt sie bis 24.02.2026.","spans":[{"start":0,"end":5,"label":"person"},{"start":52,"end":57,"label":"person"}],"tags":["status"]}
+{"id":"de-0315","text":"Ich habe heute mit Thusnelda telefoniert, die Freigabe kommt voraussichtlich in KW 23.","spans":[{"start":19,"end":28,"label":"person"}],"tags":["status"]}
+{"id":"de-0316","text":"Der Fuchs ist das Maskottchen des Teams. Ticket OPS-225 steht in Microsoft Teams auf „In Arbeit“.","spans":[],"tags":["no-pii"]}
+{"id":"de-0317","text":"Hallo zusammen,","spans":[],"tags":["mail-salutation","no-pii"]}
+{"id":"de-0318","text":"Das Ticket wurde ohne Kommentar geschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0319","text":"Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen. Für das Arbeitspaket Datenmigration sind noch 36 Personentage offen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0320","text":"kurze info von thusnelda tadić: der export aus Microsoft Teams läuft wieder.","spans":[{"start":15,"end":30,"label":"person"}],"tags":["status"]}
+{"id":"de-0321","text":"Emeran Łukasik hat den Termin abgesagt.","spans":[{"start":0,"end":14,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0322","text":"CS: Hypercare endet am 26.12.2026.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"de-0323","text":"Budget: 75.500 € verbraucht, Prognose im Plan. Change Request 14 wurde abgelehnt, weil der Nutzen nicht belegt ist.","spans":[],"tags":["no-pii"]}
+{"id":"de-0324","text":"- [ ] @Vytautas: Termin mit dem Fachbereich abstimmen bis 22.05.2026","spans":[{"start":7,"end":15,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0325","text":"Change Request 14 wurde abgelehnt, weil der Nutzen nicht belegt ist. Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0326","text":"Laut Frau Wichtrup ist das ein Duplikat von OPS-883. Philippe, bitte schließen.","spans":[{"start":10,"end":18,"label":"person"},{"start":53,"end":61,"label":"person"}],"tags":["jira"]}
+{"id":"de-0327","text":"Die Performance-Tests in Confluence laufen stabil, keine neuen Risiken. Die Testumgebung ist wieder verfügbar, der Datenbank-Refresh ist abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0328","text":"Die Performance-Tests in Power BI laufen stabil, keine neuen Risiken. Weiterhin offen: Berechtigungskonzept und Testdaten für die Integrationstests.","spans":[],"tags":["no-pii"]}
+{"id":"de-0329","text":"Burgers Vorschlag wurde angenommen.","spans":[{"start":0,"end":7,"label":"person"}],"tags":["genitive"]}
+{"id":"de-0330","text":"Moldovans Team übernimmt die Datenmigration für Pulsar.","spans":[{"start":0,"end":9,"label":"person"}],"tags":["status"]}
+{"id":"de-0331","text":"Name | Rolle | Firma | Kürzel\nDusan Szczepanski | PMO | Pfeiler | DS\nBahar Al-Najjar | PMO | Pfeiler | BA\nAchilleas Schmidt-Jortzig | PMO | Ebbe | AS\nMesut Saric | PMO | Pfeiler | MS","spans":[{"start":30,"end":47,"label":"person"},{"start":56,"end":63,"label":"org"},{"start":66,"end":68,"label":"person"},{"start":69,"end":84,"label":"person"},{"start":93,"end":100,"label":"org"},{"start":103,"end":105,"label":"person"},{"start":106,"end":131,"label":"person"},{"start":140,"end":144,"label":"org"},{"start":147,"end":149,"label":"person"},{"start":150,"end":161,"label":"person"},{"start":170,"end":177,"label":"org"},{"start":180,"end":182,"label":"person"}],"tags":["table"]}
+{"id":"de-0332","text":"- RH: Termin mit dem Fachbereich abstimmen (09.03.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0333","text":"Rückmeldung von Al-Najjar steht noch aus; Benni fragt bis 10.11.2026 nach.","spans":[{"start":16,"end":25,"label":"person"},{"start":42,"end":47,"label":"person"}],"tags":["status"]}
+{"id":"de-0334","text":"Die Personalnummer von Bridget Schnettler lautet PN-026298, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":41,"label":"person"}],"tags":["status"]}
+{"id":"de-0335","text":"Vertretung während des Urlaubs: Wallisch, Serpil.","spans":[{"start":32,"end":48,"label":"person"}],"tags":["status"]}
+{"id":"de-0336","text":"Im Winter ist die Hotline länger besetzt. Change Request 14 wurde abgelehnt, weil der Nutzen nicht belegt ist.","spans":[],"tags":["no-pii"]}
+{"id":"de-0337","text":"VG\nThibaud Szczepański","spans":[{"start":3,"end":22,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0338","text":"- [ ] @Alexej: Risiko bewerten bis 07.01.2026","spans":[{"start":7,"end":13,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0339","text":"Sehr geehrter Benni Middendorf-Hüls,","spans":[{"start":14,"end":35,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0340","text":"- Risiko bewerten → Gençer","spans":[{"start":20,"end":26,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0341","text":"Viele Grüße\nJoost-Hinnerk","spans":[{"start":12,"end":25,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0342","text":"Hypercare endet am 10.01.2026.","spans":[],"tags":["no-pii"]}
+{"id":"de-0343","text":"Sehr geehrte Frau Prof. Dr. Nekrassow,","spans":[{"start":28,"end":37,"label":"person"}],"tags":["title"]}
+{"id":"de-0344","text":"Die Rose im Logo wird blau. Der Rollout der Welle 2 verschiebt sich um zwei Wochen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0345","text":"kannst du das bitte mit houda wiśniewski klären?","spans":[{"start":24,"end":40,"label":"person"}],"tags":["lowercase"]}
+{"id":"de-0346","text":"Burgers Team übernimmt die Datenmigration für Artemis.","spans":[{"start":0,"end":7,"label":"person"}],"tags":["status"]}
+{"id":"de-0347","text":"Der Hase liegt im Pfeffer: die Testdaten fehlen. Die Abnahme der Schnittstelle ist für den 05.03.2026 geplant.","spans":[],"tags":["no-pii"]}
+{"id":"de-0348","text":"kurze info von zacarías moustakas: der export aus SAP S/4HANA läuft wieder.","spans":[{"start":15,"end":33,"label":"person"}],"tags":["status"]}
+{"id":"de-0349","text":"Herr Schmidt-Jortzig bittet darum, a.werner-lobo@sigma-robotics.de in den Verteiler für Artemis aufzunehmen.","spans":[{"start":5,"end":20,"label":"person"},{"start":35,"end":66,"label":"email"}],"tags":["status"]}
+{"id":"de-0350","text":"Die Abnahme der Schnittstelle ist für den 24.10.2026 geplant.","spans":[],"tags":["no-pii"]}
+{"id":"de-0351","text":"Freigabe durch Dr. Alexei Meister liegt vor.","spans":[{"start":19,"end":33,"label":"person"}],"tags":["title"]}
+{"id":"de-0352","text":"Nach Rücksprache mit Apolline und Herr Ziani verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":29,"label":"person"},{"start":39,"end":44,"label":"person"}],"tags":["status"]}
+{"id":"de-0353","text":"Viele Grüße\nRăzvan Heckelsbruch\nPMO | Contura Chemie GmbH & Co. KG\nTel. +49 6221 61851-810\nMobil 06221 61851810\nrazvan.heckelsbruch@contura-chemie.de\nAm Graben 16, 48477 Hörstel","spans":[{"start":12,"end":31,"label":"person"},{"start":38,"end":66,"label":"org"},{"start":72,"end":90,"label":"phone"},{"start":97,"end":111,"label":"phone"},{"start":112,"end":149,"label":"email"},{"start":150,"end":177,"label":"address"}],"tags":["mail-signature"]}
+{"id":"de-0354","text":"kannst du das bitte mit radomil çakır klären?","spans":[{"start":24,"end":37,"label":"person"}],"tags":["lowercase"]}
+{"id":"de-0355","text":"Sehr geehrter Herr von Falkenhausen,","spans":[{"start":19,"end":35,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0356","text":"Fermín Streicher (Contura) übernimmt ab 23.09.2026 das Testmanagement.","spans":[{"start":0,"end":16,"label":"person"},{"start":18,"end":25,"label":"org"}],"tags":["status"]}
+{"id":"de-0357","text":"Der Bauer liefert die Milch für das Sommerfest. Die Performance-Tests in Microsoft Teams laufen stabil, keine neuen Risiken.","spans":[],"tags":["no-pii"]}
+{"id":"de-0358","text":"Saverio Seibt hat den Termin abgesagt.","spans":[{"start":0,"end":13,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0359","text":"Ticket OPS-366 steht in Confluence auf „In Arbeit“.","spans":[],"tags":["no-pii"]}
+{"id":"de-0360","text":"Rückmeldung von Herbst steht noch aus; Alexei fragt bis 22.12.2026 nach.","spans":[{"start":16,"end":22,"label":"person"},{"start":39,"end":45,"label":"person"}],"tags":["status"]}
+{"id":"de-0361","text":"Otar Ridder und Lippold haben den Cutover-Plan in SharePoint abgestimmt.","spans":[{"start":0,"end":11,"label":"person"},{"start":16,"end":23,"label":"person"}],"tags":["status"]}
+{"id":"de-0362","text":"Performance Reporting Monatsabschluss","spans":[],"tags":["jira","no-pii"]}
+{"id":"de-0363","text":"- ZS: Testdaten bereitstellen (27.05.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0364","text":"Der Fuchs ist das Maskottchen des Teams.","spans":[],"tags":["no-pii"]}
+{"id":"de-0365","text":"Das Ticket wurde ohne Kommentar geschlossen. Hypercare endet am 05.06.2026.","spans":[],"tags":["no-pii"]}
+{"id":"de-0366","text":"Mechthild Bakke hat den Termin abgesagt.","spans":[{"start":0,"end":15,"label":"person"}],"tags":["sentence-start"]}
+{"id":"de-0367","text":"Ich habe heute mit Stanislav telefoniert, die Freigabe kommt voraussichtlich in KW 2.","spans":[{"start":19,"end":28,"label":"person"}],"tags":["status"]}
+{"id":"de-0368","text":"- [ ] @Mart: Berechtigungskonzept überarbeiten bis 18.08.2026","spans":[{"start":7,"end":11,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0369","text":"Ticket OPS-765 steht in SAP auf „In Arbeit“.","spans":[],"tags":["no-pii"]}
+{"id":"de-0370","text":"Mit freundlichen Grüßen\nWalpurga Sarıkaya","spans":[{"start":24,"end":41,"label":"person"}],"tags":["mail-signature"]}
+{"id":"de-0371","text":"Offene Punkte aus dem Workshop in Lausanne: Berechtigungskonzept (BK), Testdaten (LL).","spans":[{"start":66,"end":68,"label":"person"},{"start":82,"end":84,"label":"person"}],"tags":["status"]}
+{"id":"de-0372","text":"Offene Punkte aus dem Workshop in Wiesbaden: Berechtigungskonzept (CS), Testdaten (KP).","spans":[{"start":67,"end":69,"label":"person"},{"start":83,"end":85,"label":"person"}],"tags":["status"]}
+{"id":"de-0373","text":"Das Logo bleibt schwarz auf weiß. Hypercare endet am 15.09.2026.","spans":[],"tags":["no-pii"]}
+{"id":"de-0374","text":"Sehr geehrter Herr Ziani,","spans":[{"start":19,"end":24,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0375","text":"VG\nStanislav Pawlik\nProjektleiter | Brynova Services Ltd.\nTel. (01523) 708 1117\nstanislav.pawlik@brynova-services.co.uk","spans":[{"start":3,"end":19,"label":"person"},{"start":36,"end":57,"label":"org"},{"start":63,"end":79,"label":"phone"},{"start":80,"end":119,"label":"email"}],"tags":["mail-signature"]}
+{"id":"de-0376","text":"Hallo Mesut,","spans":[{"start":6,"end":11,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0377","text":"Nach Rücksprache mit Oda Löser und Horatio Zellner verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":30,"label":"person"},{"start":35,"end":50,"label":"person"}],"tags":["status"]}
+{"id":"de-0378","text":"Vertretung während des Urlaubs: Meindl, Min-jun.","spans":[{"start":32,"end":47,"label":"person"}],"tags":["status"]}
+{"id":"de-0379","text":"Die Personalnummer von Meena Lockhart lautet PN-690074, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":37,"label":"person"}],"tags":["status"]}
+{"id":"de-0380","text":"- Risiko bewerten – verantwortlich: Thibaud Szczepański","spans":[{"start":36,"end":55,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0381","text":"Die Personalnummer von Bridget Schnettler lautet PN-709690, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":41,"label":"person"}],"tags":["status"]}
+{"id":"de-0382","text":"Mit freundlichen Grüßen\nDeborah Hrytsenko\nPMO | Pfeiler Handel Ltd.\nTel. 0221/508763894\ndeborah.hrytsenko@pfeiler-handel.co.uk","spans":[{"start":24,"end":41,"label":"person"},{"start":48,"end":67,"label":"org"},{"start":73,"end":87,"label":"phone"},{"start":88,"end":126,"label":"email"}],"tags":["mail-signature"]}
+{"id":"de-0383","text":"Der Hase liegt im Pfeffer: die Testdaten fehlen. Die Testumgebung ist wieder verfügbar, der Datenbank-Refresh ist abgeschlossen.","spans":[],"tags":["no-pii"]}
+{"id":"de-0384","text":"Bjoerne hat die Testfälle in Microsoft Teams aktualisiert, Friedlinde reviewt sie bis 27.11.2026.","spans":[{"start":0,"end":7,"label":"person"},{"start":59,"end":69,"label":"person"}],"tags":["status"]}
+{"id":"de-0385","text":"Lieber Arjun,","spans":[{"start":7,"end":12,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0386","text":"Sehr geehrter Herr Yeşilyurt,","spans":[{"start":19,"end":28,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0387","text":"Der Server in Frankfurt ist wieder erreichbar. Die Performance-Tests in ServiceNow laufen stabil, keine neuen Risiken.","spans":[],"tags":["no-pii"]}
+{"id":"de-0388","text":"- LZ: Testdaten bereitstellen (02.04.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0389","text":"Hypercare endet am 17.08.2026. Wir brauchen eine Entscheidung zum Datenschutzkonzept bis Ende des Monats.","spans":[],"tags":["no-pii"]}
+{"id":"de-0390","text":"Schnittstelle Power BI – Fehler beim Import der Kostenstellen","spans":[],"tags":["jira","no-pii"]}
+{"id":"de-0391","text":"- ML: Risiko bewerten (22.03.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0392","text":"Sehr geehrte Frau Keskin,","spans":[{"start":18,"end":24,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"de-0393","text":"Für Pulsar fehlen noch zwei Entwickler; Évariste Hellweger prüft Unterstützung durch Pfeiler Handel Ltd..","spans":[{"start":40,"end":58,"label":"person"},{"start":85,"end":104,"label":"org"}],"tags":["status"]}
+{"id":"de-0394","text":"Emilio van den Berg und Meena Hilgenstock haben den Cutover-Plan in Azure DevOps abgestimmt.","spans":[{"start":0,"end":19,"label":"person"},{"start":24,"end":41,"label":"person"}],"tags":["status"]}
+{"id":"de-0395","text":"- [ ] @Jamshid: Angebot einholen bis 27.12.2026","spans":[{"start":7,"end":14,"label":"person"}],"tags":["minutes"]}
+{"id":"de-0396","text":"Die Rechnung von Sigma Robotics e.K. geht an Bunsenweg 137, 49744 Geeste; Zahlung auf DE30 5380 3967 8350 9058 20.","spans":[{"start":17,"end":36,"label":"org"},{"start":45,"end":72,"label":"address"},{"start":86,"end":113,"label":"iban"}],"tags":["status"]}
+{"id":"de-0397","text":"Teilnehmer: AS, Évariste Hellweger, Rani Ehrenpfordt, AF, JT, Clotilde Sondermeier","spans":[{"start":12,"end":14,"label":"person"},{"start":16,"end":34,"label":"person"},{"start":36,"end":52,"label":"person"},{"start":54,"end":56,"label":"person"},{"start":58,"end":60,"label":"person"},{"start":62,"end":82,"label":"person"}],"tags":["list"]}
+{"id":"de-0398","text":"Budgetabweichung von 1,2 Mio. € – väinö schüttler klärt das mit dem Controlling.","spans":[{"start":34,"end":49,"label":"person"}],"tags":["status"]}
+{"id":"de-0399","text":"Jorinde Windisch (Contura) übernimmt ab 04.12.2026 das Testmanagement.","spans":[{"start":0,"end":16,"label":"person"},{"start":18,"end":25,"label":"org"}],"tags":["status"]}
+{"id":"de-0400","text":"Ticket OPS-338 steht in Confluence auf „In Arbeit“.","spans":[],"tags":["no-pii"]}

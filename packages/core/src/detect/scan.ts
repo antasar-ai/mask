@@ -21,9 +21,10 @@ export interface Candidate {
   modelLabel?: string;
 }
 
-type FieldClass = 'person' | 'first' | 'last' | 'org' | 'address';
+type FieldClass = 'person' | 'first' | 'last' | 'org' | 'address' | 'initials';
 
 const FIELD_RULES: [RegExp, FieldClass][] = [
+  [/^(k(ü|ue)rzel|kurzzeichen|handzeichen|initials?|initialen|namensk(ü|ue)rzel)$/, 'initials'],
   [/^(vorname|first ?name|given ?name|firstname|givenname)$/, 'first'],
   [/^(nachname|last ?name|family ?name|surname|lastname|familyname)$/, 'last'],
   [/(kunde|customer|client|lieferant|supplier|vendor|firma|company|unternehmen|organi[sz]ation|auftraggeber|auftragnehmer|dienstleister|hersteller|manufacturer|partnerfirma|account ?name)/, 'org'],
@@ -73,7 +74,7 @@ const SALUTATION_RE = new RegExp(
   String.raw`(?:^|[\n.!?;]\s*|\s)(?:Hallo|Hi|Hey|Moin|Servus|Grüezi|Gruezi|Liebe[rs]?|Dear|Hello|Guten\s+(?:Morgen|Tag|Abend)|Danke|Thanks|Thank\s+you)\s*,?\s+(${CAPH})(?:\s+(${CAPH}))?\s*(?=[,!:\n]|$)`,
   'gu',
 );
-const SALUTATION_STOP = new Set(['team', 'zusammen', 'alle', 'allerseits', 'kollegen', 'kolleginnen', 'leute', 'everyone', 'all', 'folks', 'together', 'there', 'herr', 'frau', 'damen', 'ladies', 'sir', 'madam', 'jungs', 'ihr', 'euch', 'dir', 'ihnen']);
+const SALUTATION_STOP = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'hr', 'fr', 'herrn', 'team', 'zusammen', 'alle', 'allerseits', 'kollegen', 'kolleginnen', 'leute', 'everyone', 'all', 'folks', 'together', 'there', 'herr', 'frau', 'damen', 'ladies', 'sir', 'madam', 'jungs', 'ihr', 'euch', 'dir', 'ihnen']);
 const CLOSING_RE = /(?:^|\n)[ \t]*(?:(?:viele|beste|liebe|freundliche|herzliche|schöne|sonnige|mit\s+freundlichen|mit\s+besten|freundlichen)\s+grü(?:ß|ss)en?|grü(?:ß|ss)e|gru(?:ß|ss)|vg|lg|bg|mfg|best\s+regards|kind\s+regards|warm\s+regards|regards|best|cheers|thanks|danke|thx|ciao|bis\s+bald)[ \t]*[,!.]?[ \t]*(?:\n[ \t]*\n?[ \t]*|[ \t]+)([^\n]{2,60})/giu;
 const NAME_SHAPE_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH})((?:\s+${PART})*)\s+(${CAPH})(?![\p{L}\p{M}])`, 'gu');
 const MENTION_RE = /(?<![\p{L}\p{N}@.])@([\p{L}][\p{L}\p{M}._-]{1,40}[\p{L}])/gu;
@@ -81,6 +82,11 @@ const JIRA_MENTION_RE = /\[~(?:accountid:)?([^\]\s]{2,80})\]/g;
 const LASTFIRST_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH}),\s+(${CAP})(?![\p{L}\p{M}])`, 'gu');
 const STREET_RE = new RegExp(
   String.raw`(?<![\p{L}\p{M}])((?:\p{Lu}[\p{L}\p{M}.-]*(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad|markt|graben|wall|stieg|promenade|landstraße|landstrasse))|(?:(?:Am|An der|An den|Auf der|Auf dem|Im|In der|In den|Unter den|Zum|Zur|Hinter der|Vor dem)\s+\p{Lu}[\p{L}\p{M}-]+))\s+(\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?)(?![\p{L}\p{N}])`,
+  'gu',
+);
+// Würzburger Ufer 15, Lange Straße 3, Alte Landstraße 12
+const STREET2_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])(\p{Lu}[\p{L}\p{M}]+(?:er|e|es)\s+(?:Straße|Strasse|Str\.|Weg|Allee|Platz|Ring|Ufer|Damm|Gasse|Markt|Chaussee|Steig|Pfad|Graben|Wall|Promenade|Landstraße|Landstrasse|Tor|Hof|Brücke|Kai))\s+(\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?)(?![\p{L}\p{N}])`,
   'gu',
 );
 const TOKEN_RE = /(?<![\p{L}\p{M}\p{N}])(\p{Lu}[\p{L}\p{M}'’]*[\p{L}\p{M}])(?![\p{L}\p{M}])/gu;
@@ -120,7 +126,9 @@ export class Scanner {
       else if (field && ORG_META.test(field)) this.orgValue(text, ctxAt(0));
     } else if (kind === 'cell' || kind === 'json-value' || kind === 'attribute') {
       const cls = classifyField(field);
-      if (cls === 'person') this.people(text, 'field', ctxAt(0));
+      const v = text.trim();
+      if ((cls === 'initials' || cls === 'person') && /^\p{Lu}{2,4}$/u.test(v)) this.reg.initials.add(v);
+      else if (cls === 'person') this.people(text, 'field', ctxAt(0));
       else if (cls === 'first' && /^\p{L}[\p{L}\p{M}' -]{1,40}$/u.test(text.trim())) this.reg.addToken(text.trim(), 'first', 'field', 0.95, ctxAt(0));
       else if (cls === 'last' && /^\p{L}[\p{L}\p{M}' -]{1,40}$/u.test(text.trim())) this.reg.addName(undefined, text.trim(), 'field', 0.95, ctxAt(0));
       else if (cls === 'org') this.orgValue(text, ctxAt(0));
@@ -191,17 +199,17 @@ export class Scanner {
       const a = m[3]!;
       const b = m[4]?.trim();
       if (b) {
-        if (lex.firstGender(a) && !lex.isOrdinary(b.split(/\s+/).pop()!)) reg.addName(a, b, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
-        else if (!lex.isOrdinary(a) || lex.isSurname(a)) reg.addName(undefined, a, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
-      } else if (!lex.isOrdinary(a) || lex.isSurname(a)) reg.addName(undefined, a, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
+        if (lex.firstGender(a) && !lex.isWord(b.split(/\s+/).pop()!)) reg.addName(a, b, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
+        else if (!lex.isWord(a) || lex.isSurname(a)) reg.addName(undefined, a, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
+      } else if (!lex.isWord(a) || lex.isSurname(a)) reg.addName(undefined, a, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
     }
     for (const m of text.matchAll(SALUTATION_RE)) {
       const a = m[1]!;
       const b = m[2];
       if (SALUTATION_STOP.has(a.toLowerCase())) continue;
       const at = m.index + m[0].indexOf(a);
-      if (b && !lex.isOrdinary(b)) reg.addName(a, b, 'salutation', SOURCE_CONFIDENCE.salutation, ctxAt(at));
-      else if (lex.firstGender(a) || !lex.isOrdinary(a)) {
+      if (b && (!lex.isWord(b) || lex.isSurname(b))) reg.addName(a, b, 'salutation', SOURCE_CONFIDENCE.salutation, ctxAt(at));
+      else if (lex.firstGender(a) || !lex.isWord(a)) {
         if (lex.isSurname(a) && !lex.firstGender(a)) reg.addName(undefined, a, 'salutation', SOURCE_CONFIDENCE.salutation, ctxAt(at));
         else reg.addName(a, undefined, 'salutation', SOURCE_CONFIDENCE.salutation, ctxAt(at));
       }
@@ -212,7 +220,7 @@ export class Scanner {
       if (words.length > 5 || !words.every((w) => isCapitalized(w) || PARTICLES.has(w.toLowerCase()) || /^(dr|prof)\.?$/i.test(w))) continue;
       const p = parsePersonName(line, lex);
       if (!p) continue;
-      if (words.length === 1 && lex.isOrdinary(line) && !lex.isLexiconName(line)) continue;
+      if (words.length === 1 && (lex.isWord(line) || lex.isCity(line)) && !lex.isLexiconName(line)) continue;
       reg.addName(p.first, p.last, 'signature', SOURCE_CONFIDENCE.signature, ctxAt(m.index + m[0].indexOf(m[1]!)));
     }
     for (const m of text.matchAll(NAME_SHAPE_RE)) {
@@ -227,6 +235,17 @@ export class Scanner {
       lex.legalFormRe.lastIndex = 0;
       const particles = m[2]?.trim();
       reg.addName(a, particles ? `${particles} ${b}` : b, 'name-shape', SOURCE_CONFIDENCE['name-shape'], ctxAt(m.index));
+    }
+    // an unknown capitalised word before a known surname: Thibaud Szczepański, Edwin Mahr
+    for (const m of text.matchAll(NAME_SHAPE_RE)) {
+      const a = m[1]!;
+      const b = m[3]!;
+      if (lex.firstGender(a) || !lex.isSurname(b) || lex.isWord(b) || lex.isWord(a) || lex.isOrdinary(a)) continue;
+      if (lex.isCity(a) || lex.isNeverMask(a) || lex.isIndustryWord(a) || lex.isHonorific(a) || isAllCaps(a)) continue;
+      const after = text.slice(m.index + m[0].length, m.index + m[0].length + 30);
+      if (/^\s*(GmbH|AG|SE|KG|mbH|Ltd|Inc|LLC|& Co)/.test(after)) continue;
+      const particles = m[2]?.trim();
+      reg.addName(a, particles ? `${particles} ${b}` : b, 'name-shape', 0.75, ctxAt(m.index));
     }
     for (const m of text.matchAll(LASTFIRST_RE)) {
       const last = m[1]!;
@@ -250,6 +269,9 @@ export class Scanner {
       }
     }
     this.legalForms(text, ctxAt);
+    for (const m of text.matchAll(STREET2_RE)) {
+      reg.addLiteral('address', m[0], ctxAt(m.index).path, m[1]!);
+    }
     for (const m of text.matchAll(STREET_RE)) {
       const street = m[1]!;
       if (/^(Am|Im|Zum|Zur)\s/.test(street) && lex.isOrdinary(street.split(/\s+/).pop()!)) continue;
@@ -303,7 +325,7 @@ export class Scanner {
       }
       const lexicon = lex.isLexiconName(t);
       if (!lexicon && lex.isOrdinary(t)) continue;
-      if (lex.isNeverMask(t) || lex.isCity(t) || lex.isIndustryWord(t)) continue;
+      if (lex.isNeverMask(t) || lex.isCity(t) || lex.isIndustryWord(t) || lex.isHonorific(t)) continue;
       const key = nameKey(t);
       let c = this.candidates.get(key);
       if (!c) {

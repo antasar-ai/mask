@@ -1,0 +1,752 @@
+[
+{
+"plz": "76593",
+"city": "Gernsbach",
+"country": "DE"
+},
+{
+"plz": "27619",
+"city": "Schiffdorf",
+"country": "DE"
+},
+{
+"plz": "01723",
+"city": "Wilsdruff",
+"country": "DE"
+},
+{
+"plz": "8207",
+"city": "Schaffhausen",
+"country": "CH"
+},
+{
+"plz": "49074",
+"city": "Osnabrück",
+"country": "DE"
+},
+{
+"plz": "66450",
+"city": "Bexbach",
+"country": "DE"
+},
+{
+"plz": "67434",
+"city": "Neustadt an der Weinstraße",
+"country": "DE"
+},
+{
+"plz": "40599",
+"city": "Düsseldorf",
+"country": "DE"
+},
+{
+"plz": "93413",
+"city": "Cham",
+"country": "DE"
+},
+{
+"plz": "78467",
+"city": "Konstanz",
+"country": "DE"
+},
+{
+"plz": "34613",
+"city": "Schwalmstadt",
+"country": "DE"
+},
+{
+"plz": "72469",
+"city": "Meßstetten",
+"country": "DE"
+},
+{
+"plz": "22081",
+"city": "Hamburg",
+"country": "DE"
+},
+{
+"plz": "53809",
+"city": "Ruppichteroth",
+"country": "DE"
+},
+{
+"plz": "49545",
+"city": "Tecklenburg",
+"country": "DE"
+},
+{
+"plz": "47059",
+"city": "Duisburg",
+"country": "DE"
+},
+{
+"plz": "1006",
+"city": "Wien",
+"country": "AT"
+},
+{
+"plz": "09212",
+"city": "Limbach-Oberfrohna",
+"country": "DE"
+},
+{
+"plz": "98587",
+"city": "Steinbach-Hallenberg",
+"country": "DE"
+},
+{
+"plz": "48712",
+"city": "Gescher",
+"country": "DE"
+},
+{
+"plz": "9312",
+"city": "Stein",
+"country": "AT"
+},
+{
+"plz": "10119",
+"city": "Berlin",
+"country": "DE"
+},
+{
+"plz": "08606",
+"city": "Oelsnitz",
+"country": "DE"
+},
+{
+"plz": "81243",
+"city": "München",
+"country": "DE"
+},
+{
+"plz": "3033",
+"city": "Linden",
+"country": "AT"
+},
+{
+"plz": "48477",
+"city": "Hörstel",
+"country": "DE"
+},
+{
+"plz": "55494",
+"city": "Erbach",
+"country": "DE"
+},
+{
+"plz": "23552",
+"city": "Lübeck",
+"country": "DE"
+},
+{
+"plz": "94051",
+"city": "Hauzenberg",
+"country": "DE"
+},
+{
+"plz": "8060",
+"city": "Zürich",
+"country": "CH"
+},
+{
+"plz": "41066",
+"city": "Mönchengladbach",
+"country": "DE"
+},
+{
+"plz": "07570",
+"city": "Schömberg",
+"country": "DE"
+},
+{
+"plz": "48151",
+"city": "Münster",
+"country": "DE"
+},
+{
+"plz": "66773",
+"city": "Schwalbach",
+"country": "DE"
+},
+{
+"plz": "1207",
+"city": "Genève",
+"country": "CH"
+},
+{
+"plz": "75242",
+"city": "Neuhausen",
+"country": "DE"
+},
+{
+"plz": "6973",
+"city": "Höchst",
+"country": "AT"
+},
+{
+"plz": "45883",
+"city": "Gelsenkirchen",
+"country": "DE"
+},
+{
+"plz": "6901",
+"city": "Lugano",
+"country": "CH"
+},
+{
+"plz": "67346",
+"city": "Speyer",
+"country": "DE"
+},
+{
+"plz": "65189",
+"city": "Wiesbaden",
+"country": "DE"
+},
+{
+"plz": "3281",
+"city": "Furth",
+"country": "AT"
+},
+{
+"plz": "09131",
+"city": "Chemnitz",
+"country": "DE"
+},
+{
+"plz": "30559",
+"city": "Hannover",
+"country": "DE"
+},
+{
+"plz": "72793",
+"city": "Pfullingen",
+"country": "DE"
+},
+{
+"plz": "99631",
+"city": "Weißensee",
+"country": "DE"
+},
+{
+"plz": "71701",
+"city": "Schwieberdingen",
+"country": "DE"
+},
+{
+"plz": "79331",
+"city": "Teningen",
+"country": "DE"
+},
+{
+"plz": "18147",
+"city": "Rostock",
+"country": "DE"
+},
+{
+"plz": "9772",
+"city": "Weinberg",
+"country": "AT"
+},
+{
+"plz": "4020",
+"city": "Basel",
+"country": "CH"
+},
+{
+"plz": "37412",
+"city": "Herzberg am Harz",
+"country": "DE"
+},
+{
+"plz": "4331",
+"city": "Neuhof",
+"country": "AT"
+},
+{
+"plz": "48565",
+"city": "Steinfurt",
+"country": "DE"
+},
+{
+"plz": "8324",
+"city": "Hof",
+"country": "AT"
+},
+{
+"plz": "3015",
+"city": "Bern",
+"country": "CH"
+},
+{
+"plz": "02943",
+"city": "Weißwasser",
+"country": "DE"
+},
+{
+"plz": "39596",
+"city": "Beelitz",
+"country": "DE"
+},
+{
+"plz": "85055",
+"city": "Ingolstadt",
+"country": "DE"
+},
+{
+"plz": "34134",
+"city": "Kassel",
+"country": "DE"
+},
+{
+"plz": "38239",
+"city": "Salzgitter",
+"country": "DE"
+},
+{
+"plz": "4273",
+"city": "Landshut",
+"country": "AT"
+},
+{
+"plz": "67149",
+"city": "Meckenheim",
+"country": "DE"
+},
+{
+"plz": "03055",
+"city": "Cottbus",
+"country": "DE"
+},
+{
+"plz": "68199",
+"city": "Mannheim",
+"country": "DE"
+},
+{
+"plz": "99762",
+"city": "Buchholz",
+"country": "DE"
+},
+{
+"plz": "42399",
+"city": "Wuppertal",
+"country": "DE"
+},
+{
+"plz": "86633",
+"city": "Neuburg an der Donau",
+"country": "DE"
+},
+{
+"plz": "95326",
+"city": "Kulmbach",
+"country": "DE"
+},
+{
+"plz": "08107",
+"city": "Kirchberg",
+"country": "DE"
+},
+{
+"plz": "9701",
+"city": "Schwarzenbach",
+"country": "AT"
+},
+{
+"plz": "45357",
+"city": "Essen",
+"country": "DE"
+},
+{
+"plz": "30823",
+"city": "Garbsen",
+"country": "DE"
+},
+{
+"plz": "6653",
+"city": "Stockach",
+"country": "AT"
+},
+{
+"plz": "4962",
+"city": "Amberg",
+"country": "AT"
+},
+{
+"plz": "44803",
+"city": "Bochum",
+"country": "DE"
+},
+{
+"plz": "40668",
+"city": "Meerbusch",
+"country": "DE"
+},
+{
+"plz": "56357",
+"city": "Buch",
+"country": "DE"
+},
+{
+"plz": "44265",
+"city": "Dortmund",
+"country": "DE"
+},
+{
+"plz": "50969",
+"city": "Köln",
+"country": "DE"
+},
+{
+"plz": "72401",
+"city": "Haigerloch",
+"country": "DE"
+},
+{
+"plz": "51371",
+"city": "Leverkusen",
+"country": "DE"
+},
+{
+"plz": "47799",
+"city": "Krefeld",
+"country": "DE"
+},
+{
+"plz": "50226",
+"city": "Frechen",
+"country": "DE"
+},
+{
+"plz": "45403",
+"city": "Mülheim an der Ruhr",
+"country": "DE"
+},
+{
+"plz": "36318",
+"city": "Schwalmtal",
+"country": "DE"
+},
+{
+"plz": "45527",
+"city": "Hattingen",
+"country": "DE"
+},
+{
+"plz": "3931",
+"city": "Neusiedl",
+"country": "AT"
+},
+{
+"plz": "90768",
+"city": "Fürth",
+"country": "DE"
+},
+{
+"plz": "88416",
+"city": "Ochsenhausen",
+"country": "DE"
+},
+{
+"plz": "93047",
+"city": "Regensburg",
+"country": "DE"
+},
+{
+"plz": "56154",
+"city": "Boppard",
+"country": "DE"
+},
+{
+"plz": "85283",
+"city": "Wolnzach",
+"country": "DE"
+},
+{
+"plz": "60329",
+"city": "Frankfurt am Main",
+"country": "DE"
+},
+{
+"plz": "16278",
+"city": "Schöneberg",
+"country": "DE"
+},
+{
+"plz": "99734",
+"city": "Nordhausen",
+"country": "DE"
+},
+{
+"plz": "28237",
+"city": "Bremen",
+"country": "DE"
+},
+{
+"plz": "90443",
+"city": "Nürnberg",
+"country": "DE"
+},
+{
+"plz": "63773",
+"city": "Goldbach",
+"country": "DE"
+},
+{
+"plz": "70378",
+"city": "Stuttgart",
+"country": "DE"
+},
+{
+"plz": "4273",
+"city": "Wildberg",
+"country": "AT"
+},
+{
+"plz": "49744",
+"city": "Geeste",
+"country": "DE"
+},
+{
+"plz": "86947",
+"city": "Weil",
+"country": "DE"
+},
+{
+"plz": "32609",
+"city": "Hüllhorst",
+"country": "DE"
+},
+{
+"plz": "27568",
+"city": "Bremerhaven",
+"country": "DE"
+},
+{
+"plz": "4502",
+"city": "Oberndorf",
+"country": "AT"
+},
+{
+"plz": "21614",
+"city": "Buxtehude",
+"country": "DE"
+},
+{
+"plz": "07745",
+"city": "Jena",
+"country": "DE"
+},
+{
+"plz": "86529",
+"city": "Schrobenhausen",
+"country": "DE"
+},
+{
+"plz": "79365",
+"city": "Rheinhausen",
+"country": "DE"
+},
+{
+"plz": "9761",
+"city": "Egg",
+"country": "AT"
+},
+{
+"plz": "45768",
+"city": "Marl",
+"country": "DE"
+},
+{
+"plz": "2123",
+"city": "Kronberg",
+"country": "AT"
+},
+{
+"plz": "39104",
+"city": "Magdeburg",
+"country": "DE"
+},
+{
+"plz": "23968",
+"city": "Wismar",
+"country": "DE"
+},
+{
+"plz": "73441",
+"city": "Bopfingen",
+"country": "DE"
+},
+{
+"plz": "7006",
+"city": "Chur",
+"country": "CH"
+},
+{
+"plz": "4821",
+"city": "Sulzbach",
+"country": "AT"
+},
+{
+"plz": "75177",
+"city": "Pforzheim",
+"country": "DE"
+},
+{
+"plz": "36037",
+"city": "Fulda",
+"country": "DE"
+},
+{
+"plz": "27299",
+"city": "Langwedel",
+"country": "DE"
+},
+{
+"plz": "83435",
+"city": "Bad Reichenhall",
+"country": "DE"
+},
+{
+"plz": "28816",
+"city": "Stuhr",
+"country": "DE"
+},
+{
+"plz": "9713",
+"city": "Ried",
+"country": "AT"
+},
+{
+"plz": "48485",
+"city": "Neuenkirchen",
+"country": "DE"
+},
+{
+"plz": "73527",
+"city": "Schwäbisch Gmünd",
+"country": "DE"
+},
+{
+"plz": "44653",
+"city": "Herne",
+"country": "DE"
+},
+{
+"plz": "01465",
+"city": "Dresden",
+"country": "DE"
+},
+{
+"plz": "5252",
+"city": "Kappeln",
+"country": "AT"
+},
+{
+"plz": "6011",
+"city": "Kriens",
+"country": "CH"
+},
+{
+"plz": "41334",
+"city": "Nettetal",
+"country": "DE"
+},
+{
+"plz": "39264",
+"city": "Lindau",
+"country": "DE"
+},
+{
+"plz": "55118",
+"city": "Mainz",
+"country": "DE"
+},
+{
+"plz": "59581",
+"city": "Warstein",
+"country": "DE"
+},
+{
+"plz": "72459",
+"city": "Albstadt",
+"country": "DE"
+},
+{
+"plz": "58313",
+"city": "Herdecke",
+"country": "DE"
+},
+{
+"plz": "61250",
+"city": "Usingen",
+"country": "DE"
+},
+{
+"plz": "99097",
+"city": "Erfurt",
+"country": "DE"
+},
+{
+"plz": "9027",
+"city": "St. Gallen",
+"country": "CH"
+},
+{
+"plz": "8500",
+"city": "Frauenfeld",
+"country": "CH"
+},
+{
+"plz": "1400",
+"city": "Yverdon-les-Bains",
+"country": "CH"
+},
+{
+"plz": "8800",
+"city": "Thalwil",
+"country": "CH"
+},
+{
+"plz": "2304",
+"city": "La Chaux-de-Fonds",
+"country": "CH"
+},
+{
+"plz": "3401",
+"city": "Burgdorf",
+"country": "CH"
+},
+{
+"plz": "2000",
+"city": "Neuchâtel",
+"country": "CH"
+},
+{
+"plz": "6031",
+"city": "Ebikon",
+"country": "CH"
+},
+{
+"plz": "4305",
+"city": "Olsberg",
+"country": "CH"
+},
+{
+"plz": "6060",
+"city": "Sarnen",
+"country": "CH"
+},
+{
+"plz": "5406",
+"city": "Baden",
+"country": "CH"
+},
+{
+"plz": "1002",
+"city": "Lausanne",
+"country": "CH"
+}
+]

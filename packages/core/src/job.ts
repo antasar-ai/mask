@@ -197,10 +197,16 @@ export class MaskJob {
       .map((part) => {
         const dot = part.lastIndexOf('.');
         const [base, ext] = dot > 0 ? [part.slice(0, dot), part.slice(dot)] : [part, ''];
-        // file names use _ and . as separators: mask on a spaced copy, then put the separators back
-        const spaced = base.replace(/[_]/g, ' ');
-        const masked = m.maskText(spaced);
-        const back = masked === spaced ? base : restoreSeparators(base, masked);
+        // file names use _ as a separator: find names on a copy with spaces (same length, same
+        // offsets), then apply the edits to the original so every _ stays where it was
+        const spaced = base.replace(/_/g, ' ');
+        let back = '';
+        let at = 0;
+        for (const e of m.edits(spaced)) {
+          back += base.slice(at, e.start) + (base.slice(e.start, e.end).includes('_') ? e.text.replace(/ /g, '_') : e.text);
+          at = e.end;
+        }
+        back += base.slice(at);
         return (back + ext).replace(/[\\/:*?"<>|]/g, '_');
       })
       .join('/');
@@ -237,7 +243,7 @@ export class MaskJob {
         const e = m.rewrite(seg);
         if (e) {
           left += e.length;
-          if (where.length < 3) where.push(seg.loc);
+          if (where.length < 3) where.push(`${seg.loc}: ${e.map((x) => `${seg.text.slice(x.start, x.end)}→${x.text}`).join(', ')}`);
         }
         return undefined;
       }, () => {}));
@@ -277,8 +283,3 @@ export class MaskJob {
   }
 }
 
-/** "1on1_Mueller_Max" masked as "1on1 Becker Jonas" → "1on1_Becker_Jonas". */
-function restoreSeparators(original: string, masked: string): string {
-  if (!original.includes('_')) return masked;
-  return masked.replace(/ /g, '_');
-}

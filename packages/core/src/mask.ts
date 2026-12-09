@@ -22,9 +22,11 @@ export interface RestoreEntry {
 }
 
 interface Rep {
-  kind: 'first' | 'last' | 'name' | 'org' | 'domain' | 'street' | 'custom';
+  kind: 'first' | 'last' | 'name' | 'org' | 'domain' | 'street' | 'custom' | 'initials';
   to: string;
   ambiguous: boolean;
+  /** Initials that are also an abbreviation (KG, ML): only in brackets, alone in a cell, or before a colon at a line start. */
+  strict?: boolean;
 }
 
 // "die Mark", "im Ernst", "eine Art", "5 Mark": the word is not a name here.
@@ -44,6 +46,8 @@ export class Masker {
   readonly orgMap = new Map<string, string>(); // distinctive word key → substitute
   readonly streetMap = new Map<string, string>();
   readonly customMap = new Map<string, string>();
+  /** AK → LT: initials of people, and initials seen in Kürzel or owner columns. */
+  readonly initialsMap = new Map<string, string>();
   private matcher: Matcher<Rep>;
   private placeholderOf = new Map<string, string>(); // token key → Person_001
   readonly counts: Record<string, number> = {};
@@ -126,6 +130,39 @@ export class Masker {
       const k = nameKey(streetBase(lit.street));
       if (!this.streetMap.has(k)) this.streetMap.set(k, this.opts.style === 'placeholder' ? `Address_${String(++a).padStart(3, '0')}` : pick(pools.streets, 'street', k, 'street'));
     }
+    // initials: from each person's substitute, else a stable made-up pair of letters
+    if (this.opts.groups.person && this.opts.style === 'realistic') {
+      const taken = new Set<string>([...ABBREVIATIONS, ...this.reg.initials]);
+      const strictOk = (ini: string) => !ABBREVIATIONS.has(ini) || this.reg.initials.has(ini) || STRICT_OK.has(ini);
+      for (const p of this.reg.pairs.values()) {
+        const core = p.lastFull.split(/\s+/).find((w) => /^\p{Lu}/u.test(w)) ?? p.last;
+        taken.add(`${p.first.charAt(0)}${core.charAt(0)}`.toUpperCase());
+      }
+      const fromPairs = new Map<string, string>();
+      for (const p of [...this.reg.pairs.values()].sort((a, b) => b.mentions - a.mentions)) {
+        const core = p.lastFull.split(/\s+/).find((w) => /^\p{Lu}/u.test(w)) ?? p.last;
+        const ini = `${p.first.charAt(0)}${core.charAt(0)}`.toUpperCase();
+        const f = this.firstMap.get(nameKey(p.first));
+        const l = this.lastMap.get(nameKey(p.last));
+        if (!f || !l || !strictOk(ini) || fromPairs.has(ini)) continue;
+        fromPairs.set(ini, `${f.charAt(0)}${l.charAt(0)}`.toUpperCase());
+      }
+      for (const ini of new Set([...fromPairs.keys(), ...this.reg.initials])) {
+        if (!strictOk(ini)) continue;
+        let to = fromPairs.get(ini);
+        // a substitute must not be anyone's real initials, or masking twice would change it again
+        if (!to || to === ini || taken.has(to)) {
+          const A = 'BDFGHKLMNPRSTVWZ';
+          for (let i = 0; ; i++) {
+            const h = hash(`${this.seed}:ini:${ini}:${i}`);
+            to = Array.from({ length: ini.length }, (_, k) => A[(h >>> (k * 5)) % A.length]).join('');
+            if (to !== ini && !taken.has(to)) break;
+          }
+        }
+        taken.add(to);
+        this.initialsMap.set(ini, to);
+      }
+    }
     let c = 0;
     for (const w of this.opts.customWords) {
       const k = nameKey(w);
@@ -144,32 +181,52 @@ export class Masker {
       add(spellings(orig), { kind: 'custom', to: v, ambiguous: false });
     }
     if (g.person) {
+      const placeholder = this.opts.style === 'placeholder';
       for (const p of this.reg.pairs.values()) {
         const f = this.firstMap.get(nameKey(p.first));
         const l = this.lastMap.get(nameKey(p.last));
         if (!f || !l) continue;
-        const to = this.opts.style === 'placeholder' ? l : `${f} ${l}`;
-        const toRev = this.opts.style === 'placeholder' ? l : `${l}, ${f}`;
-        for (const fs of spellings(p.first))
-          for (const ls of spellings(p.last)) {
-            add([`${fs} ${ls}`], { kind: 'name', to, ambiguous: false });
-            add([`${fs.charAt(0)}. ${ls}`], { kind: 'name', to: this.opts.style === 'placeholder' ? l : `${f.charAt(0)}. ${l}`, ambiguous: false });
-            add([`${ls}, ${fs}`], { kind: 'name', to: toRev, ambiguous: false });
-            add([`${ls}, ${fs.charAt(0)}.`], { kind: 'name', to: this.opts.style === 'placeholder' ? l : `${l}, ${f.charAt(0)}.`, ambiguous: false });
-            // usernames: mmueller, maxmueller, max.mueller is covered by the token maps
-            add([`${fs.charAt(0)}${ls}`.toLowerCase(), `${fs}${ls}`.toLowerCase()], { kind: 'name', to: `${f.charAt(0)}${l}`.toLowerCase(), ambiguous: false });
+        const subFull = this.subSurname(p.lastFull) ?? l;
+        const to = placeholder ? l : `${f} ${subFull}`;
+        for (const fs of this.spellingsOf('first', p.first))
+          for (const ls of this.spellingsOf('last', p.last)) {
+            add([`${fs} ${ls}`], { kind: 'name', to: placeholder ? l : `${f} ${l}`, ambiguous: false });
+            add([`${fs.charAt(0)}. ${ls}`], { kind: 'name', to: placeholder ? l : `${f.charAt(0)}. ${l}`, ambiguous: false });
+            add([`${ls}, ${fs}`], { kind: 'name', to: placeholder ? l : `${l}, ${f}`, ambiguous: false });
+            add([`${ls}, ${fs.charAt(0)}.`], { kind: 'name', to: placeholder ? l : `${l}, ${f.charAt(0)}.`, ambiguous: false });
           }
+        // usernames from the whole surname: bmiddendorfhuels, mvanloon, eguelsoy, brittany.middendorf-huels
+        const join = (x: string) => x.replace(/[\s'’-]+/g, '');
+        const subJoined = asciiName(join(subFull)).toLowerCase();
+        const fLower = asciiName(f).toLowerCase();
+        for (const fs of new Set([p.first, asciiName(p.first)])) {
+          for (const ls of new Set([join(p.lastFull), asciiName(join(p.lastFull)), stripDiacritics(join(p.lastFull))])) {
+            if (ls.length < 3) continue;
+            const a = fs.charAt(0).toLowerCase();
+            add([`${a}${ls}`.toLowerCase()], { kind: 'name', to: placeholder ? l : `${fLower.charAt(0)}${subJoined}`, ambiguous: false });
+            add([`${fs}${ls}`.toLowerCase()], { kind: 'name', to: placeholder ? l : `${fLower}${subJoined}`, ambiguous: false });
+          }
+        }
+        add([`${p.first} ${p.lastFull}`, `${p.lastFull}, ${p.first}`], { kind: 'name', to: placeholder ? l : to, ambiguous: false });
       }
       for (const t of this.reg.activeTokens('first')) {
         const to = this.firstMap.get(t.key);
         if (!to || to === t.text) continue;
-        add(withGenitive(spellings(t.text)), { kind: 'first', to, ambiguous: t.ambiguous });
+        add(withGenitive(this.spellingsOf('first', t.text)), { kind: 'first', to, ambiguous: t.ambiguous });
       }
       for (const t of this.reg.activeTokens('last')) {
         const to = this.lastMap.get(t.key);
         if (!to) continue;
-        add(withGenitive(spellings(t.text)), { kind: 'last', to, ambiguous: t.ambiguous });
+        add(withGenitive(this.spellingsOf('last', t.text)), { kind: 'last', to, ambiguous: t.ambiguous });
       }
+      for (const whole of this.reg.phrases.values()) {
+        // keep the particles, replace each name part: van den Berg → van den Moorbach
+        const to = this.subSurname(whole);
+        if (!to) continue;
+        if (!placeholder) add(withGenitive(spellings(whole)), { kind: 'last', to, ambiguous: false });
+        else add(spellings(whole), { kind: 'last', to: this.lastMap.get(nameKey(whole.split(/[\s-]+/).pop()!))!, ambiguous: false });
+      }
+      for (const [ini, to] of this.initialsMap) out.push({ text: ini, caseSensitive: true, value: { kind: 'initials', to, ambiguous: false, strict: ABBREVIATIONS.has(ini) } });
     }
     if (g.org) {
       for (const org of this.reg.activeOrgs()) {
@@ -183,8 +240,8 @@ export class Masker {
         for (const d of org.distinctive) {
           const to = this.orgMap.get(nameKey(d));
           if (!to) continue;
-          // a distinctive word that is also an ordinary word is only replaced as part of the full name
-          if (this.lex.isOrdinary(d) && !this.lex.isLexiconName(d)) continue;
+          // a frequent word (Stein, Delta) is only replaced as part of the full name; a rare one (Zeta) everywhere
+          if (this.lex.isCommonWord(d) && !this.lex.isLexiconName(d)) continue;
           if (d.length < 3) continue;
           add(spellings(d), { kind: 'org', to, ambiguous: false });
         }
@@ -235,7 +292,15 @@ export class Masker {
     }
     if (g.amount) fixed.push(...amountEdits(text));
     const folded = fold(text);
-    const hits = this.matcher.find(text, folded).filter((h) => !h.pattern.value.ambiguous || this.readsAsName(text, h));
+    const hits = this.matcher
+      .find(text, folded)
+      .filter((h) =>
+        h.pattern.value.kind === 'initials'
+          ? h.pattern.value.strict
+            ? readsAsInitialsStrict(text, h.start, h.end)
+            : readsAsInitials(text, h.start, h.end)
+          : !h.pattern.value.ambiguous || this.readsAsName(text, h),
+      );
     const edits: Edit[] = [];
     let fi = 0;
     const all = [...fixed.sort((a, b) => a.start - b.start)];
@@ -262,6 +327,7 @@ export class Masker {
   }
 
   private render(rep: Rep, found: string): string {
+    if (rep.kind === 'initials') return rep.to;
     let to = rep.to;
     // genitive: Müllers → Beckers
     if ((rep.kind === 'first' || rep.kind === 'last') && /s$/i.test(found) && !/s$/i.test(rep.to) && found.length > 2) {
@@ -269,6 +335,29 @@ export class Masker {
       if (this.firstMap.has(nameKey(base)) || this.lastMap.has(nameKey(base))) to = `${rep.to}s`;
     }
     return matchCase(to, found.replace(/[­​]/g, ''));
+  }
+
+  /** Every spelling seen for a name, plus Ü for UE where a name only came from an address. */
+  private spellingsOf(role: 'first' | 'last', text: string): string[] {
+    const tok = (role === 'first' ? this.reg.first : this.reg.last).get(nameKey(text));
+    const out = new Set<string>(spellings(text));
+    for (const v of tok?.variants ?? []) {
+      for (const sp of spellings(v)) out.add(sp);
+      if (/^[\x00-\x7F]+$/.test(v) && /ae|oe|ue/i.test(v)) out.add(v.replace(/ae/g, 'ä').replace(/oe/g, 'ö').replace(/ue/g, 'ü').replace(/Ae/g, 'Ä').replace(/Oe/g, 'Ö').replace(/Ue/g, 'Ü'));
+    }
+    return [...out];
+  }
+
+  /** van Loon → van Moorbach, Middendorf-Hüls → Felsberg-Quellmann. Undefined if a part has no substitute. */
+  private subSurname(whole: string): string | undefined {
+    let ok = true;
+    const to = whole.replace(/[\p{L}\p{M}'’]+/gu, (w) => {
+      if (/^(von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)$/i.test(w)) return w;
+      const sub = this.lastMap.get(nameKey(w));
+      if (!sub) ok = false;
+      return sub ?? w;
+    });
+    return ok ? to : undefined;
   }
 
   private readsAsName(text: string, h: Hit<Rep>): boolean {
@@ -360,6 +449,30 @@ export class Masker {
     }
     return out;
   }
+}
+
+// Two- to four-letter words that are not someone's initials.
+const ABBREVIATIONS = new Set(
+  'AG SE KG UG OG EU UK US USA DE AT CH FR IT NL PL ES BE LU DK NO FI CZ HU PT GR IE HR QA PM PO SM BA BI UI UX DB ID IP OS PC PR IR CR CC BCC VG LG MFG BG KW CW FY OK NA TBD FYI ASAP ETA KPI SLA API SAP ERP CRM CEO CFO CTO CIO COO CISO PMO TPL SPOC RACI MVP POC POV ROI TCO EUR CHF USD GBP AM TV AI ML VM VPN SSO MFA AD AAD DNS SQL CSV PDF XLS PPT DOC IAM OT SOC NOC GO IST SOLL AP UAT SIT PROD DEV TEST STG ZIP PN NR TEL FAX DR PROF FR MR MS MRS GMBH LTD INC LLC IPO ESG HSE GDPR DSGVO TOM AVV NDA SOW RFP RFQ RFI BAU MS1 MS2 PL1 IAAS PAAS SAAS AWS GCP SVP VP EVP GF GL BL TL AL DL HL PL'.split(' '),
+);
+
+/** Initials stand alone: in brackets, a list, a cell, or a gap of two spaces. */
+function readsAsInitials(text: string, start: number, end: number): boolean {
+  const before = text.slice(Math.max(0, start - 3), start);
+  const after = text.slice(end, end + 3);
+  return /(?:^|[(,:|;/–\-\t\n]|\s{2})\s*$/.test(start <= 3 ? `\n${before}` : before) || /^\s*(?:[),:|;/\t\n]|\s{2}|$)/.test(after);
+}
+
+// Abbreviations that are often someone's initials too; masked in strict contexts only.
+const STRICT_OK = new Set('KG CH ML DL PR MS DR FR AL BL GL TL HL SM BA BG CW KW CC GF AD AM AP OT PO PM QA SE'.split(' '));
+
+function readsAsInitialsStrict(text: string, start: number, end: number): boolean {
+  if (text[start - 1] === '(' && text[end] === ')') return true;
+  if (text.trim() === text.slice(start, end)) return true;
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  if (/^\s*$/.test(text.slice(lineStart, start)) && /^\s*:/.test(text.slice(end, end + 3))) return true;
+  // a cell of a Markdown or plain-text table: | KG |
+  return /\|\s*$/.test(text.slice(Math.max(0, start - 3), start)) && /^\s*\|/.test(text.slice(end, end + 3));
 }
 
 function withGenitive(list: string[]): string[] {

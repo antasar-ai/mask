@@ -1,0 +1,400 @@
+{"id":"en-0001","text":"[~accountid:1d0030:1b4ab39f-e974-8913-9e89-4f1fb7d5d3a0] can you check whether Geoffrey Kalogeropoulos has access? Thanks, Haruki","spans":[{"start":79,"end":102,"label":"person"},{"start":123,"end":129,"label":"person"}],"tags":["jira"]}
+{"id":"en-0002","text":"We need a decision on the data protection concept by the end of the month.","spans":[],"tags":["no-pii"]}
+{"id":"en-0003","text":"Performance tests in SAP are stable, no new risks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0004","text":"DP: Performance tests in Confluence are stable, no new risks.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"en-0005","text":"We meet again in May.","spans":[],"tags":["no-pii"]}
+{"id":"en-0006","text":"Kind regards\nAnacleto Zorlu\nSolution Architect | Tertius Verpackung Ltd.\nPhone (0151) 911 1629\nMobile 0151 9111629\na.zorlu@tertius-verpackung.co.uk","spans":[{"start":13,"end":27,"label":"person"},{"start":49,"end":72,"label":"org"},{"start":79,"end":94,"label":"phone"},{"start":102,"end":114,"label":"phone"},{"start":115,"end":147,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0007","text":"Performance tests in Power BI are stable, no new risks. The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0008","text":"Thanks\nTatiana Grabenhorst","spans":[{"start":7,"end":26,"label":"person"}],"tags":["mail-signature"]}
+{"id":"en-0009","text":"Dzenana Kampmeier and Débora Ilie agreed the cutover plan in SharePoint.","spans":[{"start":0,"end":17,"label":"person"},{"start":22,"end":33,"label":"person"}],"tags":["status"]}
+{"id":"en-0010","text":"Invoices from Tertius Verpackung Ltd. go to Innsbrucker Weg 15, 1400 Yverdon-les-Bains; payment to DE26 5757 3412 6087 9673 20.","spans":[{"start":14,"end":37,"label":"org"},{"start":44,"end":86,"label":"address"},{"start":99,"end":126,"label":"iban"}],"tags":["status"]}
+{"id":"en-0011","text":"Kind regards\nShiva Staudt\nPMO Lead | Bodden Holding e.K.\nPhone 0179 7716712\nMobile 0179 7716712\nshiva.staudt@bodden-holding.de\nSandallee 128a, 40599 Düsseldorf","spans":[{"start":13,"end":25,"label":"person"},{"start":37,"end":56,"label":"org"},{"start":63,"end":75,"label":"phone"},{"start":83,"end":95,"label":"phone"},{"start":96,"end":126,"label":"email"},{"start":127,"end":159,"label":"address"}],"tags":["mail-signature"]}
+{"id":"en-0012","text":"Change Request 14 was rejected because the benefit is not proven. Acceptance of the interface is planned for 2026-01-16.","spans":[],"tags":["no-pii"]}
+{"id":"en-0013","text":"The young team handled the cutover well.","spans":[],"tags":["no-pii"]}
+{"id":"en-0014","text":"Invoices from Epsilon Software e.K. go to Grabenplatz 11, 6973 Höchst; payment to DE77 3287 2460 4494 3416 16.","spans":[{"start":14,"end":35,"label":"org"},{"start":42,"end":69,"label":"address"},{"start":82,"end":109,"label":"iban"}],"tags":["status"]}
+{"id":"en-0015","text":"Hi Cajus,","spans":[{"start":3,"end":8,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0016","text":"Still waiting for feedback from Imkamp; Adebayo will follow up by 2026-05-08.","spans":[{"start":32,"end":38,"label":"person"},{"start":40,"end":47,"label":"person"}],"tags":["status"]}
+{"id":"en-0017","text":"For questions please contact Gwendolyn Dohrmann directly at g.dohrmann@tertius-verpackung.co.uk or (0221) 529 298 449.","spans":[{"start":29,"end":47,"label":"person"},{"start":60,"end":95,"label":"email"},{"start":99,"end":117,"label":"phone"}],"tags":["status"]}
+{"id":"en-0018","text":"Hi Serkan,","spans":[{"start":3,"end":9,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0019","text":"- Schedule session with business → Hammerschmidt","spans":[{"start":35,"end":48,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0020","text":"The Steering Committee meets on 2026-02-18 in Stuttgart. Ticket PLM-657 is In Progress in SAP.","spans":[],"tags":["no-pii"]}
+{"id":"en-0021","text":"The ticket was closed without a comment. We need a decision on the data protection concept by the end of the month.","spans":[],"tags":["no-pii"]}
+{"id":"en-0022","text":"AINSWORTH raised risk PLM-556 to high.","spans":[{"start":0,"end":9,"label":"person"}],"tags":["status"]}
+{"id":"en-0023","text":"The Bishop release train starts next week.","spans":[],"tags":["no-pii"]}
+{"id":"en-0024","text":"The Steering Committee decided that Gregory Lindgren takes over from Ermelinde Stahl as project lead.","spans":[{"start":36,"end":52,"label":"person"},{"start":69,"end":84,"label":"person"}],"tags":["status"]}
+{"id":"en-0025","text":"Dear Ms Bondartschuk,","spans":[{"start":8,"end":20,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0026","text":"According to Baum acceptance is delayed.","spans":[{"start":13,"end":17,"label":"person"}],"tags":["name-is-word"]}
+{"id":"en-0027","text":"Invoices from Tertius Verpackung Ltd. go to Sandallee 128a, 40599 Düsseldorf; payment to DE26 5757 3412 6087 9673 20.","spans":[{"start":14,"end":37,"label":"org"},{"start":44,"end":76,"label":"address"},{"start":89,"end":116,"label":"iban"}],"tags":["status"]}
+{"id":"en-0028","text":"The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0029","text":"Ticket PLM-236 is In Progress in SharePoint.","spans":[],"tags":["no-pii"]}
+{"id":"en-0030","text":"Delivery address:\nTundra Software S.A.\nGrabenplatz 11\n6973 Höchst","spans":[{"start":18,"end":38,"label":"org"},{"start":39,"end":65,"label":"address"}],"tags":["address"]}
+{"id":"en-0031","text":"According to Mr Waltermann, the Go-Live milestone for wave 2 is at risk.","spans":[{"start":16,"end":26,"label":"person"}],"tags":["status"]}
+{"id":"en-0032","text":"Name | Role | Company | Initials Münstermann, Kjetil | PL | Bodden | KM Abigail Bağcı | TPL | Tertius | AB Tiziana Adler | PL | Epsilon | TA","spans":[{"start":33,"end":52,"label":"person"},{"start":60,"end":66,"label":"org"},{"start":69,"end":71,"label":"person"},{"start":72,"end":85,"label":"person"},{"start":94,"end":101,"label":"org"},{"start":104,"end":106,"label":"person"},{"start":107,"end":120,"label":"person"},{"start":128,"end":135,"label":"org"},{"start":138,"end":140,"label":"person"}],"tags":["table"]}
+{"id":"en-0033","text":"Best regards\nTilda","spans":[{"start":13,"end":18,"label":"person"}],"tags":["mail-signature"]}
+{"id":"en-0034","text":"[~accountid:3e65ad:88c57cac-c56e-94ce-686a-93b75a28f7f8] can you check whether Zeno Heimsoeth has access? Thanks, Renata","spans":[{"start":79,"end":93,"label":"person"},{"start":114,"end":120,"label":"person"}],"tags":["jira"]}
+{"id":"en-0035","text":"The migration runs over the weekend.","spans":[],"tags":["no-pii"]}
+{"id":"en-0036","text":"Delivery address:\nTertius Verpackung Ltd.\nGrabenplatz 11\n6973 Höchst","spans":[{"start":18,"end":41,"label":"org"},{"start":42,"end":68,"label":"address"}],"tags":["address"]}
+{"id":"en-0037","text":"kresimir el-amrani documented the workaround. Questions to cyprien.busse@epsilon-software.de.","spans":[{"start":0,"end":18,"label":"person"},{"start":59,"end":92,"label":"email"}],"tags":["jira"]}
+{"id":"en-0038","text":"Budget: EUR 1.7m spent, forecast on plan. Training for the business users is 80% complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0039","text":"Delivery address:\nVyrest Media S.A.\nGrabenplatz 11\n6973 Höchst","spans":[{"start":18,"end":35,"label":"org"},{"start":36,"end":62,"label":"address"}],"tags":["address"]}
+{"id":"en-0040","text":"In winter the hotline is open longer. The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0041","text":"Mr Baum agreed, Adebayo will send the minutes.","spans":[{"start":3,"end":7,"label":"person"},{"start":16,"end":23,"label":"person"}],"tags":["name-is-word"]}
+{"id":"en-0042","text":"The Steering Committee meets on 2026-03-15 in Dortmund.","spans":[],"tags":["no-pii"]}
+{"id":"en-0043","text":"Acceptance of the interface is planned for 2026-02-25.","spans":[],"tags":["no-pii"]}
+{"id":"en-0044","text":"can you sort this out with ardian toprak?","spans":[{"start":27,"end":40,"label":"person"}],"tags":["lowercase"]}
+{"id":"en-0045","text":"In winter the hotline is open longer. Change Request 14 was rejected because the benefit is not proven.","spans":[],"tags":["no-pii"]}
+{"id":"en-0046","text":"Romano Baltes and Gwendolyn Dohrmann agreed the cutover plan in Power BI.","spans":[{"start":0,"end":13,"label":"person"},{"start":18,"end":36,"label":"person"}],"tags":["status"]}
+{"id":"en-0047","text":"Best regards\nKresimir\nSolution Architect | Hora Consulting Ltd.\nPhone 0049 228 64139201\nMobile 0228 64139201\nkresimir.el-amrani@hora-consulting.co.uk","spans":[{"start":13,"end":21,"label":"person"},{"start":43,"end":63,"label":"org"},{"start":70,"end":87,"label":"phone"},{"start":95,"end":108,"label":"phone"},{"start":109,"end":149,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0048","text":"The logo stays black on white.","spans":[],"tags":["no-pii"]}
+{"id":"en-0049","text":"Please update all open items in Jira by Friday. Change Request 14 was rejected because the benefit is not proven.","spans":[],"tags":["no-pii"]}
+{"id":"en-0050","text":"Open items from the workshop in Stuttgart: authorisation concept (TG), test data (MV).","spans":[{"start":66,"end":68,"label":"person"},{"start":82,"end":84,"label":"person"}],"tags":["status"]}
+{"id":"en-0051","text":"Dear Ms Dr. Ştefănescu,","spans":[{"start":12,"end":22,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0052","text":"Acceptance by Hora Consulting Ltd. is planned for 2026-12-13 (contact: Tatiana Grabenhorst, phone +4971140563366).","spans":[{"start":14,"end":34,"label":"org"},{"start":71,"end":90,"label":"person"},{"start":98,"end":112,"label":"phone"}],"tags":["status"]}
+{"id":"en-0053","text":"Michel Braun-Falck and Zeno Heimsoeth agreed the cutover plan in SharePoint.","spans":[{"start":0,"end":18,"label":"person"},{"start":23,"end":37,"label":"person"}],"tags":["status"]}
+{"id":"en-0054","text":"Attendees: Rani Bondartschuk, Virginie Jauch, Kunigunde Palumbo","spans":[{"start":11,"end":28,"label":"person"},{"start":30,"end":44,"label":"person"},{"start":46,"end":63,"label":"person"}],"tags":["list"]}
+{"id":"en-0055","text":"The server in Frankfurt is reachable again. The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0056","text":"Performance tests in SAP S/4HANA are stable, no new risks. Hypercare ends on 2026-08-20.","spans":[],"tags":["no-pii"]}
+{"id":"en-0057","text":"Best regards\nBjoerne Blanke","spans":[{"start":13,"end":27,"label":"person"}],"tags":["mail-signature"]}
+{"id":"en-0058","text":"Transfer to Tundra Software S.A., IBAN DE18 1265 5754 8406 1684 58, reference PLM-81.","spans":[{"start":12,"end":32,"label":"org"},{"start":39,"end":66,"label":"iban"}],"tags":["iban"]}
+{"id":"en-0059","text":"The Steering Committee meets on 2026-08-09 in Nürnberg. The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0060","text":"[~accountid:91aae9:93728666-0da8-8e76-d0f5-0ea233d8259c] can you check whether Sevgi Vlădescu has access? Thanks, Grigori","spans":[{"start":79,"end":93,"label":"person"},{"start":114,"end":121,"label":"person"}],"tags":["jira"]}
+{"id":"en-0061","text":"The Steering Committee decided that Visitación Dahlke takes over from Sebastien Risch as project lead.","spans":[{"start":36,"end":53,"label":"person"},{"start":70,"end":85,"label":"person"}],"tags":["status"]}
+{"id":"en-0062","text":"Dear Dr. Østergaard,","spans":[{"start":9,"end":19,"label":"person"}],"tags":["title"]}
+{"id":"en-0063","text":"HEIMSOETH raised risk PLM-689 to high.","spans":[{"start":0,"end":9,"label":"person"}],"tags":["status"]}
+{"id":"en-0064","text":"Sebastien Risch and Nabil Wäschenbach agreed the cutover plan in GitLab.","spans":[{"start":0,"end":15,"label":"person"},{"start":20,"end":37,"label":"person"}],"tags":["status"]}
+{"id":"en-0065","text":"The ticket was closed without a comment. The wave 2 rollout moves by two weeks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0066","text":"Best regards\nIsaac Marković","spans":[{"start":13,"end":27,"label":"person"}],"tags":["mail-signature"]}
+{"id":"en-0067","text":"BÜRGI raised risk PLM-326 to high.","spans":[{"start":0,"end":5,"label":"person"}],"tags":["status"]}
+{"id":"en-0068","text":"The Steering Committee meets on 2026-03-01 in Nürnberg. Performance tests in Workday are stable, no new risks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0069","text":"According to Ms Lind, the Go-Live milestone for wave 2 is at risk.","spans":[{"start":16,"end":20,"label":"person"}],"tags":["status"]}
+{"id":"en-0070","text":"The Backlog was groomed and the Sprint Review moved to Thursday.","spans":[],"tags":["no-pii"]}
+{"id":"en-0071","text":"Training for the business users is 80% complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0072","text":"can you sort this out with sema hammerschmidt?","spans":[{"start":27,"end":45,"label":"person"}],"tags":["lowercase"]}
+{"id":"en-0073","text":"Delivery address:\nEpsilon Software e.K.\nInnsbrucker Weg 15\n1400 Yverdon-les-Bains","spans":[{"start":18,"end":39,"label":"org"},{"start":40,"end":81,"label":"address"}],"tags":["address"]}
+{"id":"en-0074","text":"Set up access for Ingrun Bürgi","spans":[{"start":18,"end":30,"label":"person"}],"tags":["jira"]}
+{"id":"en-0075","text":"- [ ] @Adalwin: Assess risk by 2026-02-28","spans":[{"start":7,"end":14,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0076","text":"MCKENZIE raised risk PLM-633 to high.","spans":[{"start":0,"end":8,"label":"person"}],"tags":["status"]}
+{"id":"en-0077","text":"Holiday cover: van den Berg, Grigori.","spans":[{"start":15,"end":36,"label":"person"}],"tags":["status"]}
+{"id":"en-0078","text":"can you sort this out with kjetil münstermann?","spans":[{"start":27,"end":45,"label":"person"}],"tags":["lowercase"]}
+{"id":"en-0079","text":"ABDELRAHMAN raised risk PLM-655 to high.","spans":[{"start":0,"end":11,"label":"person"}],"tags":["status"]}
+{"id":"en-0080","text":"- Assess risk – owner: Adalwin Siebeneicher","spans":[{"start":23,"end":43,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0081","text":"Hi Sema,","spans":[{"start":3,"end":7,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0082","text":"Attendees: YB, Eulalie Imhof, SZ, Schütze","spans":[{"start":11,"end":13,"label":"person"},{"start":15,"end":28,"label":"person"},{"start":30,"end":32,"label":"person"},{"start":34,"end":41,"label":"person"}],"tags":["list"]}
+{"id":"en-0083","text":"Performance tests in SharePoint are stable, no new risks. The Steering Committee meets on 2026-01-18 in Basel.","spans":[],"tags":["no-pii"]}
+{"id":"en-0084","text":"Sign-off by Dr. Sina Hellweger received.","spans":[{"start":16,"end":30,"label":"person"}],"tags":["title"]}
+{"id":"en-0085","text":"Dear Ms Ekmekçi,","spans":[{"start":8,"end":15,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0086","text":"After talking to Kunigunde and Mădălina Budenbender we are moving the rollout by two weeks.","spans":[{"start":17,"end":26,"label":"person"},{"start":31,"end":51,"label":"person"}],"tags":["status"]}
+{"id":"en-0087","text":"Hugo Uschakow escalated the interface issue to Shahla Gok because Xanena has not signed off yet.","spans":[{"start":0,"end":13,"label":"person"},{"start":47,"end":57,"label":"person"},{"start":66,"end":72,"label":"org"}],"tags":["status"]}
+{"id":"en-0088","text":"Ticket PLM-748 is In Progress in SAP S/4HANA. Performance tests in Azure DevOps are stable, no new risks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0089","text":"Holiday cover: Laubenthal, Nahuel.","spans":[{"start":15,"end":33,"label":"person"}],"tags":["status"]}
+{"id":"en-0090","text":"Budget: EUR 934,500 spent, forecast on plan. We need a decision on the data protection concept by the end of the month.","spans":[],"tags":["no-pii"]}
+{"id":"en-0091","text":"- SB: Assess risk (2026-04-20)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0092","text":"Change Request 14 was rejected because the benefit is not proven.","spans":[],"tags":["no-pii"]}
+{"id":"en-0093","text":"can you sort this out with emilio inäbnit?","spans":[{"start":27,"end":41,"label":"person"}],"tags":["lowercase"]}
+{"id":"en-0094","text":"Holiday cover: Bağcı, Abigail.","spans":[{"start":15,"end":29,"label":"person"}],"tags":["status"]}
+{"id":"en-0095","text":"Hi Sevgi,","spans":[{"start":3,"end":8,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0096","text":"- [ ] @Sultan: Rework role concept by 2026-02-28","spans":[{"start":7,"end":13,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0097","text":"ok, laurin takes this one.","spans":[{"start":4,"end":10,"label":"person"}],"tags":["lowercase"]}
+{"id":"en-0098","text":"ok, aicha takes this one.","spans":[{"start":4,"end":9,"label":"person"}],"tags":["lowercase"]}
+{"id":"en-0099","text":"The Bishop release train starts next week. Ticket PLM-490 is In Progress in Workday.","spans":[],"tags":["no-pii"]}
+{"id":"en-0100","text":"Eagle still needs two developers; Eduardo Di Marco is checking whether Pyramis Data OHG can help.","spans":[{"start":34,"end":50,"label":"person"},{"start":71,"end":87,"label":"org"}],"tags":["status"]}
+{"id":"en-0101","text":"Holiday cover: Siebeneicher, Adalwin.","spans":[{"start":15,"end":36,"label":"person"}],"tags":["status"]}
+{"id":"en-0102","text":"Still no reply from Adler.","spans":[{"start":20,"end":25,"label":"person"}],"tags":["surname-alone"]}
+{"id":"en-0103","text":"Still waiting for feedback from Sinclair; Dawid will follow up by 2026-08-27.","spans":[{"start":32,"end":40,"label":"person"},{"start":42,"end":47,"label":"person"}],"tags":["status"]}
+{"id":"en-0104","text":"- [ ] @Czeslaw: Assess risk by 2026-04-17","spans":[{"start":7,"end":14,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0105","text":"I spoke to Visitación today; approval is expected in week 5.","spans":[{"start":11,"end":21,"label":"person"}],"tags":["status"]}
+{"id":"en-0106","text":"The test environment is back up, the database refresh is complete. We need a decision on the data protection concept by the end of the month.","spans":[],"tags":["no-pii"]}
+{"id":"en-0107","text":"Dear Dr. Blanke,","spans":[{"start":9,"end":15,"label":"person"}],"tags":["title"]}
+{"id":"en-0108","text":"Hi Colin,","spans":[{"start":3,"end":8,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0109","text":"- KH: Schedule session with business (2026-01-26)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0110","text":"I spoke to Jian today; approval is expected in week 50.","spans":[{"start":11,"end":15,"label":"person"}],"tags":["status"]}
+{"id":"en-0111","text":"For questions please contact Czeslaw Mausbach directly at czeslaw.mausbach@tertius-verpackung.co.uk or 0911 985030786.","spans":[{"start":29,"end":45,"label":"person"},{"start":58,"end":99,"label":"email"},{"start":103,"end":117,"label":"phone"}],"tags":["status"]}
+{"id":"en-0112","text":"Still waiting for feedback from Tackenberg; Anacleto will follow up by 2026-12-09.","spans":[{"start":32,"end":42,"label":"person"},{"start":44,"end":52,"label":"person"}],"tags":["status"]}
+{"id":"en-0113","text":"Dear Prof. Dr. Münstermann,","spans":[{"start":15,"end":26,"label":"person"}],"tags":["title"]}
+{"id":"en-0114","text":"can you sort this out with michel braun-falck?","spans":[{"start":27,"end":45,"label":"person"}],"tags":["lowercase"]}
+{"id":"en-0115","text":"Hi Lone,","spans":[{"start":3,"end":7,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0116","text":"To be frank, the budget is not enough. We need a decision on the data protection concept by the end of the month.","spans":[],"tags":["no-pii"]}
+{"id":"en-0117","text":"Change Request 14 was rejected because the benefit is not proven. Ticket PLM-477 is In Progress in SAP.","spans":[],"tags":["no-pii"]}
+{"id":"en-0118","text":"Hypercare ends on 2026-01-19. The Backlog was groomed and the Sprint Review moved to Thursday.","spans":[],"tags":["no-pii"]}
+{"id":"en-0119","text":"Performance tests in ServiceNow are stable, no new risks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0120","text":"Customer master data migration Prometheus","spans":[],"tags":["jira","no-pii"]}
+{"id":"en-0121","text":"Performance tests in Confluence are stable, no new risks. We need a decision on the data protection concept by the end of the month.","spans":[],"tags":["no-pii"]}
+{"id":"en-0122","text":"Training for the business users is 80% complete. Change Request 14 was rejected because the benefit is not proven.","spans":[],"tags":["no-pii"]}
+{"id":"en-0123","text":"Best regards\nRani Bondartschuk\nSolution Architect | Tertius Verpackung Ltd.\nPhone +494041055664\nrani.bondartschuk@tertius-verpackung.co.uk","spans":[{"start":13,"end":30,"label":"person"},{"start":52,"end":75,"label":"org"},{"start":82,"end":95,"label":"phone"},{"start":96,"end":138,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0124","text":"Prometheus still needs two developers; Henrietta Preuss is checking whether Bodden Holding e.K. can help.","spans":[{"start":39,"end":55,"label":"person"},{"start":76,"end":95,"label":"org"}],"tags":["status"]}
+{"id":"en-0125","text":"Acceptance by Xanena Immobilien B.V. is planned for 2026-07-01 (contact: Swanhild McKenzie, phone +49 (0)170 0153180).","spans":[{"start":14,"end":36,"label":"org"},{"start":73,"end":90,"label":"person"},{"start":98,"end":116,"label":"phone"}],"tags":["status"]}
+{"id":"en-0126","text":"Veerle Imkamp escalated the interface issue to Dzenana Kampmeier because Hora has not signed off yet.","spans":[{"start":0,"end":13,"label":"person"},{"start":47,"end":64,"label":"person"},{"start":73,"end":77,"label":"org"}],"tags":["status"]}
+{"id":"en-0127","text":"I spoke to Ermelinde today; approval is expected in week 7.","spans":[{"start":11,"end":20,"label":"person"}],"tags":["status"]}
+{"id":"en-0128","text":"Thanks\nYuki-Taro Brand","spans":[{"start":7,"end":22,"label":"person"}],"tags":["mail-signature"]}
+{"id":"en-0129","text":"Kind regards\nDuc Pszczółkowski\nProject Manager | Xanena Immobilien B.V.\nPhone (089) 403 241 88\nduc.pszczokowski@xanena-immobilien.nl","spans":[{"start":13,"end":30,"label":"person"},{"start":49,"end":71,"label":"org"},{"start":78,"end":94,"label":"phone"},{"start":95,"end":132,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0130","text":"Kind regards\nVeerle Imkamp\nSolution Architect | Tertius Verpackung Ltd.\nPhone 0711/82831406\nMobile 0711 82831406\nveerle.imkamp@tertius-verpackung.co.uk","spans":[{"start":13,"end":26,"label":"person"},{"start":48,"end":71,"label":"org"},{"start":78,"end":91,"label":"phone"},{"start":99,"end":112,"label":"phone"},{"start":113,"end":151,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0131","text":"After talking to Isla Moldovan and Dilek Lange we are moving the rollout by two weeks.","spans":[{"start":17,"end":30,"label":"person"},{"start":35,"end":46,"label":"person"}],"tags":["status"]}
+{"id":"en-0132","text":"Best regards\nAnacleto Shaheen\nSenior Consultant | Tertius Verpackung Ltd.\nPhone 0211/37210983\nMobile 0211 37210983\nanacleto.shaheen@tertius-verpackung.co.uk","spans":[{"start":13,"end":29,"label":"person"},{"start":50,"end":73,"label":"org"},{"start":80,"end":93,"label":"phone"},{"start":101,"end":114,"label":"phone"},{"start":115,"end":156,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0133","text":"I spoke to Moussa today; approval is expected in week 33.","spans":[{"start":11,"end":17,"label":"person"}],"tags":["status"]}
+{"id":"en-0134","text":"Wilko Klinke cancelled the meeting.","spans":[{"start":0,"end":12,"label":"person"}],"tags":["sentence-start"]}
+{"id":"en-0135","text":"Budget variance of EUR 424,500 – Domitilla is aligning with Controlling.","spans":[{"start":33,"end":42,"label":"person"}],"tags":["status"]}
+{"id":"en-0136","text":"Dear Prof. Dr. Adler,","spans":[{"start":15,"end":20,"label":"person"}],"tags":["title"]}
+{"id":"en-0137","text":"Zielke's team takes over the data migration for Eagle.","spans":[{"start":0,"end":8,"label":"person"}],"tags":["status"]}
+{"id":"en-0138","text":"Sign-off by Dr. Nazanin Cömert received.","spans":[{"start":16,"end":30,"label":"person"}],"tags":["title"]}
+{"id":"en-0139","text":"The canteen is looking for a new cook. Change Request 14 was rejected because the benefit is not proven.","spans":[],"tags":["no-pii"]}
+{"id":"en-0140","text":"Delivery address:\nHora Consulting Ltd.\nGutenbergufer 50\n99097 Erfurt","spans":[{"start":18,"end":38,"label":"org"},{"start":39,"end":68,"label":"address"}],"tags":["address"]}
+{"id":"en-0141","text":"Still no reply from Abdelrahman.","spans":[{"start":20,"end":31,"label":"person"}],"tags":["surname-alone"]}
+{"id":"en-0142","text":"- [ ] @Dilek: Provide test data by 2026-09-13","spans":[{"start":7,"end":12,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0143","text":"Open items from the workshop in Nürnberg: authorisation concept (GW), test data (SD).","spans":[{"start":65,"end":67,"label":"person"},{"start":81,"end":83,"label":"person"}],"tags":["status"]}
+{"id":"en-0144","text":"According to Mr Zorlu, the Go-Live milestone for wave 2 is at risk.","spans":[{"start":16,"end":21,"label":"person"}],"tags":["status"]}
+{"id":"en-0145","text":"Prometheus still needs two developers; Yuki-Taro Brand is checking whether Tertius Verpackung Ltd. can help.","spans":[{"start":39,"end":54,"label":"person"},{"start":75,"end":98,"label":"org"}],"tags":["status"]}
+{"id":"en-0146","text":"According to Mr Breitenbücher this duplicates PLM-47. Adebayo, please close.","spans":[{"start":16,"end":29,"label":"person"},{"start":54,"end":61,"label":"person"}],"tags":["jira"]}
+{"id":"en-0147","text":"Acceptance of the interface is planned for 2026-02-12. Acceptance of the interface is planned for 2026-11-15.","spans":[],"tags":["no-pii"]}
+{"id":"en-0148","text":"Epsilon will deliver the interface spec in week 16; Vahlkamp is aware.","spans":[{"start":0,"end":7,"label":"org"},{"start":52,"end":60,"label":"person"}],"tags":["status"]}
+{"id":"en-0149","text":"The server in Frankfurt is reachable again. We need a decision on the data protection concept by the end of the month.","spans":[],"tags":["no-pii"]}
+{"id":"en-0150","text":"Cheers\nRenata Vahlkamp","spans":[{"start":7,"end":22,"label":"person"}],"tags":["mail-signature"]}
+{"id":"en-0151","text":"Angermeier's proposal was accepted.","spans":[{"start":0,"end":12,"label":"person"}],"tags":["genitive"]}
+{"id":"en-0152","text":"giselher waltermann documented the workaround. Questions to sevgi.vladescu@tertius-verpackung.co.uk.","spans":[{"start":0,"end":19,"label":"person"},{"start":60,"end":99,"label":"email"}],"tags":["jira"]}
+{"id":"en-0153","text":"Bradley Milosevic escalated the interface issue to Sema Lind because Xanena has not signed off yet.","spans":[{"start":0,"end":17,"label":"person"},{"start":51,"end":60,"label":"person"},{"start":69,"end":75,"label":"org"}],"tags":["status"]}
+{"id":"en-0154","text":"The Steering Committee meets on 2026-02-12 in Basel.","spans":[],"tags":["no-pii"]}
+{"id":"en-0155","text":"Hi Eulalie,","spans":[{"start":3,"end":10,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0156","text":"Hypercare ends on 2026-11-24.","spans":[],"tags":["no-pii"]}
+{"id":"en-0157","text":"Budget: EUR 695,500 spent, forecast on plan.","spans":[],"tags":["no-pii"]}
+{"id":"en-0158","text":"- TA: Schedule session with business (2026-11-28)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0159","text":"Budget variance of EUR 396,000 – Virginie Jauch is aligning with Controlling.","spans":[{"start":33,"end":47,"label":"person"}],"tags":["status"]}
+{"id":"en-0160","text":"Acceptance of the interface is planned for 2026-10-18. Ticket PLM-490 is In Progress in Workday.","spans":[],"tags":["no-pii"]}
+{"id":"en-0161","text":"Mark the risk as accepted in the register. The Backlog was groomed and the Sprint Review moved to Thursday.","spans":[],"tags":["no-pii"]}
+{"id":"en-0162","text":"Set up access for Jian Markmann","spans":[{"start":18,"end":31,"label":"person"}],"tags":["jira"]}
+{"id":"en-0163","text":"The Backlog was groomed and the Sprint Review moved to Thursday. Hypercare ends on 2026-03-15.","spans":[],"tags":["no-pii"]}
+{"id":"en-0164","text":"[~accountid:b3e5cb:4f88f33e-3ced-098d-d364-001430460173] can you check whether Ingrun Bürgi has access? Thanks, Agustín-José","spans":[{"start":79,"end":91,"label":"person"},{"start":112,"end":124,"label":"person"}],"tags":["jira"]}
+{"id":"en-0165","text":"Shiva Staudt and Romano Baltes agreed the cutover plan in Jira.","spans":[{"start":0,"end":12,"label":"person"},{"start":17,"end":30,"label":"person"}],"tags":["status"]}
+{"id":"en-0166","text":"Pjanić-Selimović's proposal was accepted.","spans":[{"start":0,"end":18,"label":"person"}],"tags":["genitive"]}
+{"id":"en-0167","text":"The Steering Committee decided that Veerle Imkamp takes over from Dzenana Kampmeier as project lead.","spans":[{"start":36,"end":49,"label":"person"},{"start":66,"end":83,"label":"person"}],"tags":["status"]}
+{"id":"en-0168","text":"NOTE: HADDOU IS ON LEAVE FROM MONDAY.","spans":[{"start":6,"end":12,"label":"person"}],"tags":["uppercase"]}
+{"id":"en-0169","text":"Invoices from Epsilon Software e.K. go to Grabenplatz 11, 6973 Höchst; payment to DE14 7660 2659 9415 6422 22.","spans":[{"start":14,"end":35,"label":"org"},{"start":42,"end":69,"label":"address"},{"start":82,"end":109,"label":"iban"}],"tags":["status"]}
+{"id":"en-0170","text":"Grigori Knüppel (Tundra) owns test management from 2026-04-03.","spans":[{"start":0,"end":15,"label":"person"},{"start":17,"end":23,"label":"org"}],"tags":["status"]}
+{"id":"en-0171","text":"- CB: Schedule session with business (2026-11-08)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0172","text":"HU: Training for the business users is 80% complete.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"en-0173","text":"According to Mr Keller this duplicates PLM-722. Sebastien, please close.","spans":[{"start":16,"end":22,"label":"person"},{"start":48,"end":57,"label":"person"}],"tags":["jira"]}
+{"id":"en-0174","text":"Open items from the workshop in Chur: authorisation concept (JW), test data (MA).","spans":[{"start":61,"end":63,"label":"person"},{"start":77,"end":79,"label":"person"}],"tags":["status"]}
+{"id":"en-0175","text":"Dear Mr Braun-Falck,","spans":[{"start":8,"end":19,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0176","text":"Still waiting for feedback from Mertens-Smit; Bradley will follow up by 2026-01-03.","spans":[{"start":32,"end":44,"label":"person"},{"start":46,"end":53,"label":"person"}],"tags":["status"]}
+{"id":"en-0177","text":"Natalina Karimov and Stahl agreed the cutover plan in Microsoft Teams.","spans":[{"start":0,"end":16,"label":"person"},{"start":21,"end":26,"label":"person"}],"tags":["status"]}
+{"id":"en-0178","text":"To be frank, the budget is not enough. Hypercare ends on 2026-10-08.","spans":[],"tags":["no-pii"]}
+{"id":"en-0179","text":"The wave 2 rollout moves by two weeks. Change Request 14 was rejected because the benefit is not proven.","spans":[],"tags":["no-pii"]}
+{"id":"en-0180","text":"- [ ] @Sema: Rework role concept by 2026-04-07","spans":[{"start":7,"end":11,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0181","text":"Budget: EUR 222,000 spent, forecast on plan.","spans":[],"tags":["no-pii"]}
+{"id":"en-0182","text":"Transfer to Pyramis Data OHG, IBAN DE77328724604494341616, reference PLM-325.","spans":[{"start":12,"end":28,"label":"org"},{"start":35,"end":57,"label":"iban"}],"tags":["iban"]}
+{"id":"en-0183","text":"Thanks\nSreeram Kleinekathöfer","spans":[{"start":7,"end":29,"label":"person"}],"tags":["mail-signature"]}
+{"id":"en-0184","text":"Still no reply from Wiedenhöft.","spans":[{"start":20,"end":30,"label":"person"}],"tags":["surname-alone"]}
+{"id":"en-0185","text":"The wave 2 rollout moves by two weeks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0186","text":"The Bishop release train starts next week. Performance tests in SAP are stable, no new risks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0187","text":"Please update all open items in Jira by Friday. Training for the business users is 80% complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0188","text":"[~accountid:a85bdd:069b9219-5c5c-a09a-6663-87ac730bc541] can you check whether Linnea-Marie Zacher has access? Thanks, Aicha","spans":[{"start":79,"end":98,"label":"person"},{"start":119,"end":124,"label":"person"}],"tags":["jira"]}
+{"id":"en-0189","text":"- GK: Request a quote (2026-10-09)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0190","text":"- Provide test data – owner: Débora Ilie","spans":[{"start":29,"end":40,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0191","text":"Ticket PLM-913 is In Progress in Salesforce. The Steering Committee meets on 2026-11-14 in Dortmund.","spans":[],"tags":["no-pii"]}
+{"id":"en-0192","text":"Dear Prof. Dr. Funk,","spans":[{"start":15,"end":19,"label":"person"}],"tags":["title"]}
+{"id":"en-0193","text":"can you sort this out with mickaël vasilev-petkov?","spans":[{"start":27,"end":49,"label":"person"}],"tags":["lowercase"]}
+{"id":"en-0194","text":"Holiday cover: Kähler, Eike.","spans":[{"start":15,"end":27,"label":"person"}],"tags":["status"]}
+{"id":"en-0195","text":"Sandner will send the figures tomorrow.","spans":[{"start":0,"end":7,"label":"person"}],"tags":["sentence-start"]}
+{"id":"en-0196","text":"Best regards\nMason Ünal","spans":[{"start":13,"end":23,"label":"person"}],"tags":["mail-signature"]}
+{"id":"en-0197","text":"- FB: Rework role concept (2026-02-09)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0198","text":"The Bishop release train starts next week. Change Request 14 was rejected because the benefit is not proven.","spans":[],"tags":["no-pii"]}
+{"id":"en-0199","text":"Budget variance of EUR 1.1m – Ragnar is aligning with Controlling.","spans":[{"start":30,"end":36,"label":"person"}],"tags":["status"]}
+{"id":"en-0200","text":"Ticket PLM-834 is In Progress in Workday. Hypercare ends on 2026-11-25.","spans":[],"tags":["no-pii"]}
+{"id":"en-0201","text":"- VD: Provide test data (2026-07-08)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0202","text":"Still waiting for feedback from Krummacher; Laurens will follow up by 2026-09-08.","spans":[{"start":32,"end":42,"label":"person"},{"start":44,"end":51,"label":"person"}],"tags":["status"]}
+{"id":"en-0203","text":"Invoices from Hora Consulting Ltd. go to Gutenbergufer 50, 99097 Erfurt; payment to DE26 5757 3412 6087 9673 20.","spans":[{"start":14,"end":34,"label":"org"},{"start":41,"end":71,"label":"address"},{"start":84,"end":111,"label":"iban"}],"tags":["status"]}
+{"id":"en-0204","text":"We need a decision on the data protection concept by the end of the month. The Steering Committee meets on 2026-12-02 in Nürnberg.","spans":[],"tags":["no-pii"]}
+{"id":"en-0205","text":"Mason Zanzottera cancelled the meeting.","spans":[{"start":0,"end":16,"label":"person"}],"tags":["sentence-start"]}
+{"id":"en-0206","text":"- Request a quote – owner: Yuki-Taro Brand","spans":[{"start":27,"end":42,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0207","text":"Hi Oluwaseun,","spans":[{"start":3,"end":12,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0208","text":"Hi Henrietta,","spans":[{"start":3,"end":12,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0209","text":"Sign-off by Dr. Torvald von Plettenberg received.","spans":[{"start":16,"end":39,"label":"person"}],"tags":["title"]}
+{"id":"en-0210","text":"- Provide test data → McKenzie","spans":[{"start":22,"end":30,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0211","text":"- SD: Request a quote (2026-08-11)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0212","text":"van den Berg will send the figures tomorrow.","spans":[{"start":0,"end":12,"label":"person"}],"tags":["sentence-start"]}
+{"id":"en-0213","text":"The Steering Committee meets on 2026-09-19 in Chur. The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0214","text":"Still waiting for feedback from Dohrmann; Eulalie will follow up by 2026-04-12.","spans":[{"start":32,"end":40,"label":"person"},{"start":42,"end":49,"label":"person"}],"tags":["status"]}
+{"id":"en-0215","text":"Ticket PLM-989 is In Progress in SharePoint. Ticket PLM-848 is In Progress in Microsoft Teams.","spans":[],"tags":["no-pii"]}
+{"id":"en-0216","text":"Vasilev-Petkov's team takes over the data migration for Eagle.","spans":[{"start":0,"end":16,"label":"person"}],"tags":["status"]}
+{"id":"en-0217","text":"Dear Cruz Østergaard,","spans":[{"start":5,"end":20,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0218","text":"adebayo baum documented the workaround. Questions to v.dittberner@tundra-software.com.","spans":[{"start":0,"end":12,"label":"person"},{"start":53,"end":85,"label":"email"}],"tags":["jira"]}
+{"id":"en-0219","text":"Name | Role | Company | Initials\nVisitación Szczęsny | PL | Bodden | VS\nBehruz Krummacher | TPL | Tundra | BK\nAdebayo Baum | PMO | Tertius | AB\nGrigori Knüppel | PL | Vyrest | GK","spans":[{"start":33,"end":52,"label":"person"},{"start":60,"end":66,"label":"org"},{"start":69,"end":71,"label":"person"},{"start":72,"end":89,"label":"person"},{"start":98,"end":104,"label":"org"},{"start":107,"end":109,"label":"person"},{"start":110,"end":122,"label":"person"},{"start":131,"end":138,"label":"org"},{"start":141,"end":143,"label":"person"},{"start":144,"end":159,"label":"person"},{"start":167,"end":173,"label":"org"},{"start":176,"end":178,"label":"person"}],"tags":["table"]}
+{"id":"en-0220","text":"According to Ms Staudt, the Go-Live milestone for wave 2 is at risk.","spans":[{"start":16,"end":22,"label":"person"}],"tags":["status"]}
+{"id":"en-0221","text":"According to Ms Kampmeier this duplicates PLM-463. Haruki, please close.","spans":[{"start":16,"end":25,"label":"person"},{"start":51,"end":57,"label":"person"}],"tags":["jira"]}
+{"id":"en-0222","text":"The logo stays black on white. Ticket PLM-614 is In Progress in Jira.","spans":[],"tags":["no-pii"]}
+{"id":"en-0223","text":"Please update all open items in Jira by Friday. Budget: EUR 280,500 spent, forecast on plan.","spans":[],"tags":["no-pii"]}
+{"id":"en-0224","text":"The young team handled the cutover well. Change Request 14 was rejected because the benefit is not proven.","spans":[],"tags":["no-pii"]}
+{"id":"en-0225","text":"Budget variance of EUR 251,500 – Wäschenbach is aligning with Controlling.","spans":[{"start":33,"end":44,"label":"person"}],"tags":["status"]}
+{"id":"en-0226","text":"PJANIĆ-SELIMOVIĆ raised risk PLM-252 to high.","spans":[{"start":0,"end":16,"label":"person"}],"tags":["status"]}
+{"id":"en-0227","text":"For questions please contact Nazanin Cömert directly at nazanin.coemert@tertius-verpackung.co.uk or (0711) 997 608 513.","spans":[{"start":29,"end":43,"label":"person"},{"start":56,"end":96,"label":"email"},{"start":100,"end":118,"label":"phone"}],"tags":["status"]}
+{"id":"en-0228","text":"Stahl's team takes over the data migration for Eagle.","spans":[{"start":0,"end":7,"label":"person"}],"tags":["status"]}
+{"id":"en-0229","text":"Prometheus still needs two developers; Behruz Krummacher is checking whether Tertius Verpackung Ltd. can help.","spans":[{"start":39,"end":56,"label":"person"},{"start":77,"end":100,"label":"org"}],"tags":["status"]}
+{"id":"en-0230","text":"Darius Funk cancelled the meeting.","spans":[{"start":0,"end":11,"label":"person"}],"tags":["sentence-start"]}
+{"id":"en-0231","text":"Kind regards\nGeoffrey","spans":[{"start":13,"end":21,"label":"person"}],"tags":["mail-signature"]}
+{"id":"en-0232","text":"- Provide test data – owner: Zeno Heimsoeth","spans":[{"start":29,"end":43,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0233","text":"NOTE: KARIMOV IS ON LEAVE FROM MONDAY.","spans":[{"start":6,"end":13,"label":"person"}],"tags":["uppercase"]}
+{"id":"en-0234","text":"Holiday cover: Abdelrahman, Agustín-José.","spans":[{"start":15,"end":40,"label":"person"}],"tags":["status"]}
+{"id":"en-0235","text":"Holiday cover: Venkataraman, Lazare.","spans":[{"start":15,"end":35,"label":"person"}],"tags":["status"]}
+{"id":"en-0236","text":"Dear Ms Stahl,","spans":[{"start":8,"end":13,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0237","text":"JM: Ticket PLM-20 is In Progress in Workday.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"en-0238","text":"According to Ms Dr. Budenbender, the Go-Live milestone for wave 2 is at risk.","spans":[{"start":20,"end":31,"label":"person"}],"tags":["status"]}
+{"id":"en-0239","text":"Holiday cover: Busse, Cyprien.","spans":[{"start":15,"end":29,"label":"person"}],"tags":["status"]}
+{"id":"en-0240","text":"- [ ] @Nazanin: Rework role concept by 2026-09-19","spans":[{"start":7,"end":14,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0241","text":"- CZ: Schedule session with business (2026-05-13)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0242","text":"The ticket was closed without a comment.","spans":[],"tags":["no-pii"]}
+{"id":"en-0243","text":"ServiceNow interface – cost centre import fails","spans":[],"tags":["jira","no-pii"]}
+{"id":"en-0244","text":"- GB: Rework role concept (2026-04-02)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0245","text":"renata vahlkamp documented the workaround. Questions to renata.vahlkamp@tertius-verpackung.co.uk.","spans":[{"start":0,"end":15,"label":"person"},{"start":56,"end":96,"label":"email"}],"tags":["jira"]}
+{"id":"en-0246","text":"Open items from the workshop in Nürnberg: authorisation concept (CM), test data (RV).","spans":[{"start":65,"end":67,"label":"person"},{"start":81,"end":83,"label":"person"}],"tags":["status"]}
+{"id":"en-0247","text":"Hello all,","spans":[],"tags":["mail-salutation","no-pii"]}
+{"id":"en-0248","text":"- MV: Rework role concept (2026-05-27)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0249","text":"- [ ] @Agustín-José: Request a quote by 2026-01-11","spans":[{"start":7,"end":19,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0250","text":"shiva staudt documented the workaround. Questions to bjoerne.blanke@pyramis-data.de.","spans":[{"start":0,"end":12,"label":"person"},{"start":53,"end":83,"label":"email"}],"tags":["jira"]}
+{"id":"en-0251","text":"Domitilla Ahlbrecht escalated the interface issue to Domitilla Ahlbrecht because Tertius has not signed off yet.","spans":[{"start":0,"end":19,"label":"person"},{"start":53,"end":72,"label":"person"},{"start":81,"end":88,"label":"org"}],"tags":["status"]}
+{"id":"en-0252","text":"The wave 2 rollout moves by two weeks. Performance tests in Confluence are stable, no new risks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0253","text":"Tundra will deliver the interface spec in week 33; Lindgren is aware.","spans":[{"start":0,"end":6,"label":"org"},{"start":51,"end":59,"label":"person"}],"tags":["status"]}
+{"id":"en-0254","text":"Hypercare ends on 2026-06-14. Training for the business users is 80% complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0255","text":"Hi Gregory,","spans":[{"start":3,"end":10,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0256","text":"The Steering Committee decided that Kunigunde Palumbo takes over from Geoffrey Kalogeropoulos as project lead.","spans":[{"start":36,"end":53,"label":"person"},{"start":70,"end":93,"label":"person"}],"tags":["status"]}
+{"id":"en-0257","text":"TG: Change Request 14 was rejected because the benefit is not proven.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"en-0258","text":"After talking to Sreeram Kleinekathöfer and Brambilla we are moving the rollout by two weeks.","spans":[{"start":17,"end":39,"label":"person"},{"start":44,"end":53,"label":"person"}],"tags":["status"]}
+{"id":"en-0259","text":"Still no reply from Klumpp.","spans":[{"start":20,"end":26,"label":"person"}],"tags":["surname-alone"]}
+{"id":"en-0260","text":"The Steering Committee decided that Natalina Karimov takes over from Mădălina Budenbender as project lead.","spans":[{"start":36,"end":52,"label":"person"},{"start":69,"end":89,"label":"person"}],"tags":["status"]}
+{"id":"en-0261","text":"Acceptance by Epsilon Software e.K. is planned for 2026-07-19 (contact: Giselher Waltermann, phone 0173 7286820).","spans":[{"start":14,"end":35,"label":"org"},{"start":72,"end":91,"label":"person"},{"start":99,"end":111,"label":"phone"}],"tags":["status"]}
+{"id":"en-0262","text":"Hi Victoria,","spans":[{"start":3,"end":11,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0263","text":"Victoire Fröhlich cancelled the meeting.","spans":[{"start":0,"end":17,"label":"person"}],"tags":["sentence-start"]}
+{"id":"en-0264","text":"Budget variance of EUR 1.1m – czeslaw mausbach is aligning with Controlling.","spans":[{"start":30,"end":46,"label":"person"}],"tags":["status"]}
+{"id":"en-0265","text":"Best regards\nJoaquim Will\nProject Manager | Tertius Verpackung Ltd.\nPhone +49 911 384385-403\nMobile 0911 384385403\njoaquim.will@tertius-verpackung.co.uk","spans":[{"start":13,"end":25,"label":"person"},{"start":44,"end":67,"label":"org"},{"start":74,"end":92,"label":"phone"},{"start":100,"end":114,"label":"phone"},{"start":115,"end":152,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0266","text":"Kind regards\nGurpreet Vorobiev\nSolution Architect | Tertius Verpackung Ltd.\nPhone 0341/812499875\ngurpreet.vorobiev@tertius-verpackung.co.uk","spans":[{"start":13,"end":30,"label":"person"},{"start":52,"end":75,"label":"org"},{"start":82,"end":96,"label":"phone"},{"start":97,"end":139,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0267","text":"Test case PLM-83 fails in QA","spans":[],"tags":["jira","no-pii"]}
+{"id":"en-0268","text":"The Steering Committee meets on 2026-06-01 in Chur.","spans":[],"tags":["no-pii"]}
+{"id":"en-0269","text":"Holiday cover: Blanke, Bjoerne.","spans":[{"start":15,"end":30,"label":"person"}],"tags":["status"]}
+{"id":"en-0270","text":"Acceptance of the interface is planned for 2026-10-27. Training for the business users is 80% complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0271","text":"Thanks\nJian Markmann\nProject Manager | Hora Consulting Ltd.\nPhone +49 162 7339326\nMobile 0162 7339326\njian.markmann@hora-consulting.co.uk","spans":[{"start":7,"end":20,"label":"person"},{"start":39,"end":59,"label":"org"},{"start":66,"end":81,"label":"phone"},{"start":89,"end":101,"label":"phone"},{"start":102,"end":137,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0272","text":"- [ ] @Eulalie: Request a quote by 2026-04-06","spans":[{"start":7,"end":14,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0273","text":"The Bishop release train starts next week. The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0274","text":"Natalina Karimov and Padraig agreed the cutover plan in GitLab.","spans":[{"start":0,"end":16,"label":"person"},{"start":21,"end":28,"label":"person"}],"tags":["status"]}
+{"id":"en-0275","text":"Mark the risk as accepted in the register. The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0276","text":"Zeno Heimsoeth (Vyrest) owns test management from 2026-03-08.","spans":[{"start":0,"end":14,"label":"person"},{"start":16,"end":22,"label":"org"}],"tags":["status"]}
+{"id":"en-0277","text":"According to Mr Uschakow, the Go-Live milestone for wave 2 is at risk.","spans":[{"start":16,"end":24,"label":"person"}],"tags":["status"]}
+{"id":"en-0278","text":"Name | Role | Company | Initials Shiva Staudt | Architekt | Bodden | SS Duc Pszczółkowski | PL | Xanena | DP","spans":[{"start":33,"end":45,"label":"person"},{"start":60,"end":66,"label":"org"},{"start":69,"end":71,"label":"person"},{"start":72,"end":89,"label":"person"},{"start":97,"end":103,"label":"org"},{"start":106,"end":108,"label":"person"}],"tags":["table"]}
+{"id":"en-0279","text":"laurin nickl documented the workaround. Questions to nazanin.coemert@tertius-verpackung.co.uk.","spans":[{"start":0,"end":12,"label":"person"},{"start":53,"end":93,"label":"email"}],"tags":["jira"]}
+{"id":"en-0280","text":"ZACHER raised risk PLM-968 to high.","spans":[{"start":0,"end":6,"label":"person"}],"tags":["status"]}
+{"id":"en-0281","text":"Hi Isaac,","spans":[{"start":3,"end":8,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0282","text":"Change Request 14 was rejected because the benefit is not proven. The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0283","text":"The Steering Committee meets on 2026-06-10 in Nürnberg. The Backlog was groomed and the Sprint Review moved to Thursday.","spans":[],"tags":["no-pii"]}
+{"id":"en-0284","text":"Please update all open items in Jira by Friday. The Backlog was groomed and the Sprint Review moved to Thursday.","spans":[],"tags":["no-pii"]}
+{"id":"en-0285","text":"The server in Frankfurt is reachable again. Budget: EUR 347,000 spent, forecast on plan.","spans":[],"tags":["no-pii"]}
+{"id":"en-0286","text":"Cajus Fumagalli-Neri (Epsilon) owns the cutover.","spans":[{"start":0,"end":20,"label":"person"},{"start":22,"end":29,"label":"org"}],"tags":["transliteration"]}
+{"id":"en-0287","text":"Hi Natalina,","spans":[{"start":3,"end":11,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0288","text":"Extend role concept for procurement","spans":[],"tags":["jira","no-pii"]}
+{"id":"en-0289","text":"Acceptance of the interface is planned for 2026-12-13. The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0290","text":"Transfer to Pyramis Data OHG, IBAN DE22 6663 8069 7067 9986 92, reference PLM-286.","spans":[{"start":12,"end":28,"label":"org"},{"start":35,"end":62,"label":"iban"}],"tags":["iban"]}
+{"id":"en-0291","text":"I spoke to Jian today; approval is expected in week 47.","spans":[{"start":11,"end":15,"label":"person"}],"tags":["status"]}
+{"id":"en-0292","text":"Sebastien Risch cancelled the meeting.","spans":[{"start":0,"end":15,"label":"person"}],"tags":["sentence-start"]}
+{"id":"en-0293","text":"ok, adalwin takes this one.","spans":[{"start":4,"end":11,"label":"person"}],"tags":["lowercase"]}
+{"id":"en-0294","text":"The server in Frankfurt is reachable again.","spans":[],"tags":["no-pii"]}
+{"id":"en-0295","text":"The young team handled the cutover well. The wave 2 rollout moves by two weeks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0296","text":"Performance tests in Salesforce are stable, no new risks. Training for the business users is 80% complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0297","text":"Hi Shahla,","spans":[{"start":3,"end":9,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0298","text":"- Request a quote – owner: Loic Sandner","spans":[{"start":27,"end":39,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0299","text":"The Steering Committee meets on 2026-08-15 in Dortmund.","spans":[],"tags":["no-pii"]}
+{"id":"en-0300","text":"Ticket PLM-840 is In Progress in Jira. Budget: EUR 205,000 spent, forecast on plan.","spans":[],"tags":["no-pii"]}
+{"id":"en-0301","text":"I spoke to Ragnar today; approval is expected in week 16.","spans":[{"start":11,"end":17,"label":"person"}],"tags":["status"]}
+{"id":"en-0302","text":"SZ: Performance tests in ServiceNow are stable, no new risks.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"en-0303","text":"Lange will send the figures tomorrow.","spans":[{"start":0,"end":5,"label":"person"}],"tags":["sentence-start"]}
+{"id":"en-0304","text":"Dear Prof. Dr. Markmann,","spans":[{"start":15,"end":23,"label":"person"}],"tags":["title"]}
+{"id":"en-0305","text":"Sina Hellweger and Hellweger agreed the cutover plan in Jira.","spans":[{"start":0,"end":14,"label":"person"},{"start":19,"end":28,"label":"person"}],"tags":["status"]}
+{"id":"en-0306","text":"Name | Role | Company | Initials\nTackenberg, Louise | TPL | Tertius | LT\nOluwaseun Ainsworth | PL | Tertius | OA\nSema Hammerschmidt | PL | Tertius | SH\nEuphemia Schütze | PMO | Tertius | ES","spans":[{"start":33,"end":51,"label":"person"},{"start":60,"end":67,"label":"org"},{"start":70,"end":72,"label":"person"},{"start":73,"end":92,"label":"person"},{"start":100,"end":107,"label":"org"},{"start":110,"end":112,"label":"person"},{"start":113,"end":131,"label":"person"},{"start":139,"end":146,"label":"org"},{"start":149,"end":151,"label":"person"},{"start":152,"end":168,"label":"person"},{"start":177,"end":184,"label":"org"},{"start":187,"end":189,"label":"person"}],"tags":["table"]}
+{"id":"en-0307","text":"Test case PLM-627 fails in QA","spans":[],"tags":["jira","no-pii"]}
+{"id":"en-0308","text":"The Steering Committee decided that Brittany Klumpp takes over from Visitación Szczęsny as project lead.","spans":[{"start":36,"end":51,"label":"person"},{"start":68,"end":87,"label":"person"}],"tags":["status"]}
+{"id":"en-0309","text":"Transfer to Vyrest Media S.A., IBAN DE22 6663 8069 7067 9986 92, reference PLM-226.","spans":[{"start":12,"end":29,"label":"org"},{"start":36,"end":63,"label":"iban"}],"tags":["iban"]}
+{"id":"en-0310","text":"Carol Siegl escalated the interface issue to Dr. Anacleto Shaheen because Tertius has not signed off yet.","spans":[{"start":0,"end":11,"label":"person"},{"start":49,"end":65,"label":"person"},{"start":74,"end":81,"label":"org"}],"tags":["status"]}
+{"id":"en-0311","text":"- [ ] @Louise: Provide test data by 2026-10-01","spans":[{"start":7,"end":13,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0312","text":"Ticket PLM-419 is In Progress in Microsoft Teams.","spans":[],"tags":["no-pii"]}
+{"id":"en-0313","text":"Budget: EUR 731,500 spent, forecast on plan. The wave 2 rollout moves by two weeks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0314","text":"Østergaard's team takes over the data migration for Galileo.","spans":[{"start":0,"end":12,"label":"person"}],"tags":["status"]}
+{"id":"en-0315","text":"Tatiana Grabenhorst (Tertius) owns the cutover.","spans":[{"start":0,"end":19,"label":"person"},{"start":21,"end":28,"label":"org"}],"tags":["transliteration"]}
+{"id":"en-0316","text":"- GD: Assess risk (2026-02-06)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0317","text":"Still waiting for feedback from Heimsoeth; Zeno will follow up by 2026-03-23.","spans":[{"start":32,"end":41,"label":"person"},{"start":43,"end":47,"label":"person"}],"tags":["status"]}
+{"id":"en-0318","text":"Hi Sina,","spans":[{"start":3,"end":7,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0319","text":"After talking to KLEINEKATHÖFER and Padraig we are moving the rollout by two weeks.","spans":[{"start":17,"end":31,"label":"person"},{"start":36,"end":43,"label":"person"}],"tags":["status"]}
+{"id":"en-0320","text":"Yuki-Taro Brand escalated the interface issue to Carol Siegl because Hora has not signed off yet.","spans":[{"start":0,"end":15,"label":"person"},{"start":49,"end":60,"label":"person"},{"start":69,"end":73,"label":"org"}],"tags":["status"]}
+{"id":"en-0321","text":"Markmann's team takes over the data migration for Prometheus.","spans":[{"start":0,"end":10,"label":"person"}],"tags":["status"]}
+{"id":"en-0322","text":"Levan Wollschläger cancelled the meeting.","spans":[{"start":0,"end":18,"label":"person"}],"tags":["sentence-start"]}
+{"id":"en-0323","text":"Hypercare ends on 2026-01-22.","spans":[],"tags":["no-pii"]}
+{"id":"en-0324","text":"Delivery address:\nPyramis Data OHG\nInnsbrucker Weg 15\n1400 Yverdon-les-Bains","spans":[{"start":18,"end":34,"label":"org"},{"start":35,"end":76,"label":"address"}],"tags":["address"]}
+{"id":"en-0325","text":"Waltermann's proposal was accepted.","spans":[{"start":0,"end":12,"label":"person"}],"tags":["genitive"]}
+{"id":"en-0326","text":"Cheers\nEmilio Inäbnit\nProject Manager | Tertius Verpackung Ltd.\nPhone +49 177 2389324\nemilio.inaebnit@tertius-verpackung.co.uk","spans":[{"start":7,"end":21,"label":"person"},{"start":40,"end":63,"label":"org"},{"start":70,"end":85,"label":"phone"},{"start":86,"end":126,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0327","text":"SZ: The Backlog was groomed and the Sprint Review moved to Thursday.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
+{"id":"en-0328","text":"Budget variance of EUR 128,000 – Débora Ilie is aligning with Controlling.","spans":[{"start":33,"end":44,"label":"person"}],"tags":["status"]}
+{"id":"en-0329","text":"Acceptance of the interface is planned for 2026-06-25.","spans":[],"tags":["no-pii"]}
+{"id":"en-0330","text":"Invoices from Bodden Holding e.K. go to Augsburger Ring 84, 02943 Weißwasser; payment to DE77328724604494341616.","spans":[{"start":14,"end":33,"label":"org"},{"start":40,"end":76,"label":"address"},{"start":89,"end":111,"label":"iban"}],"tags":["status"]}
+{"id":"en-0331","text":"Lazare Venkataraman (Vyrest) owns the cutover.","spans":[{"start":0,"end":19,"label":"person"},{"start":21,"end":27,"label":"org"}],"tags":["transliteration"]}
+{"id":"en-0332","text":"Hypercare ends on 2026-08-22.","spans":[],"tags":["no-pii"]}
+{"id":"en-0333","text":"Training for the business users is 80% complete. The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0334","text":"Ilie will send the figures tomorrow.","spans":[{"start":0,"end":4,"label":"person"}],"tags":["sentence-start"]}
+{"id":"en-0335","text":"The Steering Committee meets on 2026-04-16 in Nürnberg.","spans":[],"tags":["no-pii"]}
+{"id":"en-0336","text":"Czeslaw Mausbach escalated the interface issue to Visitación Szczęsny because Hora has not signed off yet.","spans":[{"start":0,"end":16,"label":"person"},{"start":50,"end":69,"label":"person"},{"start":78,"end":82,"label":"org"}],"tags":["status"]}
+{"id":"en-0337","text":"Ticket PLM-965 is In Progress in Azure DevOps.","spans":[],"tags":["no-pii"]}
+{"id":"en-0338","text":"Pyramis will deliver the interface spec in week 39; Zorlu is aware.","spans":[{"start":0,"end":7,"label":"org"},{"start":52,"end":57,"label":"person"}],"tags":["status"]}
+{"id":"en-0339","text":"Sign-off by Prof. Dr. Natalina Karimov received.","spans":[{"start":22,"end":38,"label":"person"}],"tags":["title"]}
+{"id":"en-0340","text":"Holiday cover: Pfannkuch, Ritu.","spans":[{"start":15,"end":30,"label":"person"}],"tags":["status"]}
+{"id":"en-0341","text":"Acceptance by Hora Consulting Ltd. is planned for 2026-05-01 (contact: Agustín-José Abdelrahman, phone (01523) 209 9764).","spans":[{"start":14,"end":34,"label":"org"},{"start":71,"end":95,"label":"person"},{"start":103,"end":119,"label":"phone"}],"tags":["status"]}
+{"id":"en-0342","text":"- Provide test data – owner: Adebayo Baum","spans":[{"start":29,"end":41,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0343","text":"quick note from sreeram kleinekathöfer: the Confluence export works again.","spans":[{"start":16,"end":38,"label":"person"}],"tags":["status"]}
+{"id":"en-0344","text":"Change Request 14 was rejected because the benefit is not proven. Ticket PLM-853 is In Progress in Azure DevOps.","spans":[],"tags":["no-pii"]}
+{"id":"en-0345","text":"sigurd mäkinen documented the workaround. Questions to dilek.lange@tertius-verpackung.co.uk.","spans":[{"start":0,"end":14,"label":"person"},{"start":55,"end":91,"label":"email"}],"tags":["jira"]}
+{"id":"en-0346","text":"Open items from the workshop in Basel: authorisation concept (MT), test data (RB).","spans":[{"start":62,"end":64,"label":"person"},{"start":78,"end":80,"label":"person"}],"tags":["status"]}
+{"id":"en-0347","text":"Budget variance of EUR 405,000 – Shiva is aligning with Controlling.","spans":[{"start":33,"end":38,"label":"person"}],"tags":["status"]}
+{"id":"en-0348","text":"Hi Wilko,","spans":[{"start":3,"end":8,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0349","text":"Budget variance of EUR 729,500 – KLINKE is aligning with Controlling.","spans":[{"start":33,"end":39,"label":"person"}],"tags":["status"]}
+{"id":"en-0350","text":"Name | Role | Company | Initials\nAlbana Fahrenhorst | TPL | Bodden | AF\nLinnea-Marie Zacher | PL | Hora | LZ\nWaltermann, Giselher | TPL | Tertius | GW","spans":[{"start":33,"end":51,"label":"person"},{"start":60,"end":66,"label":"org"},{"start":69,"end":71,"label":"person"},{"start":72,"end":91,"label":"person"},{"start":99,"end":103,"label":"org"},{"start":106,"end":108,"label":"person"},{"start":109,"end":129,"label":"person"},{"start":138,"end":145,"label":"org"},{"start":148,"end":150,"label":"person"}],"tags":["table"]}
+{"id":"en-0351","text":"Mark the risk as accepted in the register. Acceptance of the interface is planned for 2026-01-11.","spans":[],"tags":["no-pii"]}
+{"id":"en-0352","text":"The logo stays black on white. Acceptance of the interface is planned for 2026-03-19.","spans":[],"tags":["no-pii"]}
+{"id":"en-0353","text":"[~accountid:e5791c:3a8b46ec-ee7a-0f0d-f8d3-bce358ec2fa8] can you check whether Sieglind dos Santos has access? Thanks, Mickaël","spans":[{"start":79,"end":98,"label":"person"},{"start":119,"end":126,"label":"person"}],"tags":["jira"]}
+{"id":"en-0354","text":"Dear Dr. Marković,","spans":[{"start":9,"end":17,"label":"person"}],"tags":["title"]}
+{"id":"en-0355","text":"The canteen is looking for a new cook. Ticket PLM-193 is In Progress in ServiceNow.","spans":[],"tags":["no-pii"]}
+{"id":"en-0356","text":"ardian toprak documented the workaround. Questions to pfannkuch@tundra-software.com.","spans":[{"start":0,"end":13,"label":"person"},{"start":54,"end":83,"label":"email"}],"tags":["jira"]}
+{"id":"en-0357","text":"- Rework role concept → Jablonski","spans":[{"start":24,"end":33,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0358","text":"Open items from the workshop in Köln: authorisation concept (SB), test data (ZH).","spans":[{"start":61,"end":63,"label":"person"},{"start":77,"end":79,"label":"person"}],"tags":["status"]}
+{"id":"en-0359","text":"- Provide test data – owner: Sixtus Zielke","spans":[{"start":29,"end":42,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0360","text":"NOTE: MILOSEVIC IS ON LEAVE FROM MONDAY.","spans":[{"start":6,"end":15,"label":"person"}],"tags":["uppercase"]}
+{"id":"en-0361","text":"[~accountid:abd18c:851a843d-91c9-5ccb-2368-b2a8cd4e8166] can you check whether Romano Baltes has access? Thanks, Moussa","spans":[{"start":79,"end":92,"label":"person"},{"start":113,"end":119,"label":"person"}],"tags":["jira"]}
+{"id":"en-0362","text":"The Steering Committee meets on 2026-04-28 in Köln. Hypercare ends on 2026-04-10.","spans":[],"tags":["no-pii"]}
+{"id":"en-0363","text":"FUNK raised risk PLM-84 to high.","spans":[{"start":0,"end":4,"label":"person"}],"tags":["status"]}
+{"id":"en-0364","text":"[~accountid:6db561:e4fb9a50-0b6f-b7f7-ea3a-d3f5bae4750c] can you check whether Grigori van den Berg has access? Thanks, Behruz","spans":[{"start":79,"end":99,"label":"person"},{"start":120,"end":126,"label":"person"}],"tags":["jira"]}
+{"id":"en-0365","text":"Invoices from Tundra Software S.A. go to Gutenbergufer 50, 99097 Erfurt; payment to DE14 7660 2659 9415 6422 22.","spans":[{"start":14,"end":34,"label":"org"},{"start":41,"end":71,"label":"address"},{"start":84,"end":111,"label":"iban"}],"tags":["status"]}
+{"id":"en-0366","text":"Cheers\nBjoerne\nProject Manager | Pyramis Data OHG\nPhone (069) 533 036 920\nMobile 069 533036920\nbjoerne.blanke@pyramis-data.de\nGrabenplatz 11, 6973 Höchst","spans":[{"start":7,"end":14,"label":"person"},{"start":33,"end":49,"label":"org"},{"start":56,"end":73,"label":"phone"},{"start":81,"end":94,"label":"phone"},{"start":95,"end":125,"label":"email"},{"start":126,"end":153,"label":"address"}],"tags":["mail-signature"]}
+{"id":"en-0367","text":"Sign-off by Dr. Gabriele Feldkämper received.","spans":[{"start":16,"end":35,"label":"person"}],"tags":["title"]}
+{"id":"en-0368","text":"- DK: Request a quote (2026-08-18)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0369","text":"Transfer to Hora Consulting Ltd., IBAN DE26575734126087967320, reference PLM-361.","spans":[{"start":12,"end":32,"label":"org"},{"start":39,"end":61,"label":"iban"}],"tags":["iban"]}
+{"id":"en-0370","text":"Hypercare ends on 2026-11-27. Hypercare ends on 2026-07-19.","spans":[],"tags":["no-pii"]}
+{"id":"en-0371","text":"[~accountid:5b617a:191603cc-ac79-83d5-db21-25716c641be6] can you check whether Brittany Klumpp has access? Thanks, Agustín-José","spans":[{"start":79,"end":94,"label":"person"},{"start":115,"end":127,"label":"person"}],"tags":["jira"]}
+{"id":"en-0372","text":"Dear Mr Laubenthal,","spans":[{"start":8,"end":18,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0373","text":"Dear Mr Siebeneicher,","spans":[{"start":8,"end":20,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0374","text":"Performance tests in ServiceNow are stable, no new risks. Training for the business users is 80% complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0375","text":"- Schedule session with business → van den Berg","spans":[{"start":35,"end":47,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0376","text":"Ragnar Wagenknecht and Bär agreed the cutover plan in Confluence.","spans":[{"start":0,"end":18,"label":"person"},{"start":23,"end":26,"label":"person"}],"tags":["status"]}
+{"id":"en-0377","text":"Please update all open items in Jira by Friday. Ticket PLM-667 is In Progress in Microsoft Teams.","spans":[],"tags":["no-pii"]}
+{"id":"en-0378","text":"Acceptance of the interface is planned for 2026-12-05. Performance tests in ServiceNow are stable, no new risks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0379","text":"- Schedule session with business – owner: Cyprien Busse","spans":[{"start":42,"end":55,"label":"person"}],"tags":["minutes"]}
+{"id":"en-0380","text":"Attendees: ES, EI, IM","spans":[{"start":11,"end":13,"label":"person"},{"start":15,"end":17,"label":"person"},{"start":19,"end":21,"label":"person"}],"tags":["list"]}
+{"id":"en-0381","text":"Hypercare ends on 2026-06-10. We need a decision on the data protection concept by the end of the month.","spans":[],"tags":["no-pii"]}
+{"id":"en-0382","text":"Invoices from Pyramis Data OHG go to Innsbrucker Weg 15, 1400 Yverdon-les-Bains; payment to DE77 3287 2460 4494 3416 16.","spans":[{"start":14,"end":30,"label":"org"},{"start":37,"end":79,"label":"address"},{"start":92,"end":119,"label":"iban"}],"tags":["status"]}
+{"id":"en-0383","text":"The logo stays black on white. The Backlog was groomed and the Sprint Review moved to Thursday.","spans":[],"tags":["no-pii"]}
+{"id":"en-0384","text":"Training for the business users is 80% complete. The wave 2 rollout moves by two weeks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0385","text":"Hi Eike,","spans":[{"start":3,"end":7,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0386","text":"Kind regards\nJoaquim Will\nSolution Architect | Tertius Verpackung Ltd.\nPhone (0911) 384 385 403\njoaquim.will@tertius-verpackung.co.uk\nHermann-Hesse-Weg 136, 23968 Wismar","spans":[{"start":13,"end":25,"label":"person"},{"start":47,"end":70,"label":"org"},{"start":77,"end":95,"label":"phone"},{"start":96,"end":133,"label":"email"},{"start":134,"end":169,"label":"address"}],"tags":["mail-signature"]}
+{"id":"en-0387","text":"[~accountid:658ca3:eadedc0b-13c7-0d51-b0d4-c6c60cf09cea] can you check whether Giselher Waltermann has access? Thanks, Dilek","spans":[{"start":79,"end":98,"label":"person"},{"start":119,"end":124,"label":"person"}],"tags":["jira"]}
+{"id":"en-0388","text":"Mark the risk as accepted in the register.","spans":[],"tags":["no-pii"]}
+{"id":"en-0389","text":"Eagle still needs two developers; Grigori van den Berg is checking whether Tundra Software S.A. can help.","spans":[{"start":34,"end":54,"label":"person"},{"start":75,"end":95,"label":"org"}],"tags":["status"]}
+{"id":"en-0390","text":"Hi Sultan,","spans":[{"start":3,"end":9,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0391","text":"Vyrest will deliver the interface spec in week 15; Abdelrahman is aware.","spans":[{"start":0,"end":6,"label":"org"},{"start":51,"end":62,"label":"person"}],"tags":["status"]}
+{"id":"en-0392","text":"Thanks\nEirini\nSenior Consultant | Tertius Verpackung Ltd.\nPhone +49 511 968837-11\neirini.de-boer@tertius-verpackung.co.uk","spans":[{"start":7,"end":13,"label":"person"},{"start":34,"end":57,"label":"org"},{"start":64,"end":81,"label":"phone"},{"start":82,"end":121,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0393","text":"The test environment is back up, the database refresh is complete. Performance tests in Salesforce are stable, no new risks.","spans":[],"tags":["no-pii"]}
+{"id":"en-0394","text":"Budget: EUR 1.5m spent, forecast on plan. Training for the business users is 80% complete.","spans":[],"tags":["no-pii"]}
+{"id":"en-0395","text":"Sixtus Zielke cancelled the meeting.","spans":[{"start":0,"end":13,"label":"person"}],"tags":["sentence-start"]}
+{"id":"en-0396","text":"Hi Kjetil,","spans":[{"start":3,"end":9,"label":"person"}],"tags":["mail-salutation"]}
+{"id":"en-0397","text":"Best regards\nShiva Staudt\nSenior Consultant | Bodden Holding e.K.\nPhone 0179 7716712\nMobile 0179 7716712\nshiva.staudt@bodden-holding.de","spans":[{"start":13,"end":25,"label":"person"},{"start":46,"end":65,"label":"org"},{"start":72,"end":84,"label":"phone"},{"start":92,"end":104,"label":"phone"},{"start":105,"end":135,"label":"email"}],"tags":["mail-signature"]}
+{"id":"en-0398","text":"can you sort this out with montgomery pjanić-selimović?","spans":[{"start":27,"end":54,"label":"person"}],"tags":["lowercase"]}
+{"id":"en-0399","text":"[~accountid:2c8ea6:771a92fd-a992-457f-8662-7e7f65026a2a] can you check whether Domitilla Ahlbrecht has access? Thanks, Joaquim","spans":[{"start":79,"end":98,"label":"person"},{"start":119,"end":126,"label":"person"}],"tags":["jira"]}
+{"id":"en-0400","text":"Dear Dr. Sacharow,","spans":[{"start":9,"end":17,"label":"person"}],"tags":["title"]}

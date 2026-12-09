@@ -142,3 +142,34 @@ describe('MaskJob with a model', () => {
     expect(out.get('a.txt')).toContain('Quaschning');
   });
 });
+
+describe('trimPersonSpan', () => {
+  it('keeps only the name-like words of a model span', async () => {
+    const { trimPersonSpan } = await import('./detect/classify.ts');
+    const lex = testLexicon();
+    expect(trimPersonSpan('Herrn Quaschning ist verschoben', lex)).toBe('Quaschning');
+    expect(trimPersonSpan('Max Müller eskaliert', lex)).toBe('Max Müller');
+    expect(trimPersonSpan('Dr. Claudia Brenner', lex)).toBe('Claudia Brenner');
+    expect(trimPersonSpan('Hr', lex)).toBeUndefined();
+    expect(trimPersonSpan('Jan van der Berg', lex)).toBe('Jan van der Berg');
+  });
+});
+
+describe('surnames with particles', () => {
+  it('replaces "van den Berg" although "den Berg" reads as a word, and keeps "den Berg hinauf"', async () => {
+    const lex = { ...(await import('./testing.ts')).TEST_LEXICON };
+    lex.surnames = [...lex.surnames, { n: 'Berg', w: true }];
+    lex.dictionary = [...lex.dictionary, 'berg', 'hinauf', 'geht', 'es', 'den'];
+    const { Lexicon } = await import('./lexicon.ts');
+    const job = new MaskJob(new Lexicon(lex), registry(), {});
+    const text = 'Name,Rolle\nEmilio van den Berg,PL\n';
+    const note = 'Morgen geht es den Berg hinauf. Danach informiert van den Berg das Team.';
+    for (const f of [file('a.csv', text), file('b.txt', note)]) await job.scanFile(f);
+    await job.classify(undefined);
+    job.skipQuestions();
+    const out = fromUtf8((await job.writeFile(file('b.txt', note)))!.bytes);
+    expect(out).toContain('den Berg hinauf');
+    expect(out).not.toContain('van den Berg das');
+    expect(out).toMatch(/van den \p{Lu}\p{L}+ das Team/u);
+  });
+});
