@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title$</title>
+<meta name="claude:search" content="Engineering concept for a browser-only tool that pseudonymizes whole folders of project data (Excel, Word, Outlook, Jira) without uploading anything. It covers the user flow, architecture diagram, detection layers, masking rules, file formats, performance, privacy proof, code structure, risks and decisions for review. A design document in the style of a technical memo, with a link to a clickable German prototype.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE   design document for a founder and a staff engineer: calm, exact, scannable
+   IDEA    a technical memo with one architecture drawing as its first picture
+   PICTURE the pipeline inside the browser boundary, drawn large under the recommendation
+   COLOUR  white sheet on fog, black ink, red only where a person decides
+   TYPE    Inter Tight 700 + Inter (antasar house faces)
+   LAYOUT  one reading column, wide figure and tables break out; section links in one row */
+:root{color-scheme:light dark;--bg:light-dark(#efefec,#101011);--sheet:light-dark(#fff,#19191b);--ink:light-dark(#141414,#ececea);--mut:light-dark(#66665f,#a3a39d);--line:light-dark(#d9d9d4,#2f2f32);--soft:light-dark(#ececea,#26262a)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1080px;margin:0 auto;background:var(--sheet);border-inline:1px solid var(--line);padding:clamp(24px,5vw,64px) max(4vw,16px) 80px}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;font-weight:700;letter-spacing:-.02em;line-height:1.1;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,48px);margin:0 0 12px}
+h2{font-size:26px;margin:56px 0 14px;padding-top:20px;border-top:1px solid var(--ink)}
+h3{font-size:19px;margin:32px 0 10px}
+p,li{max-width:72ch}
+a{color:inherit;text-underline-offset:3px}
+strong{font-weight:600}
+nav#TOC{position:sticky;top:0;z-index:2;background:var(--sheet);border-bottom:1px solid var(--line);margin:0 calc(-1 * max(4vw,16px)) 28px;padding:10px max(4vw,16px);overflow-x:auto}
+nav#TOC ul{list-style:none;margin:0;padding:0}
+nav#TOC>ul>li>a{display:none}
+nav#TOC>ul>li>ul{display:flex;gap:6px 18px;white-space:nowrap}
+nav#TOC li li{flex:none}
+nav#TOC a{font-size:14px;text-decoration:none;color:var(--mut)}
+nav#TOC a:hover{color:var(--ink)}
+@media(max-width:900px){nav#TOC{position:static}}
+figure,p:has(>svg){margin:28px 0;overflow-x:auto}
+svg{display:block;width:100%;min-width:900px;height:auto}
+figcaption{display:none}
+table{border-collapse:collapse;width:100%;font-size:14.5px;line-height:1.45;margin:18px 0}
+th{text-align:left;font-weight:600;border-bottom:1.5px solid var(--ink);padding:8px 10px 8px 0;vertical-align:bottom}
+td{border-bottom:1px solid var(--line);padding:9px 10px 9px 0;vertical-align:top}
+.tw{overflow-x:auto}
+code{font:14px ui-monospace,Menlo,monospace;background:var(--soft);padding:1px 4px;overflow-wrap:anywhere}
+pre{background:var(--soft);padding:14px 16px;overflow-x:auto;font-size:13.5px;line-height:1.5}
+pre code{background:none;padding:0;overflow-wrap:normal}
+.cta{display:inline-block;margin:6px 0 0;padding:10px 16px;background:var(--ink);color:var(--sheet);text-decoration:none;font-weight:600}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 8px 6px 0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+$if(toc)$<nav id="TOC" aria-label="Sections">$toc$</nav>$endif$
+$body$
+</div>
+</body>
+</html>

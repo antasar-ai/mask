@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>antasar Mask prototype</title>
+<meta name="claude:search" content="Clickable prototype of a browser-only tool that masks names, companies, emails, addresses and IDs in project data folders. Drop a folder, see it as a file tree, tick what to mask, download an AI model in its own step, scan, answer or skip a few questions, preview any file before and after, then save a masked copy with an optional restore file. Flat grey app mock-up, like a redaction or data-masking tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE   calm work tool: one job per screen, each choice right before the step it affects
+   IDEA    a redacted document: real names give way to substitutes, shown side by side
+   PICTURE a large folder drop zone on start; later the user's own folder tree and before/after preview
+   COLOUR  fog ground, white sheets, black ink; red only for "your decision", amber only for warnings
+   TYPE    Inter Tight 700 + Inter
+   LAYOUT  laptop: tree or preview left, choices right; phone: stacked in reading order */
+:root{color-scheme:light dark;--bg:light-dark(#efefec,#101011);--sheet:light-dark(#fff,#19191b);--ink:light-dark(#141414,#ececea);--mut:light-dark(#66665f,#a3a39d);--line:light-dark(#d9d9d4,#2f2f32);--soft:light-dark(#e8e8e3,#2a2a2e);--red:#dd2f1e;--amber:#e9a23b}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;font-weight:700;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(30px,4.4vw,48px);text-wrap:balance}
+h2{font-size:22px}
+h3{font-size:17px}
+p{margin:0}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--ink);background:transparent;padding:10px 18px;min-height:44px;border-radius:0}
+button.pri{background:var(--ink);color:var(--bg)}
+button.ghost{border-color:var(--line)}
+button.link{border:0;padding:4px 0;min-height:0;text-decoration:underline;text-underline-offset:3px}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible,label:focus-within{outline:2px solid var(--red);outline-offset:2px}
+select,input[type=text],input[type=password],input[type=number],textarea.in{border:1px solid var(--line);background:var(--sheet);padding:8px 10px;min-height:40px;font-size:15px;border-radius:0}
+input[type=number]{width:5.5em}
+textarea.in{width:100%;min-height:60px;resize:vertical}
+.mut{color:var(--mut)}
+.small{font-size:14px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.sheet{background:var(--sheet);border:1px solid var(--line)}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.top{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;padding:12px max(3vw,16px);background:var(--sheet);border-bottom:1px solid var(--line)}
+.brand{font-family:"Inter Tight";font-weight:700;font-size:19px;letter-spacing:-.02em;border:0;padding:0;min-height:0}
+.brand span{font-weight:600;color:var(--mut);margin-left:6px}
+.steps{display:flex;gap:4px;justify-content:center;flex-wrap:wrap}
+.steps span{color:var(--mut);padding:6px 8px;font-size:14px;border-bottom:2px solid transparent;white-space:nowrap}
+.steps b{display:inline-grid;place-items:center;width:20px;height:20px;border:1px solid currentColor;font-size:12px;margin-right:6px}
+.steps .on{color:var(--ink);border-color:var(--ink)}
+.steps .done b{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.steps .off{text-decoration:line-through;opacity:.6}
+.local{border:0;font-size:14px;display:flex;gap:8px;align-items:center;padding:6px 0;min-height:0}
+.local i{width:8px;height:8px;background:var(--ink)}
+main{padding:clamp(20px,4vw,48px) max(3vw,16px);max-width:1240px;margin:0 auto}
+[data-view]{display:none}
+[data-view].on{display:block}
+.narrow{max-width:720px;margin:0 auto;display:grid;gap:20px}
+.hero{text-align:center;display:grid;gap:12px;margin-bottom:8px}
+.drop{border:2px dashed var(--ink);background:var(--sheet);padding:clamp(28px,6vw,56px) 20px;display:grid;justify-items:center;gap:14px;text-align:center}
+.drop.over{background:var(--soft)}
+.drop svg{width:56px;height:56px}
+.drop strong{font:700 22px "Inter Tight",sans-serif}
+.links{display:flex;gap:6px 22px;flex-wrap:wrap;justify-content:center}
+.composer{border:1px solid var(--ink);background:var(--sheet);display:grid}
+.composer textarea{border:0;background:transparent;resize:vertical;min-height:120px;padding:16px 18px;font-size:16px;line-height:1.5;outline:none}
+.composer .bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;border-top:1px solid var(--line)}
+.result header,.doc header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line)}
+.split{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px;align-items:start}
+.tree{padding:10px 0;font-size:15px}
+.tree .n{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 16px}
+.tree .n.child{padding-left:44px;font-size:14px}
+.tree .n.skip{color:var(--mut)}
+.tree .n svg{width:16px;height:16px}
+.tree .tag{font-size:12px;border:1px solid var(--line);padding:0 6px;white-space:nowrap}
+.tree .tag.no{border-style:dashed}
+.tree .sum{border-top:1px solid var(--line);margin-top:8px;padding:12px 16px 4px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.choices{display:grid;gap:16px}
+.choice{padding:18px;display:grid;gap:10px}
+.choice h3 b{display:inline-grid;place-items:center;width:22px;height:22px;background:var(--ink);color:var(--bg);font-size:13px;margin-right:8px}
+.opt{display:grid;grid-template-columns:20px minmax(0,1fr);gap:2px 10px;align-items:start;padding:9px 12px;border:1px solid var(--line);cursor:pointer}
+.opt:has(input:checked){border-color:var(--ink)}
+.opt input{margin:4px 0 0;accent-color:var(--ink)}
+.opt span{grid-column:2}
+.chk{display:grid;grid-template-columns:20px minmax(0,1fr);gap:0 10px;align-items:start;padding:6px 0;cursor:pointer}
+.chk input{margin:4px 0 0;accent-color:var(--ink)}
+.chk span{grid-column:2}
+details.adv{padding:0}
+details.adv summary{cursor:pointer;padding:14px 18px;font-weight:600;list-style:none;display:flex;justify-content:space-between}
+details.adv summary::after{content:"+";font-weight:400}
+details.adv[open] summary::after{content:"−"}
+details.adv .body{padding:0 18px 18px;display:grid;gap:12px}
+.setting{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px}
+.prog{height:6px;background:var(--soft)}
+.prog i{display:block;height:100%;background:var(--ink);width:0}
+.prog.big{height:12px}
+.okline{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;background:var(--soft);font-size:14px}
+.tasks{padding:8px 22px}
+.task{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line)}
+.task:last-child{border:0}
+.task .st{width:18px;height:18px;border:1.5px solid var(--line);display:grid;place-items:center;font-size:12px;line-height:1}
+.task.run .st{border-color:var(--ink)}
+.task.ok .st{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.task.off{color:var(--mut)}
+.task .prog{grid-column:2/-1}
+.ask{padding:clamp(20px,4vw,36px);border-left:4px solid var(--red);display:grid;gap:14px}
+.ask .term{font:700 clamp(30px,4vw,40px)/1.1 "Inter Tight",sans-serif;letter-spacing:-.02em}
+.ask q{color:var(--mut);font-style:italic;quotes:"„" "“";font-size:17px}
+.seg{display:inline-flex;border:1px solid var(--ink)}
+.seg button{border:0;min-height:36px;padding:4px 14px;font-size:14px}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.page{padding:20px 22px;display:grid;gap:14px;font-size:16px;line-height:1.8}
+.page table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.5}
+.page th{text-align:left;color:var(--mut);font-weight:500;padding:8px;border-bottom:1px solid var(--line)}
+.page td{padding:8px;border-bottom:1px solid var(--line)}
+.page td.num{text-align:right}
+.page .slide{border:1px solid var(--line);padding:18px 22px;aspect-ratio:16/9;display:grid;align-content:start;gap:10px}
+.page .slide h3{font-size:22px}
+.page .slide ul{margin:0;padding-left:20px}
+.mail{display:grid;grid-template-columns:3.5em 1fr;gap:2px 10px;font-size:15px}
+.scroll{overflow-x:auto}
+mark{background:transparent;border-bottom:2px solid var(--ink);color:inherit}
+.sub{background:var(--soft);border-bottom:2px solid var(--ink);padding:0 2px}
+.blk{background:var(--ink);color:var(--bg);padding:1px 6px;font:13px ui-monospace,Menlo,monospace;white-space:nowrap}
+.rules{padding:16px 18px;display:grid;gap:2px}
+.rule{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line)}
+.rule b{font:700 20px/1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums;margin-right:6px}
+.rule .how{font-size:14px;text-align:right}
+.rule .ex{grid-column:1/-1;font-size:13px;color:var(--mut);overflow-wrap:anywhere}
+.warn{border-left:4px solid var(--amber);padding:10px 14px;font-size:14px;background:var(--soft)}
+.drawer{margin-top:20px;padding:18px}
+.drawer table{border-collapse:collapse;width:100%;font-size:14px}
+.drawer th{text-align:left;color:var(--mut);font-weight:500;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.drawer td{padding:8px;border-bottom:1px solid var(--line)}
+.drawer select{min-height:36px;padding:4px 8px;font-size:14px}
+.field{display:grid;gap:8px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:12px}
+.stat{padding:16px}
+.stat b,.big{display:block;font:700 clamp(24px,3vw,34px)/1.1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums}
+.list .row{justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+.list .row:last-child{border:0}
+.guides{display:grid;grid-template-columns:repeat(auto-fit,minmax(17em,1fr));gap:12px}
+.guides .sheet{padding:18px;display:grid;gap:8px;align-content:start}
+.guides ol{margin:0;padding-left:20px;font-size:15px;display:grid;gap:4px}
+.slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.slot{border:1px dashed var(--ink);padding:16px;display:grid;gap:4px;background:var(--sheet)}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100vw - 32px);z-index:9}
+.toast.on{opacity:1}
+dialog{border:1px solid var(--ink);background:var(--sheet);color:var(--ink);padding:24px;max-width:min(520px,calc(100vw - 32px))}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog ul{padding-left:20px;display:grid;gap:8px;margin:16px 0}
+.note{font-size:13px;color:var(--mut);text-align:center;margin-top:48px}
+@media(max-width:900px){.split{grid-template-columns:minmax(0,1fr)}.top{grid-template-columns:1fr auto}.steps{grid-column:1/-1;grid-row:2;justify-content:flex-start}}
+@media(max-width:640px){.slots{grid-template-columns:minmax(0,1fr)}.steps span{padding:6px 3px}.steps b{margin-right:3px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <button class="brand" data-go="start">antasar<span>Mask</span></button>
+  <nav class="steps" id="steps" aria-label="Steps"></nav>
+  <button class="local" id="localBtn" aria-haspopup="dialog"><i></i>Runs locally</button>
+</header>
+
+<main>
+  <!-- ADD -->
+  <section data-view="start">
+    <div class="narrow">
+      <div class="hero">
+        <h1>Mask names in project data before you share it</h1>
+        <p class="mut">Runs in your browser. Nothing is uploaded.</p>
+      </div>
+      <div class="drop" id="drop">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M4 11h15l4 4h21v24H4z" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+        <strong>Drop a folder or files here</strong>
+        <span class="mut small">Exports from Jira, Azure DevOps, SharePoint, Confluence, Outlook and MS Project. Excel, Word, PowerPoint, PDF, CSV, mails.</span>
+        <div class="row" style="justify-content:center"><button class="pri" id="pickFolder">Choose folder</button><button class="ghost" id="pickFiles">Choose files</button></div>
+      </div>
+      <div class="links small">
+        <button class="link" id="exampleFolder">Try with an example folder</button>
+        <button class="link" id="showPaste">Paste text instead</button>
+        <button class="link" data-go="restore">Restore names</button>
+        <button class="link" data-go="guides">How to export your data</button>
+      </div>
+      <div id="pasteArea" hidden style="display:grid;gap:16px">
+        <div class="composer">
+          <textarea id="paste" aria-label="Paste text" placeholder="Paste text here"></textarea>
+          <div class="bar"><button class="link small" id="exampleText">Use example text</button><button class="pri" id="maskText" disabled>Mask text</button></div>
+        </div>
+        <div class="sheet result" id="pasteResult" hidden>
+          <header><strong>Masked text</strong><div class="row" style="gap:8px"><div class="seg" id="pmode"><button data-pm="before">Before</button><button data-pm="after" class="on">After</button></div><button class="ghost" id="copyBtn" style="min-height:36px;padding:4px 12px">Copy</button></div></header>
+          <div class="page" id="pasteOut"></div>
+        </div>
+        <div class="composer" id="pasteBack" hidden>
+          <textarea id="aiAnswer" aria-label="AI answer" placeholder="Then paste the AI's answer here to get the real names back" style="min-height:90px"></textarea>
+          <div class="bar"><button class="link small" id="exampleAnswer">Use example answer</button><button class="pri" id="restoreText">Restore names</button></div>
+        </div>
+        <div class="sheet result" id="restoreResult" hidden>
+          <header><strong>AI answer with real names</strong></header>
+          <div class="page" id="restoreOut"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- GUIDES -->
+  <section data-view="guides">
+    <div class="narrow" style="max-width:1000px">
+      <h1>Export your data</h1>
+      <p class="mut">Short guides for the systems we see most often. Export, then drop the folder into antasar Mask.</p>
+      <div class="guides" id="guides"></div>
+      <div class="row"><button class="pri" data-go="start">Back to start</button></div>
+    </div>
+  </section>
+
+  <!-- SET UP -->
+  <section data-view="setup">
+    <div class="row between" style="margin-bottom:18px"><h1>Set up</h1><span class="mut small">Nothing runs until you click Continue.</span></div>
+    <div class="split">
+      <div class="sheet tree" id="tree"></div>
+      <div class="choices">
+        <div class="sheet choice">
+          <h3><b>1</b>What to mask</h3>
+          <div>
+            <label class="chk"><input type="checkbox" data-mask="person" checked><strong>People</strong><span class="mut small">Names, with their emails and phone numbers</span></label>
+            <label class="chk"><input type="checkbox" data-mask="org" checked><strong>Companies</strong><span class="mut small">The legal form stays, e.g. … Logistik GmbH</span></label>
+            <label class="chk"><input type="checkbox" data-mask="address" checked><strong>Addresses</strong><span class="mut small">Street and number; postcode and city stay</span></label>
+            <label class="chk"><input type="checkbox" data-mask="ids" checked><strong>Bank and ID numbers</strong><span class="mut small">IBAN, tax and staff IDs</span></label>
+            <label class="chk"><input type="checkbox" data-mask="amount"><strong>Amounts</strong><span class="mut small" id="amtNote"></span></label>
+          </div>
+          <label class="field small"><span><strong>Also mask these words</strong> <span class="mut">Project codenames, internal names</span></span><input type="text" id="always" value="Phoenix" placeholder="e.g. Phoenix, Nordstern"></label>
+        </div>
+        <div class="sheet choice">
+          <h3><b>2</b>Detection</h3>
+          <label class="opt"><input type="radio" name="det" value="thorough" checked><strong>Thorough (recommended)</strong><span class="mut small" id="thoroughNote"></span></label>
+          <label class="opt"><input type="radio" name="det" value="basic"><strong>Basic</strong><span class="mut small">Names from tables, mail headers, greetings and signatures. Names in running text can remain. No download.</span></label>
+        </div>
+        <div class="sheet choice">
+          <h3><b>3</b>Names become</h3>
+          <label class="opt"><input type="radio" name="style" value="real" checked><strong>Realistic names</strong><span class="mut small">Max Müller becomes Jonas Becker, everywhere.</span></label>
+          <label class="opt"><input type="radio" name="style" value="ph"><strong>Placeholders</strong><span class="mut small">Max Müller becomes Person_001.</span></label>
+        </div>
+        <details class="sheet adv">
+          <summary>Advanced</summary>
+          <div class="body">
+            <label class="chk"><input type="checkbox" id="keepFirst"><strong>Keep first names</strong><span class="mut small">Max Müller becomes Max Becker. Less protection in small teams.</span></label>
+            <label class="setting"><span>Ask me at most this many questions<br><span class="mut">0: never ask, the defaults decide</span></span><input type="number" id="maxQ" value="20" min="0" max="20"></label>
+            <label class="setting"><span>Ask only about names mentioned at least</span><input type="number" id="minMentions" value="3" min="1"></label>
+            <label class="setting"><span>Mask when the AI is at least this sure (%)</span><input type="number" id="threshold" value="50" min="1" max="99"></label>
+            <label class="field small"><span>Never mask these words</span><textarea class="in">SAP, Microsoft, Azure, Jira, Confluence, ServiceNow, Oracle, Salesforce, city names</textarea></label>
+          </div>
+        </details>
+        <div class="sheet choice" style="gap:2px"><strong id="estimate"></strong><span id="estimateNote" class="mut small"></span></div>
+        <div class="row"><button class="pri" id="go1">Continue</button><button class="ghost" id="trial">Try a sample first</button></div>
+        <span class="mut small" id="startHint"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- MODEL -->
+  <section data-view="model">
+    <div class="narrow">
+      <h1>Download the AI model</h1>
+      <p class="mut">Thorough detection uses Privacy Filter, an open-source model by OpenAI. It runs on this computer. Nothing is sent to OpenAI or to us.</p>
+      <div class="sheet" style="padding:24px;display:grid;gap:18px">
+        <div class="row between"><strong>Privacy Filter, 772 MB</strong><span class="mut small">Stored in this browser, downloaded only once</span></div>
+        <div class="prog big"><i id="dlBar"></i></div>
+        <div class="stats">
+          <div><span class="big" id="dlMB">0 MB</span><span class="mut small">of 772 MB</span></div>
+          <div><span class="big" id="dlSpeed">–</span><span class="mut small">MB per second</span></div>
+          <div><span class="big" id="dlLeft">–</span><span class="mut small">left</span></div>
+        </div>
+        <div class="row" id="dlActions"><button class="pri" id="dl">Download 772 MB</button><button class="link small" id="useBasic">Use Basic instead, no download</button></div>
+        <div class="okline" id="dlDone" hidden><span>✓</span><span><strong>Model ready.</strong> Optional: turn off your network now. Everything keeps working.</span></div>
+      </div>
+      <div class="row"><button class="pri" id="afterModel" disabled>Start scan</button></div>
+    </div>
+  </section>
+
+  <!-- SCAN -->
+  <section data-view="scan">
+    <div class="narrow">
+      <div class="row between"><h1 id="scanTitle">Scanning</h1><span class="mut" id="scanLeft"></span></div>
+      <div class="sheet tasks" id="tasks"></div>
+      <p class="mut small">Keep this tab open. You can work in other apps meanwhile. If the computer sleeps, the scan continues where it stopped.</p>
+    </div>
+  </section>
+
+  <!-- REVIEW -->
+  <section data-view="review">
+    <div id="trialBanner" class="warn" hidden style="margin-bottom:16px"></div>
+    <div id="qPart">
+      <div class="narrow">
+        <div><h1>Review</h1><p class="mut" style="margin-top:8px" id="qIntro"></p></div>
+        <div class="sheet ask" id="ask"></div>
+        <button class="link small" id="skipQ" style="justify-self:start">Skip the questions, use the defaults</button>
+      </div>
+    </div>
+    <div id="pPart" hidden>
+      <div class="row between" style="margin-bottom:18px"><h1>Check the preview</h1><button class="pri" id="toSave">Continue</button></div>
+      <div class="split">
+        <div class="sheet doc">
+          <header>
+            <div class="row" style="gap:8px;flex:1"><select id="docSel" aria-label="File to preview" style="flex:1;max-width:100%"></select><button class="ghost" id="randomDoc" style="min-height:40px;padding:4px 12px">Random file</button></div>
+            <div class="seg" id="mode"><button data-mode="before">Before</button><button data-mode="after" class="on">After</button></div>
+          </header>
+          <div class="page" id="page"></div>
+        </div>
+        <div class="sheet rules" id="rules"></div>
+      </div>
+      <div class="sheet drawer" id="drawer" hidden></div>
+    </div>
+  </section>
+
+  <!-- SAVE -->
+  <section data-view="save">
+    <div class="narrow">
+      <h1 id="saveTitle">Save the masked copy</h1>
+      <div class="sheet" style="padding:24px;display:grid;gap:22px" id="saveForm">
+        <div class="field">
+          <strong>Location</strong>
+          <div class="row"><button class="ghost" id="outPick">Choose folder</button><span id="outPath" class="mut small">A folder such as Documents / Masking</span></div>
+        </div>
+        <div class="field">
+          <label class="row" style="gap:10px"><input type="checkbox" id="keyOn" checked style="accent-color:var(--ink)"> <strong>Keep a restore file</strong></label>
+          <span class="mut small" id="keyNote"></span>
+        </div>
+        <div class="field" id="pwField">
+          <label for="pw" class="small">Password for the restore file (optional)</label>
+          <div class="row"><input id="pw" type="password" autocomplete="new-password" style="flex:1"><button class="ghost" id="gen">Suggest one</button></div>
+        </div>
+        <button class="pri" id="run" disabled>Save masked copy</button>
+      </div>
+      <div class="sheet" id="runBox" hidden style="padding:24px;display:grid;gap:16px">
+        <div class="prog big"><i id="runBar"></i></div>
+        <div class="stats">
+          <div><span class="big" id="sFiles">0</span><span class="mut small">of 17,187 files written and verified</span></div>
+          <div><span class="big" id="sLeft">–</span><span class="mut small">left</span></div>
+          <div><span class="big" id="sRate">–</span><span class="mut small">files per second</span></div>
+        </div>
+        <span class="small mut" id="sNow"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- DONE -->
+  <section data-view="done">
+    <div class="narrow" style="max-width:820px">
+      <h1>Done. Your masked copy is ready.</h1>
+      <div class="stats">
+        <div class="sheet stat"><b>17,180</b><span class="mut small">files masked and verified</span></div>
+        <div class="sheet stat"><b>48,215</b><span class="mut small">replacements</span></div>
+        <div class="sheet stat"><b>1,242</b><span class="mut small">files not copied</span></div>
+      </div>
+      <div class="split" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+        <div class="sheet" style="padding:18px;display:grid;gap:10px;align-content:start">
+          <h3>Not copied, and why</h3><div class="list" id="skipped"></div>
+          <h3 style="margin-top:8px">Not checked</h3><span class="mut small">312 documents contain images. They were kept and not checked, like all text inside images.</span>
+        </div>
+        <div class="sheet" style="padding:18px;display:grid;gap:10px;align-content:start">
+          <h3>Saved</h3><span class="small">Documents / Masking / masked-2026-12-09</span><span class="small" id="keySaved"></span>
+          <h3 style="margin-top:8px">Good to know</h3><span class="mut small">Office may open these files in Protected View, because a browser wrote them. That is expected. Spot-check a few files before you share the folder.</span>
+        </div>
+      </div>
+      <div class="row"><button class="pri" data-toast="Save report: not active in the prototype">Save report</button><button class="ghost" data-go="restore">Restore names in a file</button><button class="ghost" id="again">Mask another folder</button></div>
+    </div>
+  </section>
+
+  <!-- RESTORE -->
+  <section data-view="restore">
+    <div class="narrow" style="max-width:780px">
+      <h1>Restore names</h1>
+      <p class="mut">Drop an AI result made from masked data, plus your restore file.</p>
+      <div class="slots">
+        <div class="slot"><b>AI result</b><span class="mut small">ai-analysis.md</span></div>
+        <div class="slot"><b>Restore file</b><span class="mut small">restore-2026-12-09.antasar</span></div>
+      </div>
+      <div class="sheet doc">
+        <header><span class="small">ai-analysis.md</span><div class="seg" id="rmode"><button data-r="in">Before</button><button data-r="out" class="on">After</button></div></header>
+        <div class="page" id="rpage"></div>
+      </div>
+      <div class="row"><button class="pri" data-toast="Save: not active in the prototype">Save</button></div>
+    </div>
+  </section>
+
+  <p class="note">Prototype with invented sample data. No real detection runs here.</p>
+</main>
+
+<dialog id="local">
+  <h2>Your data stays on this computer</h2>
+  <ul>
+    <li>No server accepts your files. The page only runs code in your browser.</li>
+    <li>The AI model downloads only when you click Download, and it runs on this computer.</li>
+    <li>Optional: after the download, turn off your network. Everything keeps working.</li>
+  </ul>
+  <button class="pri" id="localClose">Got it</button>
+</dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const en = n => Math.round(n).toLocaleString('en-US');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FOLDER = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3.5h5l1.5 1.5H15v8.5H1z" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+const FILE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5h6.5L13 5v9.5H3z" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+const READ = 17242, WRITE = 17187, SAMPLE = 50, MODEL_MB = 772;
+
+// Register: one entry per real-world thing. Person substitutes come from two name maps (first → first, last → last).
+const E = {
+  p1:{type:'person', first:'Max', last:'Müller', fake:['Jonas','Becker'], t:'Person_001', n:1284, d:'mask'},
+  p2:{type:'person', first:'Anna', last:'Schmidt', fake:['Lea','Hoffmann'], t:'Person_002', n:977, d:'mask'},
+  p3:{type:'person', title:'Dr. ', first:'Claudia', last:'Brenner', fake:['Mia','Schulz'], t:'Person_003', n:412, d:'mask'},
+  p4:{type:'person', first:'Jürgen', last:'Weiß', fake:['Paul','Wagner'], t:'Person_004', n:388, d:'mask'},
+  p5:{type:'person', first:'Fatma', last:'Yılmaz', fake:['Emma','Richter'], t:'Person_005', n:203, d:'mask'},
+  mark:{type:'person', first:'Mark', last:'', fake:['Tim',''], t:'Person_031', n:9, d:'ask'},
+  o1:{type:'org', o:'Helix Logistik GmbH', fake:'Corvana Logistik GmbH', t:'Org_001', n:3410, d:'mask'},
+  o2:{type:'org', o:'Nordwerk AG', fake:'Valdor AG', t:'Org_002', n:1180, d:'mask'},
+  o4:{type:'org', o:'Krause-Bau', fake:'Brennwald-Bau', t:'Org_004', n:31, d:'ask'},
+  e1:{type:'email', o:'anna.schmidt@helix-logistik.de', fake:'lea.hoffmann@corvana-logistik.example', fakeFirst:'anna.hoffmann@corvana-logistik.example', t:'person-002@org-001.example', n:640, d:'mask'},
+  e2:{type:'email', o:'claudia.brenner@nordwerk.de', fake:'mia.schulz@valdor.example', fakeFirst:'claudia.schulz@valdor.example', t:'person-003@org-002.example', n:388, d:'mask'},
+  ph:{type:'phone', o:'+49 89 123456-78', n:52, d:'mask'},
+  ib:{type:'iban', o:'DE89 3704 0044 0532 0130 00', n:6, d:'mask'},
+  ad:{type:'address', o:'Leopoldstraße 12', fake:'Lindenweg 7', t:'Address_001', n:11, d:'mask'},
+  m1:{type:'amount', o:'2.450.000 €', round:'2.500.000 €', n:1, d:'mask'},
+  m2:{type:'amount', o:'318.400 €', round:'320.000 €', n:1, d:'mask'},
+  m3:{type:'amount', o:'1,2 Mio. €', round:'1,2 Mio. €', n:1, d:'mask'},
+  m4:{type:'amount', o:'1.187.400 €', round:'1.200.000 €', n:1, d:'mask'},
+  m5:{type:'amount', o:'296.750 €', round:'300.000 €', n:1, d:'mask'},
+  m6:{type:'amount', o:'2.512.300 €', round:'2.500.000 €', n:1, d:'mask'},
+  c1:{type:'project', o:'Phoenix', fake:'Tannhorn', t:'Project_001', n:2310, d:'mask'},
+  k1:{type:'keep', o:'SAP', n:2870, d:'keep'},
+  k2:{type:'keep', o:'München', n:260, d:'keep'},
+};
+const GROUP = {person:'person', email:'person', phone:'person', org:'org', address:'address', iban:'ids', project:'project', amount:'amount'};
+const name = e => e.o ?? `${e.title ?? ''}${e.first}${e.last ? ' ' + e.last : ''}`;
+const TYPE_LABEL = {person:'Person', org:'Company', email:'Email', phone:'Phone', iban:'IBAN', address:'Address', amount:'Amount', project:'Project', keep:'Kept'};
+const MASK_LABEL = {person:'people', org:'companies', address:'addresses', ids:'bank and ID numbers', amount:'amounts'};
+
+const RULES = [
+  {type:'person', label:'people', n:214, ex:'p1'},
+  {type:'email', label:'email addresses', n:251, ex:'e1'},
+  {type:'phone', label:'phone numbers', n:88, ex:'ph'},
+  {type:'org', label:'companies', n:37, ex:'o1'},
+  {type:'address', label:'addresses', n:11, ex:'ad'},
+  {type:'iban', label:'bank and ID numbers', n:6, ex:'ib'},
+  {type:'project', label:'words you listed', n:1, ex:'c1'},
+  {type:'amount', label:'amounts', n:1204, ex:'m1'},
+];
+function ruleText(type) {
+  if (type === 'phone' || type === 'iban') return 'removed';
+  if (type === 'amount') return 'rounded';
+  if (state.style === 'ph') return 'placeholders';
+  if (type === 'person') return state.keepFirst ? 'first names kept' : 'realistic names';
+  return {email:'realistic addresses', org:'realistic names', address:'other street', project:'other codename'}[type];
+}
+
+const QUESTIONS = [
+  {id:'mark', g:'person', ctx:'bitte Mark bis Freitag die Freigabe einholen', q:'Is this a person?', yes:'Yes, mask', no:'No'},
+  {id:'o4', g:'org', ctx:'Angebot von Krause-Bau liegt 18 % über Plan', q:'Is this a company?', yes:'Yes, mask', no:'No'},
+  {id:'weiss', g:'person', ctx:'Rückmeldung von Hr. Weiss steht noch aus', q:'Found by the final check. Same person as Jürgen Weiß?', yes:'Yes, same person', no:'No, someone else', term:'Hr. Weiss'},
+];
+
+const TREE = [
+  ['01 Steering committee', 412], ['02 Status reports', 1208],
+  ['03 Jira and Azure DevOps exports', 6, ['Jira-Export.csv', 'Jira-Issues.json', 'AzureDevOps-Backlog.csv']],
+  ['04 Mail', 5600], ['05 Budget', 148], ['06 Contracts', 2340],
+  ['07 Slides', 1210], ['08 Meeting notes', 6318], ['09 Media', 1180, null, true],
+];
+
+// Preview documents. Strings stay; arrays are detections: [id] or [id, kind, surface]
+const DOCS = [
+  {path:'02 Status reports / Statusbericht_KW19.docx', kind:'text', body:[
+    [['c1'], ': Der Go-Live in ', ['k2'], ' verschiebt sich um drei Wochen. ', ['p1'], ' (', ['o1'], ') eskaliert an ', ['p3'], '.'],
+    ['Restbudget ', ['m1'], '. Die Mehrkosten von ', ['m2'], ' für die ', ['k1'], '-Schnittstelle sind nicht freigegeben.'],
+    ['Das hat der ', ['p1','first','Max'], ' so mit ', ['p4','sal','Herrn Weiß'], ' abgestimmt. Rückfragen an ', ['e1'], ' oder ', ['ph'], '.'],
+  ]},
+  {path:'03 Jira and Azure DevOps exports / Jira-Export.csv', kind:'table', head:['Key','Summary','Assignee'], rows:[
+    ['PHX-1042', ['Schnittstelle zu ', ['o2'], ' testen'], [['p1']]],
+    ['PHX-1043', ['Angebot ', ['o4'], ' prüfen (', ['m3'], ')'], [['p2']]],
+    ['PHX-1051', ['Datenmigration Lager'], [['p4']]],
+  ]},
+  {path:'04 Mail / AW Eskalation Rollout.msg', kind:'mail', head:[['From', [['p3'], ' <', ['e2'], '>']], ['To', [['p1'], ', ', ['p5']]]], body:[
+    ['Hallo ', ['p1','first','Max'], ','],
+    ['bitte ', ['mark'], ' bis Freitag die Freigabe einholen.'],
+    ['Viele Grüße, ', ['p3','first','Claudia']],
+  ]},
+  {path:'05 Budget / Budgetplan_2026.xlsx', kind:'table', head:['Position','Verantwortlich','Plan','Ist'], num:[2,3], rows:[
+    ['SAP-Schnittstelle', [['p4']], [['m2']], [['m5']]],
+    ['Rollout Lager', [['p1']], [['m1']], [['m6']]],
+    ['Rahmenvertrag', [['p3']], [['m4']], [['m4']]],
+  ]},
+  {path:'06 Contracts / Rahmenvertrag.pdf', kind:'text', body:[
+    ['Zwischen ', ['o1'], ', ', ['ad'], ', 80802 ', ['k2'], ', vertreten durch ', ['p3'], ', und der ', ['o2'], '.'],
+    ['Auftragswert: ', ['m4'], ' netto. Bankverbindung: ', ['ib'], '.'],
+  ]},
+  {path:'07 Slides / Kickoff.pptx', kind:'slide', title:[['c1'], ': Kickoff'], bullets:[
+    ['Sponsor: ', ['p3']],
+    ['Projektleitung: ', ['p1'], ', ', ['o1']],
+    ['Lieferant: ', ['o2'], ', Ansprechpartnerin ', ['p5']],
+  ]},
+];
+
+const RESTORE = [
+  ['Biggest schedule risk: ', ['p1'], ' (', ['o1'], ') is waiting for approval from ', ['p3'], '.'],
+  ['The additional cost exceeds the buffer by 22 %. Recommendation: escalate ', ['c1'], ' at the next steering committee and ask ', ['o2'], ' for a new date.'],
+];
+const SKIPPED = [['Images and video', 1180], ['Scanned PDFs without text', 34], ['Protected Office files', 12], ['ZIP files with a password', 9], ['Could not be masked safely (details in the report)', 7]];
+const GUIDES = [
+  ['Jira', ['Run a filter with the issues you need.', 'Export, then choose CSV (all fields).', 'For comments and history, use the JSON export.']],
+  ['Azure DevOps', ['Create a query for the work items.', 'Open the query results, choose Export to CSV.', 'Repeat per project if needed.']],
+  ['SharePoint and OneDrive', ['Open the document library.', 'Select the folders, then Download, or sync the library.', 'Synced files: right-click, Always keep on this device.']],
+  ['Outlook', ['Create a folder on your desktop.', 'Select the mails and drag them into it. Each becomes a .msg file.', 'Archives (.pst) are not supported yet.']],
+  ['Confluence', ['Space settings, then Export space.', 'Choose HTML or Word.', 'Unzip, then drop the folder here.']],
+  ['MS Project', ['File, Save as.', 'Choose XML format (.xml).', 'Binary .mpp files are not supported yet.']],
+];
+const PASTE_EXAMPLE = 'Hallo Max,\n\nbitte stimm dich mit Anna Schmidt (anna.schmidt@helix-logistik.de, +49 89 123456-78) zur Freigabe ab. Helix Logistik GmbH hat das Restbudget von 2.450.000 € bestätigt.\n\nViele Grüße\nClaudia';
+
+const state = {view:'start', det:'thorough', model:'none', style:'real', keepFirst:false,
+  mask:{person:true, org:true, address:true, ids:true, project:true, amount:false},
+  trial:false, measured:false, qs:[], q:0, phase:'q', doc:0, mode:'after', rmode:'out', pmode:'after',
+  details:false, scanning:false, saving:false, out:false, keyOn:true};
+
+// What a detection becomes: a pure function of the register entry, the kind of mention and the choices
+function masked(id, kind = 'full', surface) {
+  const e = E[id];
+  if (e.d === 'keep' || !state.mask[GROUP[e.type]]) return {txt:surface, cls:''};
+  if (e.d === 'ask') return {txt:surface, cls:'ask'};
+  if (e.type === 'phone') return {txt:'[phone]', cls:'blk'};
+  if (e.type === 'iban') return {txt:'[iban]', cls:'blk'};
+  if (e.type === 'amount') return e.round === e.o ? {txt:surface, cls:''} : {txt:e.round, cls:'sub'};
+  if (state.style === 'ph') return {txt:e.t, cls:'blk'};
+  if (e.type === 'email') return {txt:state.keepFirst ? e.fakeFirst : e.fake, cls:'sub'};
+  if (e.type !== 'person') return {txt:e.fake, cls:'sub'};
+  const [f, l] = e.fake, keep = state.keepFirst;
+  if (kind === 'first') return {txt:keep ? e.first : f, cls:keep ? '' : 'sub'};
+  if (kind === 'sal') return {txt:surface.split(' ')[0] + ' ' + l, cls:'sub'};
+  return {txt:`${e.title ?? ''}${keep ? e.first : f}${l ? ' ' + l : ''}`, cls:'sub'};
+}
+const m = (id, kind = 'full', s = name(E[id])) => masked(id, kind, s).txt;
+function inline(parts, mode) {
+  return parts.map(p => {
+    if (typeof p === 'string') return esc(p);
+    const [id, kind, surface = name(E[id])] = p;
+    if (mode === 'before') return `<mark>${esc(surface)}</mark>`;
+    const r = masked(id, kind, surface);
+    return r.cls === 'ask' ? `<mark style="border-color:var(--red)">${esc(r.txt)}</mark>` : r.cls ? `<span class="${r.cls}">${esc(r.txt)}</span>` : esc(r.txt);
+  }).join('');
+}
+
+// Paste mode: replace longest matches first, through placeholder tokens so replacements are never replaced again
+function replaceAll(text, pairs, wrap) {
+  let html = esc(text);
+  const tokens = [];
+  pairs.filter(([a, b]) => a && a !== b.txt).sort((a, b) => b[0].length - a[0].length)
+    .forEach(([from, to]) => { html = html.split(esc(from)).join(`\u0000${tokens.push(to) - 1}\u0000`); });
+  return html.replace(/\u0000(\d+)\u0000/g, (_, i) => wrap(tokens[+i])).replace(/\n/g, '<br>');
+}
+function maskPasted(text, mode) {
+  if (mode === 'before') return esc(text).replace(/\n/g, '<br>');
+  const pairs = [];
+  for (const [id, e] of Object.entries(E)) {
+    if (e.type === 'keep' || e.d === 'ask') continue;
+    if (e.type === 'person') { pairs.push([name(e), masked(id, 'full', name(e))]); pairs.push([e.first, masked(id, 'first', e.first)]); }
+    else pairs.push([e.o, masked(id, 'full', e.o)]);
+  }
+  return replaceAll(text, pairs, t => t.cls ? `<span class="${t.cls}">${esc(t.txt)}</span>` : esc(t.txt));
+}
+function restorePasted(text) {
+  const pairs = [];
+  for (const [id, e] of Object.entries(E)) {
+    if (['keep', 'amount', 'phone', 'iban'].includes(e.type) || e.d !== 'mask') continue;
+    pairs.push([m(id), {txt:name(e)}]);
+    if (e.type === 'person') { pairs.push([m(id, 'first', e.first), {txt:e.first}]); if (e.last && state.style !== 'ph') pairs.push([e.fake[1], {txt:e.last}]); }
+  }
+  return replaceAll(text, pairs, t => `<mark>${esc(t.txt)}</mark>`);
+}
+const aiExample = () => `Summary: ${m('p2')} should get the approval before Friday. ${m('o1')} confirmed the remaining budget.\nOpen point: ${m('p1', 'first', 'Max')} has not replied yet.`;
+
+const needsModel = () => state.det === 'thorough' && state.model !== 'ready';
+function renderSteps() {
+  const order = [['start','Add'], ['setup','Set up'], ['model','Model'], ['scan','Scan'], ['review','Review'], ['save','Save']];
+  const at = {done:6}[state.view] ?? order.findIndex(([v]) => v === state.view);
+  $('#steps').innerHTML = order.map(([v, l], i) => `<span class="${i === at ? 'on' : ''} ${at > i ? 'done' : ''} ${v === 'model' && state.det === 'basic' ? 'off' : ''}"><b>${i + 1}</b>${l}</span>`).join('');
+}
+function renderTree() {
+  $('#tree').innerHTML = `<div class="n">${FOLDER}<strong>Programm Phoenix</strong><span class="mut small num">18,422 files</span></div>` +
+    TREE.map(([n, c, files, skip]) => `<div class="n child ${skip ? 'skip' : ''}">${FOLDER}<span>${esc(n)} <span class="mut small num">${en(c)}</span></span><span class="tag ${skip ? 'no' : ''}">${skip ? 'skipped' : 'will be masked'}</span></div>` +
+      (files ?? []).map(f => `<div class="n child" style="padding-left:72px">${FILE}<span>${esc(f)}</span><span></span></div>`).join('')).join('') +
+    `<div class="sum"><span><strong>${en(READ)}</strong> files will be read</span><span class="mut">1,180 images and video skipped</span></div>`;
+}
+function renderSetup() {
+  renderTree();
+  $('#amtNote').textContent = state.mask.amount ? 'Rounded: 2.450.000 € → 2.500.000 €. Round values stay; sums no longer add up exactly.' : 'Off: amounts stay as they are. Turn on to round them.';
+  $('#thoroughNote').textContent = state.model === 'ready' ? 'Also finds names in running text, with an AI model on this computer. Model already downloaded.' : `Also finds names in running text, with an AI model on this computer. One-time download of ${MODEL_MB} MB in the next step, only when you click.`;
+  $('#estimate').textContent = state.measured ? 'About 31 minutes on this computer' : 'About 40 minutes';
+  $('#estimateNote').textContent = state.measured ? `Measured with a sample of ${SAMPLE} files.` : `Estimated from ${en(READ)} files and their types. Try a sample to measure it on this computer.`;
+  $('#go1').textContent = needsModel() ? 'Continue' : 'Start scan';
+  $('#startHint').textContent = needsModel() ? `Next: download the AI model (${MODEL_MB} MB). Then the scan starts.` : '';
+}
+function next() { go(needsModel() ? 'model' : 'scan'); }
+function renderModel() {
+  const ready = state.model === 'ready';
+  $('#dlActions').hidden = state.model !== 'none';
+  $('#dlDone').hidden = !ready;
+  $('#afterModel').disabled = !ready;
+  $('#afterModel').textContent = state.trial ? 'Start the sample' : 'Start scan';
+}
+function download() {
+  state.model = 'loading'; renderModel();
+  let f = 0;
+  const h = setInterval(() => {
+    f = reduced ? 1 : Math.min(1, f + .02);
+    $('#dlBar').style.width = f * 100 + '%';
+    $('#dlMB').textContent = `${en(MODEL_MB * f)} MB`;
+    $('#dlSpeed').textContent = f < 1 ? '24' : '–';
+    $('#dlLeft').textContent = f < 1 ? `${Math.max(1, Math.round((1 - f) * 32))} s` : '0 s';
+    if (f >= 1) { clearInterval(h); state.model = 'ready'; renderModel(); }
+  }, 60);
+}
+function renderTasks(t) {
+  const thorough = state.det === 'thorough', total = state.trial ? SAMPLE : READ;
+  const tasks = [
+    {label:`Read ${en(total)} files`, from:0, to:.45, detail:f => `${en(total * f)} of ${en(total)}`},
+    {label:'Find names in tables, mail headers, greetings and signatures', from:.1, to:.55, detail:f => `${en(214 * f)} people, ${en(37 * f)} companies`},
+    {label:'Classify unknown words with the AI model', from:.55, to:.8, off:!thorough, detail:f => `${en(1940 * f)} of 1,940 words`},
+    {label:'Check the masked result', from:thorough ? .8 : .55, to:1, detail:f => f < 1 ? 'scanning again, more strictly' : state.qs.length - state.q > 0 ? `${state.qs.length - state.q} questions for you` : 'no questions'},
+  ];
+  $('#tasks').innerHTML = tasks.map(k => {
+    if (k.off) return `<div class="task off"><span class="st"></span><span>${k.label}</span><span class="small">off in Basic</span></div>`;
+    const f = Math.min(1, Math.max(0, (t - k.from) / (k.to - k.from)));
+    const cls = f >= 1 ? 'ok' : f > 0 ? 'run' : '';
+    return `<div class="task ${cls}"><span class="st">${f >= 1 ? '✓' : ''}</span><strong>${k.label}</strong><span class="mut small num">${f > 0 ? k.detail(f) : 'waiting'}</span>${f > 0 && f < 1 ? `<div class="prog"><i style="width:${f * 100}%"></i></div>` : ''}</div>`;
+  }).join('');
+  $('#scanLeft').textContent = t < 1 ? (state.trial ? 'about 20 s left' : `about ${Math.max(1, Math.round((1 - t) * 24))} min left`) : '';
+}
+function scan() {
+  if (state.scanning) return;
+  state.scanning = true;
+  // Questions: only enabled kinds, unanswered, within the limit from Advanced
+  const max = Math.max(0, Math.min(20, +$('#maxQ').value || 0));
+  const answered = state.qs.slice(0, state.q).map(q => q.id);
+  state.qs = [...state.qs.slice(0, state.q), ...QUESTIONS.filter(q => state.mask[q.g] && !answered.includes(q.id))].slice(0, Math.max(max, state.q));
+  if (state.q >= state.qs.length) settleDefaults();
+  state.phase = state.q >= state.qs.length ? 'p' : 'q';
+  $('#scanTitle').textContent = state.trial ? 'Scanning a sample' : 'Scanning';
+  let t = 0;
+  const h = setInterval(() => {
+    t = reduced ? 1 : Math.min(1, t + (state.trial ? .03 : .014));
+    renderTasks(t);
+    if (t >= 1) { clearInterval(h); state.scanning = false; if (state.trial) state.measured = true; $('#scanTitle').textContent = 'Scan complete'; setTimeout(() => go('review'), 600); }
+  }, 50);
+}
+// When unsure, mask: anything still open takes the default
+function settleDefaults() { for (const e of Object.values(E)) if (e.d === 'ask') e.d = 'mask'; }
+function renderReview() {
+  $('#trialBanner').hidden = !state.trial;
+  $('#trialBanner').innerHTML = `<strong>Sample of ${SAMPLE} files scanned in 18 seconds.</strong> All ${en(READ)} files will take about 31 minutes on this computer. Your answers are kept.`;
+  $('#toSave').textContent = state.trial ? `Run on all ${en(READ)} files` : 'Continue';
+  $('#qPart').hidden = state.phase !== 'q';
+  $('#pPart').hidden = state.phase !== 'p';
+  if (state.phase === 'q') {
+    const q = state.qs[state.q], n = state.qs.length;
+    $('#qIntro').textContent = `${n} ${n === 1 ? 'question' : 'questions'} where we are unsure, then a preview of the result.`;
+    $('#ask').innerHTML = `<span class="small" style="color:var(--red);font-weight:600">Question ${state.q + 1} of ${n}</span>
+      <span class="term">${esc(q.term ?? name(E[q.id]))}</span><q>${esc(q.ctx)}</q><span>${esc(q.q)}</span>
+      <div class="row"><button class="pri" data-answer="mask">${esc(q.yes)}</button><button class="ghost" data-answer="keep">${esc(q.no)}</button></div>`;
+  } else { renderDocSel(); renderDoc(); renderRules(); renderDrawer(); }
+}
+function renderDocSel() {
+  const groups = {};
+  DOCS.forEach((d, i) => { const [folder, file] = d.path.split(' / '); (groups[folder] ??= []).push(`<option value="${i}" ${i === state.doc ? 'selected' : ''}>${esc(file)}</option>`); });
+  $('#docSel').innerHTML = Object.entries(groups).map(([g, o]) => `<optgroup label="${esc(g)}">${o.join('')}</optgroup>`).join('');
+}
+function renderDoc() {
+  const d = DOCS[state.doc], md = state.mode;
+  $('#docSel').value = String(state.doc);
+  $$('#mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === md));
+  let html = '';
+  if (d.kind === 'text') html = d.body.map(p => `<p>${inline(p, md)}</p>`).join('');
+  if (d.kind === 'table') html = `<div class="scroll"><table><thead><tr>${d.head.map((h, i) => `<th class="${d.num?.includes(i) ? 'num' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${d.rows.map(r => `<tr>${r.map((c, i) => `<td class="${d.num?.includes(i) ? 'num' : ''}">${typeof c === 'string' ? esc(c) : inline(c, md)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  if (d.kind === 'mail') html = `<div class="mail">${d.head.map(([k, v]) => `<span class="mut">${k}</span><span>${inline(v, md)}</span>`).join('')}</div>` + d.body.map(p => `<p>${inline(p, md)}</p>`).join('');
+  if (d.kind === 'slide') html = `<div class="slide"><h3>${inline(d.title, md)}</h3><ul>${d.bullets.map(b => `<li>${inline(b, md)}</li>`).join('')}</ul></div>`;
+  $('#page').innerHTML = html;
+}
+function renderRules() {
+  const on = RULES.filter(r => state.mask[GROUP[r.type]]);
+  const off = Object.keys(MASK_LABEL).filter(k => !state.mask[k]).map(k => MASK_LABEL[k]);
+  $('#rules').innerHTML = `<h2 style="margin-bottom:6px">What happens to your data</h2>` +
+    on.map(r => { const from = name(E[r.ex]); return `<div class="rule"><span><b>${en(r.n)}</b>${r.label}</span><span class="how mut">${ruleText(r.type)}</span><span class="ex">${esc(from)} → ${esc(m(r.ex, 'full', from))}</span></div>`; }).join('') +
+    (off.length ? `<span class="small" style="margin-top:8px">Not masked: ${off.join(', ')}.</span>` : '') +
+    `<span class="mut small" style="margin-top:6px">Kept on purpose: vendors and products such as SAP, and city names.</span>
+     <button class="link small" id="detailsBtn" style="justify-self:start;margin-top:6px">${state.details ? 'Hide entries' : 'See all entries'}</button>`;
+}
+function renderDrawer() {
+  const dr = $('#drawer');
+  dr.hidden = !state.details;
+  if (!state.details) return;
+  dr.innerHTML = `<div class="scroll"><table><thead><tr><th>Found</th><th>Type</th><th>Becomes</th><th class="num">Mentions</th><th></th></tr></thead><tbody>` +
+    Object.entries(E).filter(([, e]) => e.type === 'keep' || state.mask[GROUP[e.type]]).map(([id, e]) => `<tr><td>${esc(name(e))}</td><td class="mut">${TYPE_LABEL[e.type]}</td><td>${esc(m(id))}</td><td class="num">${en(e.n)}</td><td><select data-dec="${id}" aria-label="${esc(name(e))}">${[['mask','Mask'],['keep','Keep']].map(([v, l]) => `<option value="${v}" ${e.d === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('') + `</tbody></table></div>`;
+}
+function renderSave() {
+  $('#saveTitle').textContent = 'Save the masked copy';
+  $('#saveForm').hidden = false; $('#runBox').hidden = true;
+  $('#pwField').hidden = !state.keyOn;
+  $('#keyNote').textContent = state.keyOn ? 'The list of real names and their substitutes, to restore names in AI results later. It downloads separately, to your Downloads folder. Never send it with the masked folder.' : 'Without it, names cannot be restored from the masked copy.';
+}
+function runSave() {
+  if (state.saving) return;
+  state.saving = true;
+  $('#saveTitle').textContent = 'Saving the masked copy';
+  $('#saveForm').hidden = true; $('#runBox').hidden = false;
+  const now = ['01 Steering committee / Protokoll_03.docx', '04 Mail / AW Eskalation Rollout.msg', '05 Budget / Budgetplan_2026.xlsx', '06 Contracts / Rahmenvertrag.pdf', '07 Slides / Kickoff.pptx'];
+  let f = 0;
+  const h = setInterval(() => {
+    f = reduced ? 1 : Math.min(1, f + .02);
+    $('#runBar').style.width = f * 100 + '%';
+    $('#sFiles').textContent = en(WRITE * f);
+    $('#sLeft').textContent = f < .08 ? 'measuring' : f < 1 ? `${Math.max(1, Math.round((1 - f) * 7))} min` : '0 min';
+    $('#sRate').textContent = f < .08 ? '–' : '41';
+    $('#sNow').textContent = 'Now: ' + now[Math.floor(f * now.length) % now.length];
+    if (f >= 1) { clearInterval(h); state.saving = false; setTimeout(() => go('done'), 400); }
+  }, 60);
+}
+function renderDone() {
+  $('#skipped').innerHTML = SKIPPED.map(([k, n]) => `<div class="row small"><span>${k}</span><span class="num">${en(n)}</span></div>`).join('');
+  $('#keySaved').textContent = state.keyOn ? `Restore file: Downloads / restore-2026-12-09.antasar, ${$('#pw').value ? 'with password' : 'no password'}. Never send it with the masked folder.` : 'No restore file: names cannot be restored from this copy.';
+}
+function renderRestore() {
+  $$('#rmode button').forEach(b => b.classList.toggle('on', b.dataset.r === state.rmode));
+  $('#rpage').innerHTML = RESTORE.map(p => `<p>${p.map(x => typeof x === 'string' ? esc(x) : state.rmode === 'in' ? `<span class="sub">${esc(m(x[0]))}</span>` : `<mark>${esc(name(E[x[0]]))}</mark>`).join('')}</p>`).join('');
+}
+function renderPaste() {
+  $$('#pmode button').forEach(b => b.classList.toggle('on', b.dataset.pm === state.pmode));
+  $('#pasteOut').innerHTML = `<p>${maskPasted($('#paste').value, state.pmode)}</p>`;
+}
+
+function render() {
+  $$('[data-view]').forEach(s => s.classList.toggle('on', s.dataset.view === state.view));
+  renderSteps();
+  if (state.view === 'guides') $('#guides').innerHTML = GUIDES.map(([t, steps]) => `<div class="sheet"><h3>${t}</h3><ol>${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>`).join('');
+  if (state.view === 'setup') renderSetup();
+  if (state.view === 'model') renderModel();
+  if (state.view === 'scan') scan();
+  if (state.view === 'review') renderReview();
+  if (state.view === 'save') renderSave();
+  if (state.view === 'done') renderDone();
+  if (state.view === 'restore') renderRestore();
+  scrollTo(0, 0);
+}
+// Switch view directly; the hash is only a bookmark and may be blocked by the host frame
+function go(v) { state.view = v; render(); try { history.replaceState(null, '', '#' + v); } catch {} }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2400); }
+
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.go) go(d.go);
+  if (d.toast) toast(d.toast);
+  if (d.mode) { state.mode = d.mode; renderDoc(); }
+  if (d.r) { state.rmode = d.r; renderRestore(); }
+  if (d.pm) { state.pmode = d.pm; renderPaste(); }
+  if (d.answer) { const e = E[state.qs[state.q].id]; if (e) e.d = d.answer; state.q++; if (state.q >= state.qs.length) state.phase = 'p'; renderReview(); scrollTo(0, 0); }
+  if (b.id === 'pickFolder' || b.id === 'pickFiles' || b.id === 'exampleFolder') go('setup');
+  if (b.id === 'showPaste') { $('#pasteArea').hidden = false; $('#paste').focus(); }
+  if (b.id === 'exampleText') { $('#paste').value = PASTE_EXAMPLE; $('#maskText').disabled = false; }
+  if (b.id === 'maskText') { $('#pasteResult').hidden = false; $('#pasteBack').hidden = false; state.pmode = 'after'; renderPaste(); }
+  if (b.id === 'copyBtn') navigator.clipboard?.writeText($('#pasteOut').innerText).then(() => toast('Copied'), () => toast('Copy not allowed here'));
+  if (b.id === 'exampleAnswer') $('#aiAnswer').value = aiExample();
+  if (b.id === 'restoreText') { if (!$('#aiAnswer').value.trim()) $('#aiAnswer').value = aiExample(); $('#restoreResult').hidden = false; $('#restoreOut').innerHTML = `<p>${restorePasted($('#aiAnswer').value)}</p>`; }
+  if (b.id === 'go1') { state.trial = false; next(); }
+  if (b.id === 'trial') { state.trial = true; next(); }
+  if (b.id === 'dl') download();
+  if (b.id === 'useBasic') { state.det = 'basic'; $('input[name=det][value=basic]').checked = true; go('scan'); }
+  if (b.id === 'afterModel') go('scan');
+  if (b.id === 'skipQ') { settleDefaults(); state.q = state.qs.length; state.phase = 'p'; renderReview(); scrollTo(0, 0); }
+  if (b.id === 'randomDoc') { let i; do i = Math.floor(Math.random() * DOCS.length); while (i === state.doc); state.doc = i; renderDoc(); }
+  if (b.id === 'toSave') { if (state.trial) { state.trial = false; go('scan'); } else go('save'); }
+  if (b.id === 'detailsBtn') { state.details = !state.details; renderRules(); renderDrawer(); }
+  if (b.id === 'outPick') { state.out = true; $('#outPath').textContent = 'Documents / Masking: creates masked-2026-12-09'; $('#run').disabled = false; }
+  if (b.id === 'gen') { $('#pw').type = 'text'; $('#pw').value = 'Fahrrad-Wolke-Senf-73'; }
+  if (b.id === 'run') runSave();
+  if (b.id === 'localBtn') $('#local').showModal();
+  if (b.id === 'localClose') $('#local').close();
+  if (b.id === 'again') { state.qs = []; state.q = 0; state.phase = 'q'; go('start'); }
+});
+document.addEventListener('change', ev => {
+  const t = ev.target;
+  if (t.name === 'det') { state.det = t.value; renderSetup(); renderSteps(); }
+  if (t.name === 'style') state.style = t.value;
+  if (t.id === 'keepFirst') state.keepFirst = t.checked;
+  if (t.dataset.mask) { state.mask[t.dataset.mask] = t.checked; renderSetup(); }
+  if (t.id === 'docSel') { state.doc = +t.value; renderDoc(); }
+  if (t.dataset.dec) { E[t.dataset.dec].d = t.value; renderDoc(); renderRules(); renderDrawer(); }
+  if (t.id === 'keyOn') { state.keyOn = t.checked; renderSave(); }
+});
+$('#paste').addEventListener('input', e => { $('#maskText').disabled = !e.target.value.trim(); });
+// Codenames are not guessed: a listed word is masked everywhere
+$('#always').addEventListener('input', e => { state.mask.project = /\bphoenix\b/i.test(e.target.value); });
+const drop = $('#drop');
+['dragenter','dragover'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.remove('over'); if (n === 'drop') go('setup'); }));
+
+const VIEWS = ['start','guides','setup','model','restore'];
+const v0 = location.hash.slice(1);
+go(VIEWS.includes(v0) ? v0 : 'start');
+}
+</script>
+</body>
+</html>

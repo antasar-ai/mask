@@ -1,0 +1,151 @@
+// The contract between format handlers, detectors, the register and the app.
+// core runs in browsers, workers and Node: no DOM, no Node APIs.
+
+/** What a detection is about. Groups (below) are what the user switches on and off. */
+export type EntityType =
+  | 'person'
+  | 'org'
+  | 'email'
+  | 'phone'
+  | 'address'
+  | 'iban'
+  | 'id'
+  | 'url'
+  | 'amount'
+  | 'custom';
+
+/** The "What to mask" checkboxes. Emails and phones belong to people; custom words are always masked. */
+export type MaskGroup = 'person' | 'org' | 'address' | 'ids' | 'amount';
+
+export const GROUP_OF: Record<EntityType, MaskGroup | 'custom'> = {
+  person: 'person',
+  email: 'person',
+  phone: 'person',
+  url: 'org',
+  org: 'org',
+  address: 'address',
+  iban: 'ids',
+  id: 'ids',
+  amount: 'amount',
+  custom: 'custom',
+};
+
+/** Where a piece of text sits. Structured kinds tell detectors that a field holds a name. */
+export type SegmentKind =
+  | 'paragraph' // running text: a Word paragraph, a slide paragraph, a mail body block, a plain-text line block
+  | 'cell' // a table cell; ctx.field holds the column header when known
+  | 'header-cell' // a column header itself
+  | 'mail-header' // From, To, Cc, Reply-To, Sender display names and addresses; ctx.field holds the header name
+  | 'subject' // mail subject, document title
+  | 'metadata' // document properties: creator, last modified by, company; ctx.field holds the property name
+  | 'author' // comment, tracked-change and annotation authors
+  | 'file-name' // a file or folder name, or an attachment name
+  | 'attribute' // an XML attribute value or hyperlink target
+  | 'json-key'
+  | 'json-value' // ctx.field holds the key path, e.g. "fields.assignee.displayName"
+  | 'pdf-text'
+  | 'text'; // anything else
+
+export interface SegmentContext {
+  kind: SegmentKind;
+  /** Column header, mail header name, metadata property, JSON key path or XML element name. */
+  field?: string;
+}
+
+export interface Segment {
+  /** Decoded text: XML entities, RTF escapes, quoted-printable and the like are already resolved. */
+  text: string;
+  /** Stable location inside the file for reports, e.g. "word/document.xml#p12" or "Sheet1!B4". */
+  loc: string;
+  ctx: SegmentContext;
+}
+
+/** A replacement of seg.text[start, end) by text. Offsets are UTF-16 code units into Segment.text. */
+export interface Edit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/**
+ * Called by a handler for every text-bearing segment, in scan and in write mode.
+ * Returns the edits to apply (sorted, non-overlapping) or undefined to keep the segment byte-identical.
+ * In scan mode it records the segment and always returns undefined.
+ */
+export type Rewrite = (seg: Segment) => Edit[] | undefined;
+
+/** What a container format does with each of its parts. A part without a policy fails the file. */
+export type PartPolicy = 'rewrite' | 'drop' | 'recurse' | 'copy';
+
+export interface FileIssue {
+  level: 'info' | 'warn' | 'fail';
+  code: string;
+  message: string;
+  part?: string;
+}
+
+export interface HandlerContext {
+  /** Path of the file inside the job, for reports. Embedded files get "outer.msg/attachment.docx". */
+  path: string;
+  mode: 'scan' | 'write';
+  rewrite: Rewrite;
+  /**
+   * Process an embedded file (mail attachment, ZIP entry, embedded workbook) with whichever handler accepts it.
+   * Resolves to the processed bytes, or null when no handler accepts the file; the caller then applies its own policy.
+   */
+  recurse(name: string, bytes: Uint8Array): Promise<Uint8Array | null>;
+  issue(issue: FileIssue): void;
+}
+
+export interface VerifyResult {
+  ok: boolean;
+  problems: string[];
+}
+
+export interface FormatHandler {
+  id: string;
+  /** Cheap check from the file name and the first bytes (at least 512, fewer for small files). */
+  accepts(name: string, head: Uint8Array): boolean;
+  /**
+   * Walks every text-bearing segment and calls ctx.rewrite. In scan mode it returns the input unchanged;
+   * in write mode it returns the rewritten file. Throws UnsupportedPartError for a part without a policy.
+   */
+  process(input: Uint8Array, ctx: HandlerContext): Promise<Uint8Array>;
+  /**
+   * Structural check of a written file: the container opens, expected parts exist, XML is well-formed,
+   * size fields agree. Leaks are checked separately by running process() in scan mode on the output.
+   */
+  verify(output: Uint8Array, ctx: HandlerContext): Promise<VerifyResult>;
+}
+
+export class UnsupportedPartError extends Error {
+  readonly part: string;
+  constructor(part: string, detail?: string) {
+    super(`No policy for part ${part}${detail ? `: ${detail}` : ''}`);
+    this.name = 'UnsupportedPartError';
+    this.part = part;
+  }
+}
+
+/** A file the handler cannot process safely, e.g. encrypted or corrupt. The pipeline skips it and reports why. */
+export class SkipFileError extends Error {
+  readonly reason: string;
+  constructor(reason: string, message?: string) {
+    super(message ?? reason);
+    this.name = 'SkipFileError';
+    this.reason = reason;
+  }
+}
+
+/** Applies sorted, non-overlapping edits to a string. */
+export function applyEdits(text: string, edits: readonly Edit[] | undefined): string {
+  if (!edits || edits.length === 0) return text;
+  let out = '';
+  let at = 0;
+  for (const e of edits) {
+    if (e.start < at || e.end < e.start || e.end > text.length) throw new RangeError(`bad edit ${e.start}-${e.end}`);
+    out += text.slice(at, e.start) + e.text;
+    at = e.end;
+  }
+  return out + text.slice(at);
+}

@@ -1,0 +1,27 @@
+{
+  "name": "@antasar/mask-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:enterprise": "MASK_EDITION=enterprise vite build --outDir dist-enterprise",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@antasar/mask-core": "workspace:*",
+    "@antasar/mask-model": "workspace:*",
+    "@antasar/mask-pdf": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.2"
+  }
+}

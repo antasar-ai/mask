@@ -1,0 +1,16 @@
+{
+  "name": "@antasar/mask-probes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@antasar/mask-core": "workspace:*",
+    "@antasar/mask-model": "workspace:*",
+    "@types/node": "^26.6.11",
+    "fflate": "^0.8.4"
+  }
+}

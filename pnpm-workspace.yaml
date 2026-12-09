@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+  - apps/*
+  - tools/*
+  - probes
+onlyBuiltDependencies:
+  - onnxruntime-node
+  - protobufjs
+  - sharp
+  - esbuild
+  - workerd

@@ -1,0 +1,26 @@
+{
+  "name": "antasar-mask",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r --parallel typecheck",
+    "test": "vitest run",
+    "fixtures": "node tools/fixtures/src/generate.ts",
+    "bench": "node tools/fixtures/src/bench.ts",
+    "dev": "pnpm --filter @antasar/mask-web dev",
+    "build": "pnpm --filter @antasar/mask-web build",
+    "build:enterprise": "pnpm --filter @antasar/mask-web build:enterprise",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
