@@ -8,6 +8,7 @@ export const LEXICON_FILES = [
   'surnames.json',
   'dictionary-de.txt',
   'dictionary-en.txt',
+  'dictionary-project.txt',
   'cities.json',
   'never-mask.json',
   'legal-forms.json',
@@ -30,7 +31,7 @@ export function parseLexiconFiles(f: LexiconFiles): LexiconData {
   return {
     firstNames: json('first-names.json'),
     surnames: json('surnames.json'),
-    dictionary: [...lines('dictionary-de.txt'), ...lines('dictionary-en.txt')],
+    dictionary: [...lines('dictionary-de.txt'), ...lines('dictionary-en.txt'), ...lines('dictionary-project.txt')],
     // both lists are ordered by frequency
     common: [...lines('dictionary-de.txt').slice(0, 20000), ...lines('dictionary-en.txt').slice(0, 20000)],
     cities: json('cities.json'),

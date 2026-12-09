@@ -306,6 +306,30 @@ describe('pdfHandler', () => {
     expect((err as SkipFileError).reason).toBe('scanned');
   });
 
+  it('skips a text PDF with one scanned page, and one whose OCR layer lies over the page image', async () => {
+    const pix = new mu.Pixmap(mu.ColorSpace.DeviceRGB, [0, 0, 32, 32], false);
+    pix.clear(200);
+    // a contract with a scanned signature page
+    const mixed = new mu.PDFDocument();
+    const helv = mixed.addSimpleFont(new mu.Font('Helvetica'), 'Latin');
+    mixed.insertPage(-1, mixed.addPage([0, 0, 595, 842], 0, mixed.addObject({ Font: { F1: helv } }), 'BT /F1 12 Tf 72 720 Td (Vertrag mit Max Mustermann) Tj ET'));
+    const img = mixed.addImage(new mu.Image(pix));
+    mixed.insertPage(-1, mixed.addPage([0, 0, 595, 842], 0, mixed.addObject({ XObject: { Im0: img } }), 'q 595 0 0 842 0 0 cm /Im0 Do Q'));
+    const withScan = save(mixed);
+    mixed.destroy();
+    await expect(collectSegments(pdfHandler, withScan)).rejects.toMatchObject({ name: 'SkipFileError', reason: 'scanned' });
+
+    // OCR: invisible text (render mode 3) over the scan
+    const ocr = new mu.PDFDocument();
+    const f = ocr.addSimpleFont(new mu.Font('Helvetica'), 'Latin');
+    const im = ocr.addImage(new mu.Image(pix));
+    ocr.insertPage(-1, ocr.addPage([0, 0, 595, 842], 0, ocr.addObject({ Font: { F1: f }, XObject: { Im0: im } }), 'q 595 0 0 842 0 0 cm /Im0 Do Q BT 3 Tr /F1 12 Tf 72 720 Td (Max Mustermann) Tj ET'));
+    const scannedOcr = save(ocr);
+    ocr.destroy();
+    const res = await rewriteWith(pdfHandler, scannedOcr, MAP, 'scan.pdf', registry).catch((e: unknown) => e);
+    expect(res).toMatchObject({ name: 'SkipFileError', reason: 'scanned' });
+  });
+
   it('removes text drawn with a Type3 font and leaves its neighbours', async () => {
     const doc = new mu.PDFDocument();
     const glyph = () => doc.addStream('600 0 0 0 500 700 d1 0 0 500 700 re f', {});

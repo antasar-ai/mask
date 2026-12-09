@@ -139,7 +139,24 @@ export class Lexicon {
   }
 
   isOrdinary(token: string): boolean {
-    return this.isWord(token) || this.isCompound(token);
+    if (this.isWord(token) || this.isCompound(token)) return true;
+    // long words only: short inflected forms are often surnames (Brandes, Martens)
+    const l = token.toLowerCase();
+    if (l.length < 8) return false;
+    // the base must be a word itself: through compounds, Bergström would read as Berg + Strom
+    const known = (w: string) => w.length >= 5 && this.words.has(w);
+    // Aufwandsschaetzung: ae, oe, ue written for ä, ö, ü
+    const unfolded = l.replace(/ae/g, 'ä').replace(/oe/g, 'ö').replace(/ue/g, 'ü');
+    if (unfolded !== l && (this.words.has(unfolded) || this.isCompound(unfolded) || this.isInflected(unfolded, known))) return true;
+    return this.isInflected(l, known);
+  }
+
+  /** Auftragnehmers, Aufwände, Verträgen, deliverables, companies: a dictionary word with a case or plural ending. */
+  private isInflected(l: string, known: (w: string) => boolean): boolean {
+    for (const end of ['s', 'es', 'n', 'en', 'e', 'er', 'ern', 'ns']) if (l.endsWith(end) && known(l.slice(0, -end.length))) return true;
+    const umlaut = /^(.*)(äu|ä|ö|ü)([^aeiouäöü]+)(e|er|en|ern)?$/.exec(l);
+    if (umlaut && known(umlaut[1]! + ({ äu: 'au', ä: 'a', ö: 'o', ü: 'u' } as Record<string, string>)[umlaut[2]!]! + umlaut[3]!)) return true;
+    return l.endsWith('ies') && known(l.slice(0, -3) + 'y');
   }
 
   isCity(token: string): boolean {

@@ -197,12 +197,9 @@ async function run(mu: MuPDF, doc: Mupdf.PDFDocument, ctx: HandlerContext): Prom
   sweep(w);
   await embeddedFiles(w);
 
+  // a scanned page (a signed contract page, a scanned annex) can show any name; nothing here can read it
   if (noText.length > 0) {
-    ctx.issue({
-      level: 'warn',
-      code: 'pdf-page-without-text',
-      message: `${noText.length} page(s) are images without a text layer and are not checked: ${noText.slice(0, 20).join(', ')}${noText.length > 20 ? ', …' : ''}`,
-    });
+    throw new SkipFileError('scanned', `Page${noText.length > 1 ? 's' : ''} ${noText.slice(0, 20).join(', ')}${noText.length > 20 ? ', …' : ''} ${noText.length > 1 ? 'are' : 'is a'} scanned image${noText.length > 1 ? 's' : ''} without text`);
   }
   if (!write) return undefined;
 
@@ -217,13 +214,8 @@ async function run(mu: MuPDF, doc: Mupdf.PDFDocument, ctx: HandlerContext): Prom
     }
   }
   restoreLayers();
-  if (invisible > 0) {
-    ctx.issue({
-      level: 'warn',
-      code: 'pdf-ocr-layer',
-      message: `${invisible} replacement(s) were in an invisible OCR text layer; the page image still shows the original`,
-    });
-  }
+  // the text layer was masked, but the scanned image under it still shows the names
+  if (invisible > 0) throw new SkipFileError('scanned', `Scanned pages with a text layer: the page image still shows ${invisible} replaced name(s)`);
   if (collateral > 0) {
     ctx.issue({ level: 'info', code: 'pdf-collateral', message: `${collateral} neighbouring character(s) were removed with replaced text` });
   }

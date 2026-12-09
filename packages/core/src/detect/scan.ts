@@ -35,7 +35,8 @@ const FIELD_RULES: [RegExp, FieldClass][] = [
   ],
 ];
 
-const PERSON_PATH = /(assignee|reporter|creator|author|owner|user|updateauthor|lead|watcher|participant|member|people|person|contact|manager|requester|approver|sender|recipient|from|to|cc|attendee|organizer)/i;
+// the key that holds the name object: fields.assignee.displayName, System.AssignedTo.displayName, comments[].author.name
+const PERSON_PATH = /(assignee|reporter|creator|author|owner|user|lead|watcher|participant|member|people|person|contact|manager|requester|approver|sender|recipient|attendee|organizer|reviewer|editor|assignedto|createdby|changedby|modifiedby|closedby|resolvedby|activatedby)|^(from|to|cc|bcc)$/i;
 const NAME_KEY = /^(displayname|name|fullname|full_name|firstname|first_name|lastname|last_name|givenname|given_name|familyname|family_name|title)$/i;
 
 export function classifyField(field: string | undefined): FieldClass | undefined {
@@ -44,10 +45,10 @@ export function classifyField(field: string | undefined): FieldClass | undefined
   if (/[.[]/.test(field)) {
     const keys = field.replace(/\[\]/g, '').split('.').filter(Boolean);
     const last = keys[keys.length - 1] ?? '';
-    const parent = keys.slice(0, -1).join('.');
     if (/^(firstname|first_name|givenname|given_name)$/i.test(last)) return 'first';
     if (/^(lastname|last_name|familyname|family_name|surname)$/i.test(last)) return 'last';
-    if (NAME_KEY.test(last) && PERSON_PATH.test(parent)) return 'person';
+    // status.name, priority.name, project.name, components[].name: names of things, not of people
+    if (NAME_KEY.test(last)) return PERSON_PATH.test(keys[keys.length - 2] ?? '') ? 'person' : undefined;
     return classifyField(last);
   }
   const f = field

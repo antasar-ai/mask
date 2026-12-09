@@ -324,19 +324,23 @@ export class MaskJob {
     const g = this.options.groups;
     const lits = [...this.reg.literals.values()].filter((l) => l.decision !== 'keep');
     const ofType = (...t: string[]) => lits.filter((l) => t.includes(l.type));
-    const ex = (s?: string) => (s ? { before: s, after: m.maskText(s) } : {});
+    // an example that shows the change; none when nothing of that kind changes
+    const ex = (...list: (string | undefined)[]) => {
+      for (const s of list.slice(0, 50)) if (s && m.maskText(s) !== s) return { before: s, after: m.maskText(s) };
+      return {};
+    };
     const pair = [...this.reg.pairs.values()].sort((a, b) => b.mentions - a.mentions).find((p) => m.maskText(`${p.first} ${p.last}`) !== `${p.first} ${p.last}`);
     const out: { kind: string; count: number; before?: string; after?: string }[] = [];
     if (g.person) {
       out.push({ kind: 'people', count: this.reg.peopleCount(), ...ex(pair && `${pair.first} ${pair.last}`) });
-      out.push({ kind: 'emails', count: ofType('email').length, ...ex(ofType('email')[0]?.text) });
-      out.push({ kind: 'phones', count: ofType('phone').length, ...ex(ofType('phone')[0]?.text) });
+      out.push({ kind: 'emails', count: ofType('email').length, ...ex(...ofType('email').map((l) => l.text)) });
+      out.push({ kind: 'phones', count: ofType('phone').length, ...ex(...ofType('phone').map((l) => l.text)) });
     }
-    if (g.org) out.push({ kind: 'companies', count: this.reg.activeOrgs().length, ...ex(this.reg.activeOrgs()[0]?.name) });
-    if (g.address) out.push({ kind: 'addresses', count: ofType('address').length, ...ex(ofType('address')[0]?.text) });
-    if (g.ids) out.push({ kind: 'ids', count: ofType('iban', 'id', 'secret').length, ...ex(ofType('iban', 'id', 'secret')[0]?.text) });
+    if (g.org) out.push({ kind: 'companies', count: this.reg.activeOrgs().length, ...ex(...this.reg.activeOrgs().map((o) => o.name)) });
+    if (g.address) out.push({ kind: 'addresses', count: ofType('address').length, ...ex(...ofType('address').map((l) => l.text)) });
+    if (g.ids) out.push({ kind: 'ids', count: ofType('iban', 'id', 'secret').length, ...ex(...ofType('iban', 'id', 'secret').map((l) => l.text)) });
     const custom = this.options.customWords.filter(Boolean);
-    if (custom.length) out.push({ kind: 'words', count: custom.length, ...ex(custom[0]) });
+    if (custom.length) out.push({ kind: 'words', count: custom.length, ...ex(...custom) });
     return out.filter((r) => r.count > 0);
   }
 

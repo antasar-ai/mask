@@ -53,6 +53,14 @@ describe('classifyField', () => {
     expect(classifyField('Summary')).toBeUndefined();
     expect(classifyField('fields.summary')).toBeUndefined();
   });
+  it('takes a JSON name key as a person only under a person key', () => {
+    expect(classifyField('value[].fields.System.AssignedTo.displayName')).toBe('person');
+    expect(classifyField('issues[].fields.comment.comments[].author.name')).toBe('person');
+    expect(classifyField('issues[].fields.status.name')).toBeUndefined();
+    expect(classifyField('issues[].fields.priority.name')).toBeUndefined();
+    expect(classifyField('issues[].fields.components[].name')).toBeUndefined();
+    expect(classifyField('fields.storyPoints.name')).toBeUndefined();
+  });
 });
 
 describe('MaskJob without the model', () => {
@@ -213,6 +221,27 @@ describe('trimPersonSpan', () => {
     expect(trimPersonSpan('Dr. Claudia Brenner', lex)).toBe('Claudia Brenner');
     expect(trimPersonSpan('Hr', lex)).toBeUndefined();
     expect(trimPersonSpan('Jan van der Berg', lex)).toBe('Jan van der Berg');
+    expect(trimPersonSpan('Max Müller Tel.', lex)).toBe('Max Müller');
+    expect(trimPersonSpan("Müller's team", lex)).toBe('Müller');
+    expect(trimPersonSpan('Tel. 0891234', lex)).toBeUndefined();
+  });
+
+  it('widens spans that end inside a word and skips never-mask terms', async () => {
+    const { classifyFullText } = await import('./detect/classify.ts');
+    const { Scanner } = await import('./detect/scan.ts');
+    const { Register } = await import('./register.ts');
+    const lex = testLexicon();
+    const scanner = new Scanner(new Register(lex));
+    const text = 'Abstimmung mit Quaschning zum Go-Live.';
+    scanner.texts.push({ text, path: 'a.txt' } as never);
+    const at = (w: string) => text.indexOf(w);
+    const model = { detect: async () => [[
+      { label: 'person', start: at('Quaschning'), end: at('Quaschning') + 5, score: 0.9 },
+      { label: 'person', start: at('Live'), end: at('Live') + 4, score: 0.95 },
+    ]] } as never;
+    await classifyFullText(scanner, model, 0.3);
+    const names = [...scanner.reg.last.values()].map((t) => t.text);
+    expect(names).toEqual(['Quaschning']);
   });
 });
 

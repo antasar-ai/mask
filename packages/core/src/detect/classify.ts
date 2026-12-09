@@ -87,6 +87,9 @@ export async function classifyCandidates(scanner: Scanner, model: NerModel, onPr
 }
 
 const HONORIFIC = /^(herrn?|frau|hr|fr|mr|mrs|ms|miss|dr|prof|dipl|ing)\.?$/i;
+// signature labels the model reads as part of a name: "Max Müller Tel. +49 …"
+const LABEL = /^(tel|telefon|fon|fax|mobil|mob|handy|phone|mobile|cell|web|www|e-?mail|mail|str|nr|abt|raum|zi|geb)\.?$/i;
+const isWordChar = (c: string | undefined) => !!c && /[\p{L}\p{M}]/u.test(c);
 
 /**
  * The model's person spans can run into the next words ("Herrn Quaschning ist verschoben").
@@ -96,15 +99,18 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex']): string | u
   const words = surface.split(/\s+/).filter(Boolean);
   const out: string[] = [];
   for (const raw of words) {
-    const w = raw.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '');
+    const word = raw.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '');
+    // Papadakis's team: the possessive ends the name
+    const w = word.replace(/['’]s$/, '');
     if (!w) break;
     if (!out.length && HONORIFIC.test(w)) continue;
+    if (LABEL.test(w) || lex.isNeverMask(w) || (lex.isCity(w) && !lex.isLexiconName(w))) break;
     const particle = out.length > 0 && /^(von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)$/i.test(w);
     const shortCaps = w.length <= 4 && w === w.toUpperCase() && !lex.isLexiconName(w); // TPL, PMO, KM
     const nameLike = /^\p{Lu}/u.test(w) && !shortCaps && (lex.isLexiconName(w.replace(/s$/, '')) || !lex.isOrdinary(w));
     if (!particle && !nameLike) break;
     out.push(w.replace(/\.$/, ''));
-    if (raw !== w && /[,;:!?)]$/.test(raw)) break;
+    if (w !== word || (raw !== w && /[,;:!?)]$/.test(raw))) break;
   }
   while (out.length && /^(von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)$/i.test(out[out.length - 1]!)) out.pop();
   return out.length && out.length <= 4 ? out.join(' ') : undefined;
@@ -118,8 +124,13 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
   for (let i = 0; i < texts.length; i++) {
     const text = texts[i]!;
     for (const s of results[i] ?? []) {
-      let surface = text.slice(s.start, s.end).trim();
-      if (!surface) continue;
+      // the model's tokens can end inside a word (Hü|bner, Käsbo|hrer): widen to whole words, hyphens included
+      let a = s.start;
+      let b = s.end;
+      while (a > 0 && (isWordChar(text[a - 1]) || (text[a - 1] === '-' && isWordChar(text[a - 2])))) a--;
+      while (b < text.length && (isWordChar(text[b]) || (text[b] === '-' && isWordChar(text[b + 1])))) b++;
+      let surface = text.slice(a, b).trim();
+      if (!surface || scanner.lex.isNeverMask(surface)) continue;
       if (s.label === 'person') surface = trimPersonSpan(surface, scanner.lex) ?? '';
       if (!surface) continue;
       if (s.label === 'person') {
