@@ -146,7 +146,7 @@ const isWordChar = (c: string | undefined) => !!c && /[\p{L}\p{M}]/u.test(c);
  * The model's person spans can run into the next words ("Herrn Quaschning ist verschoben").
  * Keeps the run of name-like words: capitalised, a known name or not an ordinary word, plus particles.
  */
-export function trimPersonSpan(surface: string, lex: Scanner['lex']): string | undefined {
+export function trimPersonSpan(surface: string, lex: Scanner['lex'], sure = false): string | undefined {
   const words = surface.split(/\s+/).filter(Boolean);
   const out: string[] = [];
   for (const raw of words) {
@@ -158,7 +158,8 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex']): string | u
     if (LABEL.test(w) || lex.isNeverMask(w) || (lex.isCity(w) && !lex.isLexiconName(w))) break;
     const particle = out.length > 0 && isParticle(w);
     const shortCaps = w.length <= 4 && w === w.toUpperCase() && !lex.isLexiconName(w); // TPL, PMO, KM
-    const nameLike = /^\p{Lu}/u.test(w) && !shortCaps && (lex.isLexiconName(w.replace(/s$/, '')) || !lex.isOrdinary(w));
+    // "mit lisandro rahimi klären": a chat in lowercase; the model must be sure and the word no ordinary word
+    const nameLike = (/^\p{Lu}/u.test(w) ? !shortCaps && lex.isLexiconName(w.replace(/s$/, '')) : sure && lex.isLexiconName(w)) || ((/^\p{Lu}/u.test(w) || sure) && !shortCaps && !lex.isOrdinary(w));
     if (!particle && !nameLike) break;
     out.push(w.replace(/\.$/, ''));
     if (w !== word || (raw !== w && /[,;:!?)]$/.test(raw))) break;
@@ -179,7 +180,7 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
       const [a, b] = wholeWords(text, s.start, s.end);
       let surface = text.slice(a, b).trim();
       if (!surface || scanner.lex.isNeverMask(surface)) continue;
-      if (s.label === 'person') surface = trimPersonSpan(surface, scanner.lex) ?? '';
+      if (s.label === 'person') surface = trimPersonSpan(surface, scanner.lex, !s.soft && s.score >= 0.9) ?? '';
       if (!surface) continue;
       if (s.label === 'person') {
         if (s.soft && s.score < threshold) continue;

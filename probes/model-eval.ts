@@ -18,7 +18,7 @@ import {
   type NerModel,
   type NerSpan,
 } from '@antasar/mask-core';
-import { PrivacyFilter } from '@antasar/mask-model';
+import { PiiModel } from '@antasar/mask-model';
 
 const ROOT = join(import.meta.dirname, '..');
 const arg = (name: string, def?: string) => {
@@ -58,7 +58,7 @@ const lex = loadLexicon();
 let model: (NerModel & { stats?: { tokens: number; ms: number } }) | undefined;
 if (useModel) {
   const t0 = performance.now();
-  model = await PrivacyFilter.load({ localModelPath: join(ROOT, 'models') + '/', device: 'cpu', dtype: 'q4' });
+  model = await PiiModel.load({ localModelPath: join(ROOT, 'models') + '/' });
   console.log(`model loaded in ${Math.round(performance.now() - t0)} ms`);
 }
 
@@ -106,7 +106,7 @@ for (const lang of langs) {
   }
 
   // 2. the whole chain: one job over all examples, each example one file
-  const job = new MaskJob(lex, new HandlerRegistry([...textFamilyHandlers, textFallbackHandler]), { threshold, detection: model ? 'thorough' : 'basic', unknownWords: process.argv.includes('--keep-unknown') ? 'keep' : 'uncertain' });
+  const job = new MaskJob(lex, new HandlerRegistry([...textFamilyHandlers, textFallbackHandler]), { threshold, detection: model ? 'thorough' : 'basic' });
   for (const e of examples) {
     const b = utf8(e.text);
     await job.scanFile({ path: `${e.id}.txt`, size: b.length, read: async () => b });

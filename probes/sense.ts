@@ -7,18 +7,16 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HandlerRegistry, LEXICON_FILES, Lexicon, MaskJob, parseLexiconFiles, textFallbackHandler, textFamilyHandlers, utf8, type NerModel } from '@antasar/mask-core';
+import { HandlerRegistry, LEXICON_FILES, Lexicon, MaskJob, parseLexiconFiles, textFallbackHandler, textFamilyHandlers, utf8, type LexiconFiles, type NerModel } from '@antasar/mask-core';
 
 const ROOT = join(import.meta.dirname, '..');
 const at = process.argv.indexOf('--dir');
 const DIR = at > 0 ? process.argv[at + 1]! : join(import.meta.dirname, 'sense');
-const lex = new Lexicon(parseLexiconFiles(Object.fromEntries(LEXICON_FILES.map((f) => [f, readFileSync(join(ROOT, 'packages/core/data', f), 'utf8')]))));
+const lex = new Lexicon(parseLexiconFiles(Object.fromEntries(LEXICON_FILES.map((f) => [f, readFileSync(join(ROOT, 'packages/core/data', f), 'utf8')])) as LexiconFiles));
 let model: NerModel | undefined;
 if (!process.argv.includes('--no-model')) {
-  const { PiiModel, PrivacyFilter } = await import(join(ROOT, 'packages/model/src/index.ts'));
-  model = process.argv.includes('--pf')
-    ? await PrivacyFilter.load({ localModelPath: join(ROOT, 'models') + '/', device: 'cpu', dtype: 'q4' })
-    : await PiiModel.load({ localModelPath: join(ROOT, 'models') + '/' });
+  const { PiiModel } = await import(join(ROOT, 'packages/model/src/index.ts'));
+  model = await PiiModel.load({ localModelPath: join(ROOT, 'models') + '/' });
 }
 
 // what kind of value a marked span is, for the per-kind count
