@@ -69,7 +69,8 @@ function variantSource(s: string): string {
 
 /** Whole word, case-insensitive, with umlaut variants and an optional genitive ending. */
 function wordRegex(s: string): RegExp {
-  return new RegExp(`(?<![${L}])${variantSource(s)}(?:s|'s|’s|')?(?![${L}])`, 'iu');
+  // a two-letter part (Lo, Li, Ng) is searched as written: in any case it occurs inside garbled binary text
+  return new RegExp(`(?<![${L}])${variantSource(s)}(?:s|'s|’s|')?(?![${L}])`, s.length <= 2 ? 'u' : 'iu');
 }
 
 function fold(s: string): string {
@@ -157,12 +158,21 @@ function inBase64Run(v: string, at: number, len: number): boolean {
   return run.length >= 40 && /[a-z]/.test(run) && /[A-Z]/.test(run) && /\d/.test(run);
 }
 
-function findInHandles(ft: FileText, name: string): Hit | null {
+function findInHandles(ft: FileText, name: string, others: string[] = []): Hit | null {
   const n = fold(name);
   if (n.length < 3) return null;
+  // inside a longer handle the rest must be an initial or another part of the same name (mmueller, annamueller):
+  // "bert" inside the substitute "bertram" is chance
+  const rest = new Set(others.map(fold).filter((o) => o && o !== n));
+  const counts = (s: string) => {
+    const at = s.indexOf(n);
+    if (at < 0) return false;
+    const r = s.slice(0, at) + s.slice(at + n.length);
+    return r.length <= 2 || rest.has(r) || [...rest].some((o) => r === o.charAt(0) + o || r === o + o.charAt(0));
+  };
   for (const h of ft.handles) {
     const segs = asciiSlug(h.tok).split(/[._+-]+/);
-    if (segs.some((s) => s === n || (n.length >= 4 && s.includes(n)))) {
+    if (segs.some((s) => s === n || (n.length >= 4 && counts(s)))) {
       const v = ft.views[h.view] as string;
       return { needle: `${name} in ${h.tok}`, context: snippet(v, h.index, h.tok.length) };
     }
@@ -192,7 +202,7 @@ function checkPlanted(p: Planted, ft: FileText, truth: Index): Hit | null {
         if (h) return h;
       }
       for (const n of personNeedles(p, person)) {
-        const h = findRegex(ft, wordRegex(n), n) ?? findInHandles(ft, n);
+        const h = findRegex(ft, wordRegex(n), n) ?? findInHandles(ft, n, person ? [...nameParts(person.first), ...nameParts(person.last)] : []);
         if (h) return h;
       }
       return null;

@@ -198,11 +198,14 @@ export function App() {
     let out: FileSystemDirectoryHandle | undefined;
     if (toFolder) {
       try {
-        out = await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite', id: 'masked' });
+        const parent = await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite', id: 'masked' });
+        // always a new folder inside the chosen one: picking the source folder can never overwrite an original
+        const name = await freeFolderName(parent, `masked-${today()}`);
+        out = await parent.getDirectoryHandle(name, { create: true });
+        target.current = `${parent.name} / ${name}`;
       } catch {
         return;
       }
-      target.current = out.name;
     } else target.current = '';
     setProgress({});
     go('save');
@@ -809,6 +812,18 @@ function Ask({ q, n, total, onAnswer }: { q: Question; n: number; total: number;
       </div>
     </div>
   );
+}
+
+/** masked-2026-12-09, or masked-2026-12-09 (2) when that exists. */
+async function freeFolderName(parent: FileSystemDirectoryHandle, base: string): Promise<string> {
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? base : `${base} (${n})`;
+    try {
+      await parent.getDirectoryHandle(name);
+    } catch {
+      return name;
+    }
+  }
 }
 
 function AddName({ onAdd }: { onAdd: (text: string) => void }) {

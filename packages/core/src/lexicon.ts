@@ -77,7 +77,8 @@ export class Lexicon {
     for (const w of data.common ?? []) this.common.add(w.toLowerCase());
     for (const c of data.cities) this.cities.add(nameKey(c));
     for (const n of data.neverMask) this.never.add(n.trim().toLowerCase());
-    this.neverPhrases = data.neverMask.map((n) => n.trim()).filter((n) => /[^\p{L}\p{N}]/u.test(n));
+    // multi-part terms are protected as a whole; cities too, so a surname inside one stays (Limbach-Oberfrohna)
+    this.neverPhrases = [...data.neverMask.map((n) => n.trim()).filter((n) => /[^\p{L}\p{N}]/u.test(n)), ...data.cities.filter((c) => /[\s-]/.test(c))];
     const camel = new Set<string>();
     for (const n of data.neverMask) for (const w of n.split(/[^\p{L}\p{N}]+/u)) if (/\p{Ll}\p{Lu}/u.test(w)) camel.add(w.toLowerCase());
     this.camelWords = [...camel];

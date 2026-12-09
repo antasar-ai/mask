@@ -235,7 +235,7 @@ export class Masker {
         add(withGenitive(this.spellingsOf('last', t.text)), { kind: 'last', to, ambiguous: t.ambiguous });
       }
       for (const whole of this.reg.phrases.values()) {
-        // keep the particles, replace each name part: van den Berg → van den Moorbach
+        // the particles go with the name: van den Berg → Moorbach
         const to = this.subSurname(whole);
         if (!to) continue;
         if (!placeholder) add(withGenitive(spellings(whole)), { kind: 'last', to, ambiguous: false });
@@ -255,10 +255,11 @@ export class Masker {
         for (const d of org.distinctive) {
           const to = this.orgMap.get(nameKey(d));
           if (!to) continue;
-          // a frequent word (Stein, Delta) is only replaced as part of the full name; a rare one (Zeta) everywhere
-          if (this.lex.isCommonWord(d) && !this.lex.isLexiconName(d)) continue;
           if (d.length < 3) continue;
-          add(spellings(d), { kind: 'org', to, ambiguous: false });
+          // a frequent word (Plateau, Delta) alone is replaced as written and not after an article: "mit Plateau",
+          // "(Plateau)" are the company, "das Plateau" is not; a rare one (Zeta) everywhere
+          const common = this.lex.isCommonWord(d) && !this.lex.isLexiconName(d);
+          add(common ? [d] : spellings(d), { kind: 'org', to, ambiguous: common });
         }
         for (const dom of org.domains) {
           const label = dom.split('.').slice(0, -1).join('.');
@@ -407,17 +408,21 @@ export class Masker {
     return [...out];
   }
 
-  /** van Loon → van Moorbach, Middendorf-Hüls → Felsberg-Quellmann. Undefined if a part has no substitute. */
+  /**
+   * van Loon → Moorbach, dos Santos → Opitz, Middendorf-Hüls → Felsberg-Quellmann. The particle goes too: a kept
+   * "dos" or "Lo" next to a German substitute reads oddly and still tells where the person comes from.
+   * Undefined if a part has no substitute.
+   */
   private subSurname(whole: string): string | undefined {
     let ok = true;
     const to = whole.replace(/[\p{L}\p{M}'’]+/gu, (w, at: number) => {
       // a particle is never the last word: "Priya Das" has a surname, "van Loon" a particle
-      if (isParticle(w) && at + w.length < whole.length) return w;
+      if (isParticle(w) && at + w.length < whole.length) return '';
       const sub = this.lastMap.get(nameKey(w));
       if (!sub) ok = false;
       return sub ?? w;
     });
-    return ok ? to : undefined;
+    return ok ? to.replace(/\s+/g, ' ').replace(/^[\s-]+/, '').trim() : undefined;
   }
 
   private readsAsName(text: string, h: Hit<Rep>): boolean {
@@ -437,7 +442,7 @@ export class Masker {
     let newLocal = local;
     if (g.person && !this.lex.isRoleMailbox(local)) {
       const alias = this.aliases();
-      newLocal = local.replace(/[\p{L}]+/gu, (w) => {
+      const sub = (w: string) => {
         const k = nameKey(w);
         const to = alias.first.get(k) ?? alias.last.get(k) ?? this.customMap.get(k);
         if (to) return matchCase(asciiName(to), w);
@@ -445,7 +450,18 @@ export class Masker {
         const rest = w.length > 3 ? alias.last.get(nameKey(w.slice(1))) : undefined;
         if (rest) return matchCase(`${w.charAt(0)}${asciiName(rest)}`, w);
         return w;
-      });
+      };
+      // words at even places, separators between: bryan . dos - santos
+      const parts = local.split(/([^\p{L}]+)/u);
+      for (let i = 0; i < parts.length; i += 2) {
+        // the particle goes with the surname, as in names: bryan.dos-santos → bertram.opitz
+        if (isParticle(parts[i]!) && i + 2 < parts.length && alias.last.has(nameKey(parts[i + 2]!))) {
+          parts[i] = parts[i + 1] = '';
+          continue;
+        }
+        parts[i] = sub(parts[i]!);
+      }
+      newLocal = parts.join('');
       // an unknown local part may still be a name: replace it with a neutral token
       if (newLocal === local && !this.lex.isRoleMailbox(local) && /[a-z]{3,}/i.test(local)) newLocal = `person${(hash(`${this.seed}:${local.toLowerCase()}`) % 9000) + 1000}`;
     }

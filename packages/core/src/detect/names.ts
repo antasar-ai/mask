@@ -11,7 +11,7 @@ export interface ParsedName {
 
 const TITLES = /^(?:dr|prof|herr|herrn|frau|hr|fr|mr|mrs|ms|miss|dipl|ing|mag|mba|msc|bsc|ma|ba|rer|nat|med|phil|jur|oec|dr-ing|dipl-ing|dipl-kfm|sir|madame|monsieur|mme|m)$/i;
 /** Surname particles: von, van der, de la, bin. Written once; every rule that skips or keeps them uses this set. */
-export const PARTICLES = new Set(['von', 'van', 'de', 'der', 'den', 'zu', 'zum', 'zur', 'vom', 'di', 'da', 'del', 'della', 'la', 'le', 'ten', 'ter', 'dos', 'das', 'du', 'mc', 'al', 'el', 'bin', 'ibn']);
+export const PARTICLES = new Set(['von', 'van', 'de', 'der', 'den', 'zu', 'zum', 'zur', 'vom', 'di', 'da', 'del', 'della', 'dei', 'degli', 'dal', 'dalla', 'dello', 'lo', 'la', 'le', 'ten', 'ter', 'dos', 'das', 'du', 'mc', 'al', 'el', 'bin', 'ibn']);
 /** The particles as a regex alternation (lowercase, as written inside a name). */
 export const PARTICLE_ALT = [...PARTICLES].join('|');
 

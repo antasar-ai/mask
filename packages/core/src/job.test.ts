@@ -260,7 +260,8 @@ describe('surnames with particles', () => {
     const out = fromUtf8((await job.writeFile(file('b.txt', note)))!.bytes);
     expect(out).toContain('den Berg hinauf');
     expect(out).not.toContain('van den Berg das');
-    expect(out).toMatch(/van den \p{Lu}\p{L}+ das Team/u);
+    // the particles go with the name
+    expect(out).toMatch(/informiert \p{Lu}\p{L}+ das Team/u);
   });
 });
 
@@ -310,5 +311,31 @@ describe('model spans on ticket keys', () => {
     const out = job.getMasker().maskText(text);
     expect(out).toContain('PLM-748');
     expect(out).not.toContain('4711-883');
+  });
+});
+
+describe('Swiss and Austrian streets', () => {
+  it('replaces Limmatquai, Rossauer Lände and Lerchenfelder Gürtel with their numbers', async () => {
+    const text = 'Lieferadresse: Limmatquai 114, 8001 Zürich. Büro: Rossauer Lände 3, 1090 Wien. Lager: Lerchenfelder Gürtel 9.';
+    const { out } = await run([file('a.txt', text)]);
+    const o = [...out.values()][0]!;
+    for (const s of ['Limmatquai', 'Rossauer Lände', 'Lerchenfelder Gürtel']) expect(o).not.toContain(s);
+    expect(o).toContain('Zürich');
+  });
+});
+
+describe('a surname inside a city name', () => {
+  it('keeps Limbach-Oberfrohna while Herr Limbach is masked', async () => {
+    const { TEST_LEXICON } = await import('./testing.ts');
+    const lex = { ...TEST_LEXICON, cities: [...TEST_LEXICON.cities, 'Limbach-Oberfrohna'], surnames: [...TEST_LEXICON.surnames, { n: 'Limbach', w: false }] };
+    const { Lexicon } = await import('./lexicon.ts');
+    const job = new MaskJob(new Lexicon(lex as never), registry());
+    const text = 'Herr Limbach lädt nach Limbach-Oberfrohna ein.';
+    await job.scanFile(file('a.txt', text));
+    await job.classify(undefined);
+    job.skipQuestions();
+    const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
+    expect(out).toContain('Limbach-Oberfrohna');
+    expect(out).not.toMatch(/Herr Limbach/);
   });
 });
