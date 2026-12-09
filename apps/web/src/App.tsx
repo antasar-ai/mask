@@ -207,7 +207,9 @@ export function App() {
     setProgress({});
     go('save');
     setSaving(true);
-    send({ type: 'write', out, restore: keepRestore, restorePassword: password || undefined });
+    // ?writers=N sets the number of write workers (0: one thread), for timing and tests
+    const writers = new URLSearchParams(location.search).get('writers');
+    send({ type: 'write', out, restore: keepRestore, restorePassword: password || undefined, writers: writers ? Number(writers) : undefined });
   };
   const [saving, setSaving] = useState(false);
   useEffect(() => {

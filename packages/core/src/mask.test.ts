@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { readsAsInitialsStrictForTest as strict } from './mask.ts';
+import { Masker, readsAsInitialsStrictForTest as strict } from './mask.ts';
+import { Register } from './register.ts';
+import { testLexicon } from './testing.ts';
 
 // Initials that are also common abbreviations (PR, ML, CH) are replaced only where they clearly stand for a person.
 describe('initials that are also abbreviations', () => {
@@ -30,4 +32,17 @@ describe('initials that are also abbreviations', () => {
       expect(strict(text, i, i + ini.length)).toBe(want);
     });
   }
+});
+
+describe('made-up initials', () => {
+  it('use a third letter once every pair of letters is taken by real initials', () => {
+    const reg = new Register(testLexicon());
+    const L = 'BDFGHKLMNPRSTVWZ';
+    for (const a of L) for (const b of L) reg.initials.add(a + b);
+    const m = new Masker(reg, { groups: { person: true, org: true, address: true, ids: true, amount: false }, style: 'realistic', keepFirstNames: false, customWords: [] }, 'seed');
+    const subs = [...m.initialsMap.values()];
+    expect(subs.length).toBeGreaterThan(200);
+    expect(subs.every((s) => s.length === 3)).toBe(true);
+    expect(new Set(subs).size).toBe(subs.length);
+  });
 });

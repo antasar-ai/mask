@@ -129,6 +129,60 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
   expect(foreign, 'requests to other hosts').toEqual([]);
 });
 
+test('write workers write the same files as one thread', async ({ page }) => {
+  // a job picks a random masking seed: both runs get the same one through the scan message; the
+  // worker's answer says how many files the write workers wrote
+  await page.addInitScript(() => {
+    const Base = window.Worker;
+    window.Worker = class extends Base {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener('message', (e) => {
+          if (e.data?.type === 'written') (window as unknown as { writers: unknown }).writers = e.data.writers;
+        });
+      }
+      override postMessage(m: unknown, transfer?: unknown) {
+        const msg = m as { type?: string; options?: object };
+        super.postMessage(msg?.type === 'scan' ? { ...msg, options: { ...msg.options, seed: 'e2e-parity' } } : m, transfer as Transferable[]);
+      }
+    };
+  });
+  const dir = join(ROOT, 'fixtures-out/e2e-parity');
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const truth = JSON.parse(readFileSync(join(CORPUS, 'ground-truth.json'), 'utf8')) as { codenames: string[] };
+  const input = join(dir, 'input');
+  execFileSync('rsync', ['-a', '--exclude', 'ground-truth.json', `${CORPUS}/`, `${input}/`]);
+
+  const zips: string[] = [];
+  for (const writers of [0, 3]) {
+    await page.goto(`/?writers=${writers}`);
+    await page.getByTestId('folder-input').setInputFiles(input);
+    await page.getByPlaceholder('Phoenix, Nordstern').fill(truth.codenames.join(', '));
+    await expect(page.getByText(/cannot run the AI model/)).toBeVisible();
+    await page.getByRole('button', { name: 'Start scan' }).click();
+    const skip = page.getByRole('button', { name: /^Skip the questions/ });
+    await expect(page.getByRole('heading', { name: 'Check the preview' }).or(skip)).toBeVisible({ timeout: 180_000 });
+    if (await skip.isVisible()) await skip.click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download as ZIP' }).click();
+    zips.push(join(dir, `writers-${writers}.zip`));
+    await (await download).saveAs(zips.at(-1)!);
+    await expect(page.getByRole('heading', { name: 'Done. Your masked copy is ready.' })).toBeVisible({ timeout: 180_000 });
+    const stats = (await page.evaluate(() => (window as unknown as { writers: unknown }).writers)) as { started: number; wrote: number; retried: number };
+    console.log(`writers=${writers}: ${JSON.stringify(stats)}`);
+    expect(stats.started).toBe(writers);
+    if (writers) expect(stats.wrote).toBeGreaterThan(50);
+  }
+  // same entries in the same order, byte for byte
+  const compare = 'import sys, zipfile\na, b = (zipfile.ZipFile(p) for p in sys.argv[1:3])\nassert a.namelist() == b.namelist(), "entries differ"\ndiff = [n for n in a.namelist() if a.read(n) != b.read(n)]\nprint(len(a.namelist()), "entries,", len(diff), "differ", diff[:5])\nsys.exit(1 if diff else 0)';
+  const out = execFileSync('python3', ['-c', compare, ...zips], { encoding: 'utf8' });
+  console.log(`one thread and 3 write workers: ${out.trim()}`);
+  expect(Number(out.split(' ')[0])).toBeGreaterThan(50);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test('the page refuses to load anything from elsewhere', async ({ page }) => {
   const res = await page.goto('/');
   const csp = res!.headers()['content-security-policy'] ?? '';

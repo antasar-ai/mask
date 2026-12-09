@@ -44,3 +44,6 @@ declare const console: {
 
 declare function atob(data: string): string;
 declare function btoa(data: string): string;
+
+/** What postMessage does to a value; the write-worker tests use it to stand in for a worker. */
+declare function structuredClone<T>(value: T): T;

@@ -303,6 +303,61 @@ export class Register {
     const o = this.orgs.get(key);
     if (o) o.decision = 'keep';
   }
+
+  /**
+   * Everything writing reads, as plain data that survives postMessage. Map and Set order is kept: the
+   * masker hands out substitutes in that order (pairs by mentions, then insertion; streets, initials).
+   * File tallies and contexts are left out: they feed the review screen, never a written file.
+   */
+  snapshot(): RegisterSnapshot {
+    const token = ({ files: _f, contexts: _c, ...t }: NameToken): TokenData => ({ ...t, sources: new Set(t.sources), variants: new Set(t.variants) });
+    const org = ({ files: _f, contexts: _c, ...o }: OrgEntry): OrgData => ({ ...o, distinctive: [...o.distinctive], domains: new Set(o.domains), sources: new Set(o.sources) });
+    const lit = ({ files: _f, ...l }: LiteralEntry): LiteralData => ({ ...l });
+    const map = <A, B>(m: Map<string, A>, f: (a: A) => B) => new Map([...m].map(([k, v]) => [k, f(v)] as const));
+    return {
+      first: map(this.first, token),
+      last: map(this.last, token),
+      orgs: map(this.orgs, org),
+      literals: map(this.literals, lit),
+      pairs: map(this.pairs, (p) => ({ ...p })),
+      phrases: new Map(this.phrases),
+      initials: new Set(this.initials),
+      kept: new Set(this.kept),
+    };
+  }
+
+  /** A register for writing only, rebuilt from snapshot() in another worker. */
+  static fromSnapshot(lex: Lexicon, s: RegisterSnapshot): Register {
+    const r = new Register(lex);
+    const map = <A, B>(to: Map<string, B>, from: Map<string, A>, f: (a: A) => B) => {
+      for (const [k, v] of from) to.set(k, f(v));
+    };
+    map(r.first, s.first, (t) => ({ ...t, sources: new Set(t.sources), variants: new Set(t.variants), files: new FileTally(), contexts: [] }));
+    map(r.last, s.last, (t) => ({ ...t, sources: new Set(t.sources), variants: new Set(t.variants), files: new FileTally(), contexts: [] }));
+    map(r.orgs, s.orgs, (o) => ({ ...o, distinctive: [...o.distinctive], domains: new Set(o.domains), sources: new Set(o.sources), files: new FileTally(), contexts: [] }));
+    map(r.literals, s.literals, (l) => ({ ...l, files: new FileTally() }));
+    map(r.pairs, s.pairs, (p) => ({ ...p }));
+    for (const [k, v] of s.phrases) r.phrases.set(k, v);
+    for (const i of s.initials) r.initials.add(i);
+    for (const k of s.kept) r.kept.add(k);
+    return r;
+  }
+}
+
+type TokenData = Omit<NameToken, 'files' | 'contexts'>;
+type OrgData = Omit<OrgEntry, 'files' | 'contexts'>;
+type LiteralData = Omit<LiteralEntry, 'files'>;
+
+/** Register.snapshot(): structured-cloneable, insertion order kept. */
+export interface RegisterSnapshot {
+  first: Map<string, TokenData>;
+  last: Map<string, TokenData>;
+  orgs: Map<string, OrgData>;
+  literals: Map<string, LiteralData>;
+  pairs: Map<string, PairEntry>;
+  phrases: Map<string, string>;
+  initials: Set<string>;
+  kept: Set<string>;
 }
 
 function richer(a: string, b: string): boolean {

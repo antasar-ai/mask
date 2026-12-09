@@ -160,6 +160,10 @@ export class Masker {
         if (!f || !l || !strictOk(ini) || fromPairs.has(ini)) continue;
         fromPairs.set(ini, `${f.charAt(0)}${l.charAt(0)}`.toUpperCase());
       }
+      // made-up substitutes already taken, by length
+      const madeUp = new Map<number, number>();
+      const countMadeUp = (t: string) => void (MADE_UP_RE.test(t) && madeUp.set(t.length, (madeUp.get(t.length) ?? 0) + 1));
+      for (const t of taken) countMadeUp(t);
       for (const ini of new Set([...fromPairs.keys(), ...this.reg.initials])) {
         if (!strictOk(ini)) continue;
         // a follow-up job keeps the substitute of the restore file it was given
@@ -167,13 +171,16 @@ export class Masker {
         let to = before && !taken.has(before) ? before : fromPairs.get(ini);
         // a substitute must not be anyone's real initials, or masking twice would change it again
         if (!to || to === ini || taken.has(to)) {
-          const A = 'BDFGHKLMNPRSTVWZ';
+          // about a thousand people can take every pair of these 16 letters: then one letter more
+          let len = ini.length;
+          while ((madeUp.get(len) ?? 0) >= MADE_UP.length ** len) len++;
           for (let i = 0; ; i++) {
             const h = hash(`${this.seed}:ini:${ini}:${i}`);
-            to = Array.from({ length: ini.length }, (_, k) => A[(h >>> (k * 5)) % A.length]).join('');
+            to = Array.from({ length: len }, (_, k) => MADE_UP[(h >>> (k * 5)) % MADE_UP.length]).join('');
             if (to !== ini && !taken.has(to)) break;
           }
         }
+        if (!taken.has(to)) countMadeUp(to);
         taken.add(to);
         this.initialsMap.set(ini, to);
       }
@@ -525,6 +532,10 @@ function readsAsInitials(text: string, start: number, end: number): boolean {
   const after = text.slice(end, end + 3);
   return /(?:^|[(,:|;/–\-\t\n]|\s{2})\s*$/.test(start <= 3 ? `\n${before}` : before) || /^\s*(?:[),:|;/\t\n]|\s{2}|$)/.test(after);
 }
+
+/** Letters of made-up initials. */
+const MADE_UP = 'BDFGHKLMNPRSTVWZ';
+const MADE_UP_RE = /^[BDFGHKLMNPRSTVWZ]+$/;
 
 // Abbreviations that are often someone's initials too; masked in strict contexts only.
 const STRICT_OK = new Set('KG CH ML DL PR MS DR FR AL BL GL TL HL SM BA BG CW KW CC GF AD AM AP OT PO PM QA SE LK JF FB MA BR AK SC'.split(' '));
