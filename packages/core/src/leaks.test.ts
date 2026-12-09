@@ -1,0 +1,236 @@
+// Leak paths: register literals the masker must replace, header cells, column cues, Jira and Azure
+// DevOps identifiers, seeds, file names, system files.
+
+import { unzipSync, zipSync } from 'fflate';
+import { describe, expect, it } from 'vitest';
+import { fromUtf8, utf8 } from './formats/encoding.ts';
+import { contentTypes, NS, rels, XML_DECL, zipParts } from './formats/ooxml/testkit.ts';
+import { HandlerRegistry } from './formats/registry.ts';
+import { textFallbackHandler, textFamilyHandlers } from './formats/text-family.ts';
+import { xlsxHandler } from './formats/xlsx.ts';
+import { MaskJob, type JobFile, type JobOptions } from './job.ts';
+import { Lexicon } from './lexicon.ts';
+import { Masker } from './mask.ts';
+import { Register } from './register.ts';
+import { TEST_LEXICON, testLexicon } from './testing.ts';
+import type { NerModel } from './detect/classify.ts';
+
+const registry = () => new HandlerRegistry([xlsxHandler, ...textFamilyHandlers, textFallbackHandler]);
+const file = (path: string, data: string | Uint8Array): JobFile => {
+  const bytes = typeof data === 'string' ? utf8(data) : data;
+  return { path, size: bytes.length, read: async () => bytes };
+};
+
+async function run(files: JobFile[], opts: Partial<JobOptions> = {}, model?: NerModel, lex = testLexicon()) {
+  const job = new MaskJob(lex, registry(), { seed: 'test', ...opts });
+  for (const f of files) await job.scanFile(f);
+  await job.classify(model);
+  job.skipQuestions();
+  const out = new Map<string, Uint8Array>();
+  for (const f of files) {
+    const r = await job.writeFile(f);
+    if (r) out.set(r.path, r.bytes);
+  }
+  const text = (p: string) => fromUtf8(out.get(p)!);
+  return { job, out, text };
+}
+
+const groups = { person: true, org: true, address: true, ids: true, amount: false };
+const masker = (reg: Register) => new Masker(reg, { groups, style: 'realistic', keepFirstNames: false, customWords: [] }, 'test');
+
+describe('register literals', () => {
+  it('replaces phones, IDs, IBANs and secrets that only the model or a context found, everywhere', () => {
+    const reg = new Register(testLexicon());
+    reg.addLiteral('phone', '1715551234', 'a');
+    reg.addLiteral('id', 'X7-99812', 'a');
+    reg.addLiteral('secret', 'hunter2hunter', 'a');
+    reg.addLiteral('iban', 'DE00 1234 5678 9012', 'a');
+    const m = masker(reg);
+    expect(m.maskText('Ruf an: 1715551234. Ausweis x7-99812, Kennwort hunter2hunter, Konto DE00 1234 5678 9012.')).toBe(
+      'Ruf an: [phone]. Ausweis [id], Kennwort [secret], Konto [iban].',
+    );
+    // a number inside a longer number is another number; short numbers are not replaced everywhere
+    expect(m.maskText('Auftrag 917155512345')).toBe('Auftrag 917155512345');
+    reg.addLiteral('id', '4711', 'a');
+    expect(masker(reg).maskText('Kostenstelle 4711')).toBe('Kostenstelle 4711');
+  });
+
+  it('puts the literals into the raw sweep', async () => {
+    const { rawSweep } = await import('./sweep.ts');
+    const reg = new Register(testLexicon());
+    reg.addLiteral('id', 'X7-99812', 'a');
+    expect(rawSweep(utf8('<p>Ausweis X7-99812</p>'), masker(reg).sweep).map((l) => l.text)).toEqual(['X7-99812']);
+  });
+
+  it('masks Jira and Azure DevOps identifiers; mentions get the substitute name', async () => {
+    const acc = '5b10a2:844c2a3e-1a2b-4c5d-8e9f-0123456789ab';
+    const json = JSON.stringify({
+      issues: [
+        {
+          key: 'PHX-7',
+          fields: {
+            assignee: { self: `https://x.atlassian.net/rest/api/2/user?accountId=${acc}`, accountId: acc, displayName: 'Anna Müller', avatarUrls: { '48x48': `https://avatar.example/${acc}/48` } },
+            reporter: { self: 'https://jira.local/rest/api/2/user?username=rzimm', name: 'rzimm', key: 'JIRAUSER10101', displayName: 'Rolf Zimmermann', avatarUrls: { '48x48': 'https://jira.local/secure/useravatar?ownerId=rzimm&avatarId=1' } },
+            comment: { comments: [{ body: `[~accountid:${acc}] bitte prüfen, [~rzimm] auch. JIRAUSER10101 hat es gesehen.` }] },
+          },
+        },
+      ],
+    });
+    const ado = JSON.stringify({
+      fields: {
+        'System.AssignedTo': {
+          displayName: 'Sabine Brandt',
+          uniqueName: 'HELIX\\sbrandt',
+          id: '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0',
+          descriptor: 'aad.MDAwMDAwMDAtMDAwMC04ODg4LTAwMDAtMDAwMDAwMDAwMDAw',
+          imageUrl: 'https://dev.azure.com/org/_apis/GraphProfile/MemberAvatars/aad.MDAwMDAwMDAtMDAwMC04ODg4LTAwMDAtMDAwMDAwMDAwMDAw',
+        },
+        'System.Description': '<div><a href="#" data-vss-mention="version:2.0,0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0">@Katrin Lehmann</a> bitte freigeben</div>',
+      },
+    });
+    const csv = `Issue key,Comment\nPHX-8,"25/Jan/26 11:09 AM;${acc};Feedback kommt"\n`;
+    const { text } = await run([file('jira.json', json), file('ado.json', ado), file('jira.csv', csv)]);
+    const all = text('jira.json') + text('ado.json') + text('jira.csv');
+    for (const leak of [acc, 'rzimm', 'JIRAUSER10101', 'sbrandt', '0f1e2d3c-4b5a', 'aad.MDAw', 'Katrin', 'Lehmann', 'Müller', 'Zimmermann']) expect(all, leak).not.toContain(leak);
+    expect(text('jira.json')).toContain('[~accountid:[id]]');
+    expect(text('jira.json')).toContain('"key": "PHX-7"'.replace(': ', ':'));
+    // the mention keeps its markup and reads as a person
+    expect(text('ado.json')).toMatch(/>@\p{Lu}\p{L}+ \p{Lu}\p{L}+<\/a>/u);
+    expect(text('jira.csv')).toContain('25/Jan/26 11:09 AM;[id];Feedback kommt');
+  });
+});
+
+describe('header cells and column cues', () => {
+  it('finds names in a header row', async () => {
+    const csv = 'Aufgabe;Anna Lehmann;Rolf Zimmermann\nTestdaten;x;\nAbnahme;;x\n';
+    const { text } = await run([file('matrix.csv', csv)]);
+    expect(text('matrix.csv')).not.toMatch(/Lehmann|Zimmermann/);
+    expect(text('matrix.csv')).toMatch(/^Aufgabe;/);
+  });
+
+  it('replaces values under staff number, phone, birth date and IBAN headers, also bare digits', async () => {
+    const csv = 'Name;Personalnummer;Telefon;Geburtsdatum;Konto;Stunden\nAnna Lehmann;4711;1715551234;12.03.1985;DE00123456781234;1715551234\n';
+    const { text } = await run([file('team.csv', csv)]);
+    const row = text('team.csv').split('\n')[1]!;
+    expect(row).toMatch(/;\[id\];\[phone\];\[date\];\[iban\];\[phone\]$/);
+    // ordinary numbers elsewhere stay
+    const other = await run([file('budget.csv', 'Posten;Betrag\nLizenzen;4711\n')]);
+    expect(other.text('budget.csv')).toContain('4711');
+  });
+
+  it('replaces numeric Excel cells under a phone header', async () => {
+    const str = (r: string, t: string) => `<c r="${r}" t="inlineStr"><is><t>${t}</t></is></c>`;
+    const sheet = `${XML_DECL}<worksheet xmlns="${NS.x}"><sheetData><row r="1">${str('A1', 'Name')}${str('B1', 'Mobil')}${str('C1', 'Stunden')}</row><row r="2">${str('A2', 'Anna Lehmann')}<c r="B2"><v>1715551234</v></c><c r="C2"><v>38</v></c></row></sheetData></worksheet>`;
+    const xlsx = zipParts({
+      '[Content_Types].xml': contentTypes({ 'xl/workbook.xml': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml', 'xl/worksheets/sheet1.xml': 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml' }),
+      '_rels/.rels': rels([{ id: 'rId1', type: 'officeDocument', target: 'xl/workbook.xml' }]),
+      'xl/workbook.xml': `${XML_DECL}<workbook xmlns="${NS.x}" xmlns:r="${NS.r}"><sheets><sheet name="Team" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      'xl/_rels/workbook.xml.rels': rels([{ id: 'rId1', type: 'worksheet', target: 'worksheets/sheet1.xml' }]),
+      'xl/worksheets/sheet1.xml': sheet,
+    });
+    const { out, job } = await run([file('team.xlsx', xlsx)]);
+    expect(job.files.get('team.xlsx')?.status).toBe('written');
+    const written = fromUtf8(unzipSync(out.get('team.xlsx')!)['xl/worksheets/sheet1.xml']!);
+    expect(written).not.toContain('1715551234');
+    expect(written).toContain('[phone]');
+    expect(written).toContain('<v>38</v>');
+  });
+});
+
+describe('English possessives', () => {
+  it('register the base name; the masker keeps the possessive', async () => {
+    const silent: NerModel = { id: 'silent', detect: async (texts) => texts.map(() => []) };
+    const text = "Papadakis is out. Papadakis's team takes over. Anna Lehmann's review is done.";
+    const { job, text: out } = await run([file('a.txt', text)], {}, silent);
+    expect([...job.reg.last.keys()].filter((k) => k.includes("'"))).toEqual([]);
+    const masked = out('a.txt');
+    const m = /^(\p{Lu}\p{Ll}+) is out\. (\p{Lu}\p{Ll}+)'s team takes over\. \p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+'s review/u.exec(masked);
+    expect(m, masked).not.toBeNull();
+    expect(m![1]).toBe(m![2]);
+    expect(masked).not.toMatch(/Papadakis|Lehmann/);
+  });
+});
+
+describe('month abbreviations in dates', () => {
+  it('are no name candidates and are not replaced', async () => {
+    const lex = new Lexicon({ ...TEST_LEXICON, firstNames: [...TEST_LEXICON.firstNames, { n: 'Jan', g: 'm' }] });
+    const csv = 'Key,Created,Comment\nPHX-1,25/Jan/26 11:09,Jan Lehmann prüft das am 3. Jan 2026\nPHX-2,03-Mar-2026,Mar 5 2026 erledigt\n';
+    const { job, text } = await run([file('jira.csv', csv)], {}, undefined, lex);
+    expect([...job.scanner.candidates.keys()]).not.toContain('mar');
+    expect(job.scanner.candidates.get('jan')?.mentions ?? 0).toBeLessThanOrEqual(1);
+    const out = text('jira.csv');
+    expect(out).toContain('25/Jan/26 11:09');
+    expect(out).toContain('3. Jan 2026');
+    expect(out).not.toContain('Jan Lehmann');
+  });
+});
+
+describe('seed', () => {
+  const csv = 'Name,Rolle\nAnna Lehmann,PL\nRolf Zimmermann,Architekt\n';
+  const subs = async (opts: Partial<JobOptions>) => {
+    const job = new MaskJob(testLexicon(), registry(), opts);
+    await job.scanFile(file('a.csv', csv));
+    await job.classify(undefined);
+    return { job, text: job.getMasker().maskText('Anna Lehmann, Rolf Zimmermann') };
+  };
+
+  it('is random per job, and taken from the restore file of an earlier job', async () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++) seen.add((await subs({})).text);
+    expect(seen.size).toBeGreaterThan(1);
+    const first = await subs({});
+    const data = first.job.restoreData();
+    expect(data.seed).toBe(first.job.seed);
+    const again = await subs({ previous: data.entries, previousSeed: data.seed });
+    expect(again.text).toBe(first.text);
+  });
+});
+
+describe('file and folder names', () => {
+  it('masks a surname glued into a file name and keeps the separators', async () => {
+    const team = file('team.csv', 'Name\nAnna Lehmann\n');
+    const { job } = await run([team, file('Protokolle/BerichtLehmann_2026.txt', 'x'), file('AzureDevOps_workitems.txt', 'y')]);
+    const out = job.files.get('Protokolle/BerichtLehmann_2026.txt')!.outPath!;
+    expect(out).toMatch(/^Protokolle\/Bericht\p{Lu}\p{Ll}+_2026\.txt$/u);
+    expect(out).not.toContain('Lehmann');
+    expect(job.files.get('AzureDevOps_workitems.txt')!.outPath).toBe('AzureDevOps_workitems.txt');
+  });
+
+  it('does not split product words that are never masked', async () => {
+    const lex = new Lexicon({ ...TEST_LEXICON, firstNames: [...TEST_LEXICON.firstNames, { n: 'Dev', g: 'm' }], neverMask: [...TEST_LEXICON.neverMask, 'Azure DevOps', 'DevOps'] });
+    const { job } = await run([file('03 Azure DevOps/AzureDevOps_export.txt', 'Die Pipeline läuft.'), file('DevOpsPlan.txt', 'z')], {}, undefined, lex);
+    // the file names do not make "Dev" a name
+    expect(job.reg.first.has('dev')).toBe(false);
+    expect(job.scanner.candidates.has('dev')).toBe(false);
+    expect(job.files.get('03 Azure DevOps/AzureDevOps_export.txt')!.outPath).toBe('03 Azure DevOps/AzureDevOps_export.txt');
+    expect(job.files.get('DevOpsPlan.txt')!.outPath).toBe('DevOpsPlan.txt');
+  });
+
+  it('scans each folder once', async () => {
+    const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
+    for (let i = 0; i < 50; i++) await job.scanFile(file(`Lehmann/n${i}.txt`, 'x'));
+    expect(job.scanner.candidates.get('lehmann')?.mentions).toBe(1);
+  });
+
+  it('skips system files at top level', async () => {
+    const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
+    for (const p of ['.DS_Store', 'a/Thumbs.db', 'a/desktop.ini', '__MACOSX/a/._x.txt', 'a/._notes.txt']) {
+      const r = await job.scanFile(file(p, 'x'));
+      expect(r.reason, p).toBe('system');
+    }
+    expect(job.summary().reasons).toEqual({ system: 5 });
+  });
+
+  it('leaves system files out of ZIPs and never lets a renamed entry overwrite another', async () => {
+    const team = file('team.csv', 'Name\nAnna Lehmann\n');
+    // the substitute Lehmann gets with this seed, written in lower case: a later entry that is not renamed
+    const probe = new MaskJob(testLexicon(), registry(), { seed: 'test' });
+    await probe.scanFile(team);
+    await probe.classify(undefined);
+    const sub = probe.getMasker().maskText('Lehmann').toLowerCase();
+    const zip = zipSync({ '.DS_Store': utf8('Lehmann'), '__MACOSX/._a.txt': utf8('x'), 'docs/._a.txt': utf8('x'), 'docs/a.txt': utf8('ok'), 'Lehmann.txt': utf8('1'), [`${sub}.txt`]: utf8('2') });
+    const { out } = await run([team, file('pack.zip', zip)]);
+    const names = Object.keys(unzipSync(out.get('pack.zip')!));
+    expect(names.sort()).toEqual([`${sub}.txt`, 'docs/a.txt', `${sub.charAt(0).toUpperCase()}${sub.slice(1)} (2).txt`].sort());
+  });
+});

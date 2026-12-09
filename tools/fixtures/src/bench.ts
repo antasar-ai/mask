@@ -108,7 +108,8 @@ if (useModel) {
 }
 
 // The user types the project codenames into "Also mask these words".
-const job = new MaskJob(lex, new HandlerRegistry(handlers), { threshold, customWords: truth.codenames ?? [], detection: model ? 'thorough' : 'basic' });
+// a fixed masking seed, so two runs on the same corpus write the same output
+const job = new MaskJob(lex, new HandlerRegistry(handlers), { seed: `bench-${seed}`, threshold, customWords: truth.codenames ?? [], detection: model ? 'thorough' : 'basic' });
 const jobFile = (path: string) => {
   const full = join(corpus, path);
   return { path, size: statSync(full).size, read: async () => new Uint8Array(readFileSync(full)) };
@@ -141,7 +142,7 @@ writeFileSync(join(ROOT, `fixtures-out/restore-s${seed}-x${scale}.json`), await 
 
 const s = job.summary();
 console.log(`\nfiles ${s.files}: ${s.written} written, ${s.skipped} skipped ${JSON.stringify(s.reasons)}`);
-for (const f of job.files.values()) if (f.status === 'skipped' && f.reason !== 'image' && f.reason !== 'video') console.log(`  skipped ${f.path}: ${f.reason} ${f.detail ?? ''}`.slice(0, 200));
+for (const f of job.files.values()) if (f.status === 'skipped' && f.reason !== 'image' && f.reason !== 'video' && f.reason !== 'system') console.log(`  skipped ${f.path}: ${f.reason} ${f.detail ?? ''}`.slice(0, 200));
 console.log(`found: ${s.people} people (${s.firstNames} first names, ${s.surnames} surnames), ${s.companies} companies, ${JSON.stringify(s.literals)}`);
 
 const report = await leakCheck({ truth: join(corpus, 'ground-truth.json'), out, map: pathMap });

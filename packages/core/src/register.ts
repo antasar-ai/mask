@@ -3,9 +3,9 @@
 // two global maps (first → first, surname → surname) make replacement consistent without merging people.
 
 import type { Lexicon } from './lexicon.ts';
-import { PARTICLES } from './detect/names.ts';
+import { isParticle } from './detect/names.ts';
 import { nameKey } from './text/normalize.ts';
-import type { SegmentKind } from './types.ts';
+import type { MaskGroup, SegmentKind } from './types.ts';
 
 export type Decision = 'mask' | 'keep' | 'ask';
 export type Source =
@@ -79,7 +79,18 @@ export interface OrgEntry {
   answered?: boolean;
 }
 
-export type LiteralType = 'email' | 'phone' | 'iban' | 'id' | 'secret' | 'address' | 'custom';
+export type LiteralType = 'email' | 'phone' | 'iban' | 'id' | 'secret' | 'date' | 'address' | 'custom';
+
+/** Literals the masker replaces by a placeholder wherever they occur, and the group that switches them on. */
+export const PLACEHOLDER_GROUP: Partial<Record<LiteralType, MaskGroup>> = { phone: 'person', date: 'person', iban: 'ids', id: 'ids', secret: 'ids' };
+
+/** Long enough to replace wherever it occurs: 4 letters or digits, and 6 digits for a bare number.
+ * Shorter values are replaced only in their own cell (a staff number 4711 under "Personalnummer"). */
+export function replaceEverywhere(text: string): boolean {
+  const alnum = text.replace(/[^\p{L}\p{N}]/gu, '');
+  if (alnum.length < 4) return false;
+  return /\p{L}/u.test(alnum) || alnum.length >= 6;
+}
 
 export interface LiteralEntry {
   key: string;
@@ -121,12 +132,17 @@ export class Register {
   }
 
   addName(first: string | undefined, last: string | undefined, source: Source, confidence: number, ctx?: Context) {
+    // "Anna Papadakis's team": the surname is Papadakis
+    if (last) last = last.trim().replace(/['’]s$/, '');
+    else if (first) first = first.trim().replace(/['’]s$/, '');
     const paired = !!(first && last);
     const f = first ? this.addToken(first, 'first', source, confidence, ctx, paired) : undefined;
     // multi-part surnames ("van der Berg", "Müller-Lüdenscheidt") are kept whole and per part
     let l: NameToken | undefined;
     if (last) {
-      const bare = last.split(' ').filter((t) => !/^(von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)$/i.test(t)).join(' ');
+      // particles are dropped, but never the last word ("Priya Das", "Linh Le")
+      const words = last.trim().split(/\s+/);
+      const bare = words.filter((t, i) => i === words.length - 1 || !isParticle(t)).join(' ');
       const parts = bare.split(/[\s-]+/).filter((p) => p.length > 1);
       for (const part of parts) l = this.addToken(part, 'last', source, confidence, ctx, paired) ?? l;
       // the whole surname as written, so "van den Berg" is replaced even though "den Berg" reads as a word
@@ -144,12 +160,13 @@ export class Register {
   }
 
   addToken(text: string, role: 'first' | 'last', source: Source, confidence: number, ctx?: Context, paired = false): NameToken | undefined {
-    const t = text.trim().replace(/[.,;:]+$/, '');
+    // an English possessive is the name itself: Papadakis's → Papadakis
+    const t = text.trim().replace(/[.,;:]+$/, '').replace(/['’]s$/, '');
     if (t.length < 2 || /\d/.test(t)) return undefined;
     const key = nameKey(t);
     if (this.kept.has(key) || this.lex.isNeverMask(t) || this.lex.isHonorific(t) || this.lex.isLegalForm(t)) return undefined;
     // von, de, van are parts of a surname, never a name of their own (a first name like "Al" stays possible)
-    if (PARTICLES.has(t.toLowerCase()) && !(role === 'first' && /^\p{Lu}/u.test(t) && this.lex.firstGender(t))) return undefined;
+    if (isParticle(t) && !(role === 'first' && /^\p{Lu}/u.test(t) && this.lex.firstGender(t))) return undefined;
     // a city name is a surname only with strong evidence: Herr Eschenbach, Rami von Eschenbach
     if (this.lex.isCity(t) && !(confidence >= 0.9 || (paired && confidence >= 0.8))) return undefined;
     const map = role === 'first' ? this.first : this.last;
@@ -220,6 +237,14 @@ export class Register {
     e.mentions++;
     e.files.add(path);
     return e;
+  }
+
+  /** Phones, IDs, IBANs, secrets and dates that the masker replaces wherever they occur. */
+  maskedLiterals(groups: Record<MaskGroup, boolean>): LiteralEntry[] {
+    return [...this.literals.values()].filter((l) => {
+      const g = PLACEHOLDER_GROUP[l.type];
+      return !!g && groups[g] && l.decision !== 'keep' && replaceEverywhere(l.text);
+    });
   }
 
   /** Tokens and orgs to mask. Ask means mask unless the user says otherwise. */

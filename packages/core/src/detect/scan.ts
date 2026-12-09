@@ -6,7 +6,8 @@ import type { Context, Register, Source } from '../register.ts';
 import { SOURCE_CONFIDENCE } from '../register.ts';
 import { isAllCaps, isCapitalized, nameKey } from '../text/normalize.ts';
 import type { Segment, SegmentKind } from '../types.ts';
-import { parsePersonName, parseUsername, PARTICLES, splitPeople } from './names.ts';
+import { cueValue, fieldCue, trackerIdField } from './cues.ts';
+import { PARTICLE_ALT, parsePersonName, parseUsername, PARTICLES, splitCamel, splitPeople } from './names.ts';
 import { EMAIL_RE, findPatterns, splitEmail } from './patterns.ts';
 
 export interface Candidate {
@@ -64,7 +65,7 @@ const ORG_META = /^(company|organization|organisation|firma)$/i;
 
 const CAP = String.raw`\p{Lu}[\p{L}\p{M}'’]*[\p{L}\p{M}]`;
 const CAPH = String.raw`${CAP}(?:-${CAP})*`;
-const PART = String.raw`(?:von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)`;
+const PART = String.raw`(?:${PARTICLE_ALT})`;
 
 const HONORIFIC_RE = new RegExp(
   String.raw`(?<![\p{L}])(Herrn?|Frau|Hr\.|Fr\.|Mr\.?|Mrs\.?|Ms\.?|Miss|Dr\.|Prof\.)((?:\s+(?:Dr\.|Prof\.|Dipl\.-\p{L}+\.?|Ing\.|med\.|rer\.\s?nat\.))*)\s+(${CAPH})((?:\s+${PART})*\s+${CAPH})?`,
@@ -79,6 +80,26 @@ const CLOSING_RE = /(?:^|\n)[ \t]*(?:(?:viele|beste|liebe|freundliche|herzliche|
 const NAME_SHAPE_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH})((?:\s+${PART})*)\s+(${CAPH})(?![\p{L}\p{M}])`, 'gu');
 const MENTION_RE = /(?<![\p{L}\p{N}@.])@([\p{L}][\p{L}\p{M}._-]{1,40}[\p{L}])/gu;
 const JIRA_MENTION_RE = /\[~(?:accountid:)?([^\]\s]{2,80})\]/g;
+// Azure DevOps: <a href="#" data-vss-mention="version:2.0,<guid>">@Anna Schmidt</a>
+const ADO_MENTION_RE = /data-vss-mention=[^>]*>\s*@([^<]{2,80})<\/a>/gi;
+
+// A month abbreviation inside a date is not a name: 25/Jan/26 11:09, 03-Mar-2026, Jan 5, 2026, 5. Mai 2026
+const MONTH = String.raw`(?:Jan|Feb|M[äa]r|Mrz|Apr|Mai|May|Jun|Jul|Aug|Sept?|Okt|Oct|Nov|De[zc])`;
+const DATE_MONTH_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?:\d{1,2}[/-](${MONTH})[/-]\d{2,4}|\d{1,2}\.?\s?(${MONTH})\.?\s?\d{2,4}|(${MONTH})\.?\s\d{1,2}(?:st|nd|rd|th)?,?\s\d{4})(?![\p{L}])`,
+  'gu',
+);
+
+/** Start offsets of month abbreviations that sit inside a date shape. */
+export function monthsInDates(text: string): Set<number> {
+  const out = new Set<number>();
+  if (!/\d/.test(text)) return out;
+  for (const m of text.matchAll(DATE_MONTH_RE)) {
+    const mon = m[1] ?? m[2] ?? m[3]!;
+    out.add(m.index + m[0].indexOf(mon));
+  }
+  return out;
+}
 const LASTFIRST_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH}),\s+(${CAP})(?![\p{L}\p{M}])`, 'gu');
 const STREET_RE = new RegExp(
   String.raw`(?<![\p{L}\p{M}])((?:\p{Lu}[\p{L}\p{M}.-]*(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad|markt|graben|wall|stieg|promenade|landstraße|landstrasse))|(?:(?:Am|An der|An den|Auf der|Auf dem|Im|In der|In den|Unter den|Zum|Zur|Hinter der|Vor dem)\s+\p{Lu}[\p{L}\p{M}-]+))\s+(\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?)(?![\p{L}\p{N}])`,
@@ -115,7 +136,9 @@ export class Scanner {
 
   segment(seg: Segment, path: string) {
     const text = seg.text;
-    if (!text || !/\p{L}/u.test(text)) return;
+    if (!text) return;
+    if (this.cued(seg, path)) return;
+    if (!/\p{L}/u.test(text)) return;
     this.segments++;
     const kind = seg.ctx.kind;
     const ctxAt = (at: number): Context => windowContext(text, at, path, kind, seg.ctx.field);
@@ -139,7 +162,8 @@ export class Scanner {
       else if (cls === 'last' && /^\p{L}[\p{L}\p{M}' -]{1,40}$/u.test(text.trim())) this.reg.addName(undefined, text.trim(), 'field', 0.95, ctxAt(0));
       else if (cls === 'org') this.orgValue(text, ctxAt(0));
     }
-    if (kind === 'header-cell' || kind === 'json-key') return;
+    // a header cell gets no field rules, but may hold names ("Aufgabe;Anna Schmidt;Jonas Weber")
+    if (kind === 'json-key') return;
 
     this.runningText(text, ctxAt);
     this.collectCandidates(text, ctxAt, path);
@@ -149,10 +173,34 @@ export class Scanner {
     }
   }
 
+  /** A value under a staff-number, phone, birth-date or IBAN header (bare digits too), or a Jira or
+   * Azure DevOps user ID field: registered as a literal, which the masker replaces wherever it occurs. */
+  private cued(seg: Segment, path: string): boolean {
+    const { kind, field } = seg.ctx;
+    if (!field || (kind !== 'cell' && kind !== 'json-value' && kind !== 'attribute')) return false;
+    const v = seg.text.trim();
+    const cue = fieldCue(field);
+    if (cue && cueValue(cue, v)) {
+      this.reg.addLiteral(cue, v, path);
+      if (cue === 'id' && /^[\p{L}._-]+$/u.test(v)) {
+        const p = parseUsername(v, this.lex);
+        if (p?.first && p.last) this.reg.addName(p.first, p.last, 'field', SOURCE_CONFIDENCE.field, windowContext(seg.text, 0, path, kind, field));
+      }
+      return true;
+    }
+    if (kind === 'json-value' && trackerIdField(field, v)) {
+      this.reg.addLiteral('id', v, path);
+      // CONTOSO\amueller: the user name alone occurs too
+      if (v.includes('\\')) this.reg.addLiteral('id', v.slice(v.lastIndexOf('\\') + 1), path);
+      return true;
+    }
+    return false;
+  }
+
   /** File and folder names: tokens split at _ - . and spaces become candidates; known names are registered weakly. */
   fileName(name: string, path: string) {
     const base = name.replace(/\.[A-Za-z0-9]{1,5}$/, '');
-    const spaced = base.replace(/[_.]+/g, ' ').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2');
+    const spaced = splitCamel(base.replace(/[_.]+/g, ' '), this.lex);
     this.segment({ text: spaced, loc: 'file-name', ctx: { kind: 'file-name' } }, path);
   }
 
@@ -265,6 +313,10 @@ export class Scanner {
       const p = /[._]/.test(u) ? parseUsername(u, lex) : lex.firstGender(u) ? { first: u } : lex.isSurname(u) ? { last: u } : undefined;
       if (p) reg.addName(p.first, p.last, 'mention', SOURCE_CONFIDENCE.mention, ctxAt(m.index));
     }
+    for (const m of text.matchAll(ADO_MENTION_RE)) {
+      const p = parsePersonName(m[1]!.trim(), lex);
+      if (p) reg.addName(p.first, p.last, 'mention', SOURCE_CONFIDENCE.mention, ctxAt(m.index));
+    }
     for (const m of text.matchAll(JIRA_MENTION_RE)) {
       const v = m[1]!;
       if (/^[0-9a-f:-]{12,}$/i.test(v)) reg.addLiteral('id', v, ctxAt(m.index).path);
@@ -325,9 +377,10 @@ export class Scanner {
 
   private collectCandidates(text: string, ctxAt: (at: number) => Context, path: string) {
     const lex = this.lex;
+    const months = monthsInDates(text);
     for (const m of text.matchAll(TOKEN_RE)) {
-      let t = m[1]!;
-      if (t.length < 3) continue;
+      let t = m[1]!.replace(/['’]s$/, ''); // Papadakis's → Papadakis
+      if (t.length < 3 || months.has(m.index)) continue;
       if (isAllCaps(t)) {
         if (!lex.isLexiconName(t)) continue;
         t = t.charAt(0) + t.slice(1).toLowerCase();
