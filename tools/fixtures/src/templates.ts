@@ -183,8 +183,19 @@ export function issueSummary(c: Ctx): string {
   return c.rng.pick(c.de ? SUMMARY_DE : SUMMARY_EN)(c);
 }
 
+/** A Jira Cloud account ID, planted as type id (resolve it with c.t). */
 export function accountId(c: Ctx): string {
-  return `${c.rng.hex(6)}:${c.rng.hex(8)}-${c.rng.hex(4)}-${c.rng.hex(4)}-${c.rng.hex(4)}-${c.rng.hex(12)}`;
+  return c.id('', `${c.rng.hex(6)}:${c.rng.hex(8)}-${c.rng.hex(4)}-${c.rng.hex(4)}-${c.rng.hex(4)}-${c.rng.hex(12)}`);
+}
+
+/** An Azure DevOps identity GUID, planted as type id. */
+export function guid(c: Ctx, rng = c.rng): string {
+  return c.id('', `${rng.hex(8)}-${rng.hex(4)}-${rng.hex(4)}-${rng.hex(4)}-${rng.hex(12)}`);
+}
+
+/** An Azure DevOps @mention as the web UI stores it in HTML fields. */
+export function adoMention(c: Ctx, p: Person, rng = c.rng): string {
+  return `<a href="#" data-vss-mention="version:2.0,${guid(c, rng)}">@${c.p('full', p)}</a>`;
 }
 
 export function jiraComment(c: Ctx, mention: Person): string {

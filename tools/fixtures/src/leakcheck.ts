@@ -188,7 +188,8 @@ function checkPlanted(p: Planted, ft: FileText, truth: Index): Hit | null {
     }
     case 'phone': {
       const person = truth.people.get(p.entity);
-      const digits = person?.phoneDigits ?? p.value.replace(/\D/g, '');
+      // a bare number (an Excel cell that lost its leading zero) is searched as written
+      const digits = /^\d+$/.test(p.value) ? p.value : (person?.phoneDigits ?? p.value.replace(/\D/g, ''));
       const run = ft.phoneRuns.find((r) => r.includes(digits));
       if (!run) return null;
       // locate a readable context: the last 4 digits
@@ -355,7 +356,8 @@ export async function leakCheck(opts: LeakCheckOptions): Promise<LeakReport> {
     report.summary.checkedFiles++;
     const bytes = new Uint8Array(readFileSync(join(outRoot, outPath)));
     const ft = prepare(extractViews(bytes, basename(outPath)));
-    const pathText = prepare([outPath, outPath.replace(/[_-]+/g, ' ')]);
+    // glued words are split as a reader would: ProtokollMueller
+    const pathText = prepare([outPath, outPath.replace(/[_-]+/g, ' '), outPath.replace(/[_-]+/g, ' ').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')]);
     for (const p of f.planted) {
       // File-name values in the file's own path are checked against the output path; attachment and ZIP entry
       // names live inside the file and are checked against its content.

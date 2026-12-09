@@ -10,6 +10,8 @@ import { Rng } from './rng.ts';
 import {
   accountId,
   actionItem,
+  adoMention,
+  guid,
   issueDescription,
   issueSummary,
   jiraComment,
@@ -333,7 +335,7 @@ async function jira(k: Corpus, nCsv: number, nJson: number, nAdo: number): Promi
       const assignee = rng.pick(c.team);
       const reporter = rng.pick(c.team);
       const comments = [0, 1].map(() =>
-        rng.chance(0.75) ? `${jiraDate(rng)};${accountId(c)};` + c.t(jiraComment(c, assignee), 'free') : '',
+        rng.chance(0.75) ? c.t(`${jiraDate(rng)};${accountId(c)};`, 'structured') + c.t(jiraComment(c, assignee), 'free') : '',
       );
       rows.push([
         c.ticket(),
@@ -357,13 +359,33 @@ async function jira(k: Corpus, nCsv: number, nJson: number, nAdo: number): Promi
   for (let i = 1; i <= nJson; i++) {
     const rng = k.rng.fork(`jirajson${i}`);
     const c = k.ctx('json', k.lang(rng), rng);
-    const user = (p: Person) => ({
-      accountId: accountId(c),
-      displayName: c.t(c.name(p), 'structured'),
-      emailAddress: c.t(c.email(p), 'structured'),
-      active: true,
-      timeZone: 'Europe/Berlin',
-    });
+    const server = rng.fork('server');
+    const user = (p: Person) => {
+      const acc = accountId(c);
+      // every third user comes from Jira Server: user name and JIRAUSER key instead of an account ID
+      if (server.chance(0.33)) {
+        const key = c.id('JIRAUSER', String(10000 + server.int(0, 8999)));
+        const name = c.username(p);
+        return {
+          self: c.t(`https://jira.example.com/rest/api/2/user?username=${name}`, 'structured'),
+          name: c.t(name, 'structured'),
+          key: c.t(key, 'structured'),
+          displayName: c.t(c.name(p), 'structured'),
+          emailAddress: c.t(c.email(p), 'structured'),
+          avatarUrls: { '48x48': c.t(`https://jira.example.com/secure/useravatar?ownerId=${name}&avatarId=10341`, 'structured') },
+          active: true,
+        };
+      }
+      return {
+        self: c.t(`https://example.atlassian.net/rest/api/2/user?accountId=${acc}`, 'structured'),
+        accountId: c.t(acc, 'structured'),
+        displayName: c.t(c.name(p), 'structured'),
+        emailAddress: c.t(c.email(p), 'structured'),
+        avatarUrls: { '48x48': c.t(`https://avatar-management.example/${acc}/48`, 'structured') },
+        active: true,
+        timeZone: 'Europe/Berlin',
+      };
+    };
     const issues = [];
     for (let j = 0; j < rng.int(6, 12); j++) {
       const a = rng.pick(c.team);
@@ -414,11 +436,44 @@ async function jira(k: Corpus, nCsv: number, nJson: number, nAdo: number): Promi
         c.t(`${c.code()}\\Finance`, 'structured'),
         `Sprint ${rng.int(1, 30)}`,
         rng.chance(0.4) ? c.t(`${c.p('last', a)}; Migration`, 'structured') : 'Migration',
-        c.t(`<div>${issueDescription(c)}</div>`, 'free'),
+        c.t(`<div>${rng.fork(`m${j}`).chance(0.5) ? `${adoMention(c, rng.pick(c.team), rng.fork(`g${j}`))} ` : ''}${issueDescription(c)}</div>`, 'free'),
         c.t(statusSentence(c), 'free'),
       ]);
     }
     k.put(c, `03 Jira and Azure DevOps exports/AzureDevOps_workitems_${pad(i)}${i % 2 === 0 ? '_bom' : ''}.csv`, utf8(csv(rows, ','), i % 2 === 0));
+  }
+
+  // Azure DevOps REST export: identity objects and @mentions in HTML fields
+  {
+    const rng = k.rng.fork('adojson');
+    const c = k.ctx('json', k.lang(rng), rng);
+    const identity = (p: Person) => {
+      const id = guid(c);
+      const descriptor = c.id('aad.', '', btoa(c.scramble(rng.hex(24))).replace(/=+$/, ''));
+      return {
+        displayName: c.t(c.name(p), 'structured'),
+        url: c.t(`https://spsprodweu5.vssps.visualstudio.com/A0000/_apis/Identities/${id}`, 'structured'),
+        id: c.t(id, 'structured'),
+        uniqueName: c.t(c.email(p), 'structured'),
+        imageUrl: c.t(`https://dev.azure.com/example/_apis/GraphProfile/MemberAvatars/${descriptor}`, 'structured'),
+        descriptor: c.t(descriptor, 'structured'),
+      };
+    };
+    const value = [];
+    for (let j = 0; j < 4; j++) {
+      const a = rng.pick(c.team);
+      value.push({
+        id: 4000 + rng.int(0, 5000),
+        fields: {
+          'System.Title': c.t(issueSummary(c), 'free'),
+          'System.State': rng.pick(['New', 'Active', 'Resolved']),
+          'System.AssignedTo': identity(a),
+          'System.CreatedBy': identity(rng.pick(c.team)),
+          'System.Description': c.t(`<div>${adoMention(c, rng.pick(c.team))} ${issueDescription(c)}</div>`, 'free'),
+        },
+      });
+    }
+    k.put(c, '03 Jira and Azure DevOps exports/AzureDevOps_workitems_api.json', utf8(JSON.stringify({ count: value.length, value }, null, 2)));
   }
 }
 
@@ -612,6 +667,19 @@ async function budget(k: Corpus, n: number): Promise<void> {
         ],
       },
     ];
+    if (i % 2 === 1) {
+      // a staff list: numbers as Excel numbers (the phone has lost its leading zero), birth dates as text
+      const sr = rng.fork('stafflist');
+      const list: (string | number)[][] = [de ? ['Name', 'Personalnummer', 'Telefon', 'Geburtsdatum'] : ['Name', 'Employee ID', 'Phone', 'Date of birth']];
+      for (const p of sr.sample(c.team, 5)) {
+        const nr = c.id('', String(1_000_000 + sr.int(0, 8_999_999)));
+        const phone = String(Number(p.phoneDigits));
+        const [d, m, y] = [sr.int(1, 28), sr.int(1, 12), sr.int(1960, 2000)];
+        const dob = c.id('', de ? `${pad(d)}.${pad(m)}.${y}` : `${y}-${pad(m)}-${pad(d)}`);
+        list.push([c.t(c.name(p), 'structured'), Number(c.t(nr, 'structured')), Number(c.t(c.raw('phone', p.id, phone), 'structured')), c.t(dob, 'structured')]);
+      }
+      sheets.push({ name: de ? 'Mitarbeiterliste' : 'Staff list', rows: list, widths: [24, 16, 16, 14] });
+    }
     if (i % 2 === 0) {
       sheets.push({
         name: de ? 'Zahlungen' : 'Payments',
@@ -635,6 +703,15 @@ async function budget(k: Corpus, n: number): Promise<void> {
     k.keep(c, ['Hypercare']);
     k.put(c, `05 Budget/${de ? 'Budget' : 'Budget'}_${2026}_${de ? 'Planung' : 'plan'}_${pad(i)}.xlsx`, bytes);
   }
+  // a responsibility matrix whose header row holds the people
+  const rng = k.rng.fork('raci');
+  const lang = k.lang(rng);
+  const c = k.ctx('csv', lang, rng);
+  const people = rng.sample(c.team, 4);
+  const tasks = lang === 'de' ? ['Fachkonzept', 'Datenmigration', 'Abnahme', 'Schulung', 'Hypercare'] : ['Business concept', 'Data migration', 'Acceptance', 'Training', 'Hypercare'];
+  const rows = [[lang === 'de' ? 'Aufgabe' : 'Task', ...people.map((p) => c.t(c.name(p), 'structured'))], ...tasks.map((t) => [t, ...people.map(() => rng.pick(['R', 'A', 'C', 'I', '']))])];
+  k.keep(c, ['Hypercare']);
+  k.put(c, `05 Budget/${lang === 'de' ? 'RACI_Matrix' : 'RACI_matrix'}.csv`, utf8(csv(rows, lang === 'de' ? ';' : ',')));
 }
 
 // ---------- 06 Contracts ----------
@@ -766,7 +843,10 @@ async function minutes(k: Corpus, n: number): Promise<void> {
       { kind: 'p', text: c.t(people.slice(0, 4).map((p) => actionItem(c, p)).join('\n'), 'structured') },
     ];
     let name: string;
-    if (one) {
+    if (one && i % 8 === 0) {
+      // a surname glued to a word: ProtokollMueller_08
+      name = c.t(`${de ? 'Protokoll' : 'Notes'}${c.pv(other, translit(other.last).replace(/\s+/g, ''), 'translit')}_${pad(i)}`, 'filename');
+    } else if (one) {
       const sep = rng.pick(['_', ' ', '-']);
       name = c.t(`1on1${sep}${c.pv(other, translit(other.last), 'translit')}${sep}${c.pv(other, translit(other.first), 'translit')}`, 'filename');
     } else name = de ? `Jour_fixe_${c.dateStr().split('.').reverse().join('-')}_${pad(i)}` : `Weekly_${c.dateStr()}_${pad(i)}`;
@@ -815,10 +895,16 @@ function archive(k: Corpus): void {
     keep.push(...f.keep);
   }
   inner['Archiv 2025/Backup/altdaten.zip'] = zipSync(nested, { level: 6, mtime: new Date('2026-01-15T10:00:00Z') });
-  const bytes = zipSync(inner, { level: 6, mtime: new Date('2026-01-15T10:00:00Z') });
+  // what macOS leaves in an archive: .DS_Store and AppleDouble files that still carry a name
   const c = k.ctx('zip', 'de', rng);
+  const mac = rng.fork('mac');
+  const who = mac.pick(c.cast.people);
+  const ds = c.t(`Bud1 ${c.pv(who, who.last, 'last')} Ilocblob`, 'hidden-part');
+  inner['Archiv 2025/.DS_Store'] = new TextEncoder().encode(ds);
+  inner['__MACOSX/Archiv 2025/._Notizen.txt'] = new TextEncoder().encode(c.t(`com.apple.metadata:kMDItemWhereFroms ${c.email(who)}`, 'hidden-part'));
+  const bytes = zipSync(inner, { level: 6, mtime: new Date('2026-01-15T10:00:00Z') });
   const f = c.file as TruthFile;
-  f.planted = planted.map((p) => ({ ...p }));
+  f.planted.push(...planted.map((p) => ({ ...p })));
   f.keep = keep;
   k.put(c, 'archive.zip', bytes);
 }
