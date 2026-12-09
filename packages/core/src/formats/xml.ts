@@ -1,7 +1,12 @@
 // A byte-preserving XML tokenizer. Untouched tokens are written back exactly as read,
 // so a file that needs no edits round-trips identically. It is not a validating parser.
 
-export type XmlTokenType = 'text' | 'open' | 'close' | 'selfclose' | 'cdata' | 'comment' | 'pi' | 'doctype';
+import { decodeEntities } from './entities.ts';
+
+export { decodeEntities };
+
+/** 'raw': HTML only, the content of script and style. */
+export type XmlTokenType = 'text' | 'open' | 'close' | 'selfclose' | 'cdata' | 'comment' | 'pi' | 'doctype' | 'raw';
 
 export interface XmlToken {
   type: XmlTokenType;
@@ -22,35 +27,38 @@ export function tokenizeXml(xml: string): XmlToken[] {
       break;
     }
     if (lt > i) out.push({ type: 'text', raw: xml.slice(i, lt) });
-    if (xml.startsWith('<!--', lt)) {
+    const c1 = xml.charCodeAt(lt + 1);
+    if (c1 === 33 /* ! */ && xml.startsWith('<!--', lt)) {
       const end = xml.indexOf('-->', lt + 4);
       if (end < 0) throw new XmlError('unterminated comment');
       out.push({ type: 'comment', raw: xml.slice(lt, end + 3) });
       i = end + 3;
-    } else if (xml.startsWith('<![CDATA[', lt)) {
+    } else if (c1 === 33 && xml.startsWith('<![CDATA[', lt)) {
       const end = xml.indexOf(']]>', lt + 9);
       if (end < 0) throw new XmlError('unterminated CDATA');
       out.push({ type: 'cdata', raw: xml.slice(lt, end + 3) });
       i = end + 3;
-    } else if (xml.startsWith('<?', lt)) {
+    } else if (c1 === 63 /* ? */) {
       const end = xml.indexOf('?>', lt + 2);
       if (end < 0) throw new XmlError('unterminated processing instruction');
       out.push({ type: 'pi', raw: xml.slice(lt, end + 2) });
       i = end + 2;
-    } else if (xml.startsWith('<!', lt)) {
+    } else if (c1 === 33) {
       const end = findTagEnd(xml, lt + 2, true);
       out.push({ type: 'doctype', raw: xml.slice(lt, end + 1) });
       i = end + 1;
     } else {
       const end = findTagEnd(xml, lt + 1, false);
       const raw = xml.slice(lt, end + 1);
-      if (raw[1] === '/') {
+      if (c1 === 47 /* / */) {
         out.push({ type: 'close', raw, name: raw.slice(2, -1).trim() });
       } else {
-        const selfclose = raw[raw.length - 2] === '/';
-        const m = /^<([^\s/>]+)/.exec(raw);
-        if (!m) throw new XmlError(`bad tag ${raw.slice(0, 40)}`);
-        out.push({ type: selfclose ? 'selfclose' : 'open', raw, name: m[1] });
+        const selfclose = end - 1 > lt && xml.charCodeAt(end - 1) === 47;
+        // the name runs to the first whitespace, / or >
+        let k = lt + 1;
+        while (k < end && !isNameStop(xml.charCodeAt(k))) k++;
+        if (k === lt + 1) throw new XmlError(`bad tag ${raw.slice(0, 40)}`);
+        out.push({ type: selfclose ? 'selfclose' : 'open', raw, name: xml.slice(lt + 1, k) });
       }
       i = end + 1;
     }
@@ -58,18 +66,29 @@ export function tokenizeXml(xml: string): XmlToken[] {
   return out;
 }
 
+/** What ends a tag name: '/', '>' or a character JavaScript's \s matches. */
+function isNameStop(c: number): boolean {
+  if (c === 47 || c === 62 || c === 32 || (c >= 9 && c <= 13)) return true;
+  if (c < 0xa0) return false;
+  return c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff;
+}
+
 /** Finds the closing '>' of a tag, skipping quoted attribute values (and brackets inside a DOCTYPE). */
 function findTagEnd(xml: string, from: number, doctype: boolean): number {
-  let quote = '';
   let depth = 0;
-  for (let i = from; i < xml.length; i++) {
-    const c = xml[i];
-    if (quote) {
-      if (c === quote) quote = '';
-    } else if (c === '"' || c === "'") quote = c;
-    else if (doctype && c === '[') depth++;
-    else if (doctype && c === ']') depth--;
-    else if (c === '>' && depth <= 0) return i;
+  const n = xml.length;
+  for (let i = from; i < n; i++) {
+    const c = xml.charCodeAt(i);
+    if (c === 62 /* > */) {
+      if (depth <= 0) return i;
+    } else if (c === 34 || c === 39) {
+      const q = xml.indexOf(c === 34 ? '"' : "'", i + 1);
+      if (q < 0) break;
+      i = q;
+    } else if (doctype) {
+      if (c === 91) depth++;
+      else if (c === 93) depth--;
+    }
   }
   throw new XmlError('unterminated tag');
 }
@@ -79,25 +98,6 @@ export class XmlError extends Error {
     super(message);
     this.name = 'XmlError';
   }
-}
-
-export function joinXml(tokens: readonly XmlToken[]): string {
-  let s = '';
-  for (const t of tokens) s += t.raw;
-  return s;
-}
-
-const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-
-export function decodeEntities(s: string): string {
-  if (s.indexOf('&') < 0) return s;
-  return s.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (m, e: string) => {
-    if (e[0] === '#') {
-      const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
-    }
-    return NAMED[e] ?? m;
-  });
 }
 
 export function encodeText(s: string): string {
@@ -130,10 +130,6 @@ export function parseAttrs(rawTag: string): XmlAttr[] {
     re.lastIndex = valueEnd + 1;
   }
   return attrs;
-}
-
-export function getAttr(rawTag: string, name: string): string | undefined {
-  return parseAttrs(rawTag).find((a) => a.name === name)?.value;
 }
 
 /** Returns the tag with one attribute value replaced (value given decoded). */

@@ -39,26 +39,9 @@ export function spellings(s: string): string[] {
   return [...out];
 }
 
-/** Lowercase that keeps the string length, so offsets stay valid (İ and a few others stay as they are). */
-export function lowerKeepLength(s: string): string {
-  const low = s.toLowerCase();
-  if (low.length === s.length) return low;
-  let out = '';
-  for (const ch of s) {
-    const l = ch.toLowerCase();
-    out += l.length === ch.length ? l : ch;
-  }
-  return out;
-}
-
 /** Key for grouping: lowercase, umlauts folded, diacritics removed. */
 export function nameKey(s: string): string {
   return stripDiacritics(foldUmlauts(s.trim())).toLowerCase().replace(/\s+/g, ' ');
-}
-
-const WORD = /[\p{L}\p{N}]/u;
-export function isWordChar(c: string | undefined): boolean {
-  return c !== undefined && WORD.test(c);
 }
 
 export function isCapitalized(s: string): boolean {

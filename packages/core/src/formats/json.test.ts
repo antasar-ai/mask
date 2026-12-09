@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectSegments, rewriteWith } from './registry.ts';
+import { collectSegments, rewriteWith } from '../testing.ts';
 import { fromUtf8, utf8 } from './encoding.ts';
 import { jsonHandler } from './json.ts';
 
@@ -25,6 +25,14 @@ describe('json handler', () => {
     const key = segs.find((s) => s.text === 'displayName' && s.ctx.kind === 'json-key')!;
     expect(key.ctx.field).toBe('issues[].fields.assignee');
     expect(new Set(segs.map((s) => s.loc)).size).toBe(segs.length);
+  });
+
+  it('numbers repeated keys per object, so every loc stays unique', async () => {
+    const src = '{"a":{"b":"Max"},"a":{"b":"Max"},"a~2":"x","c":[{"a":1},{"a":2}]}';
+    const segs = await collectSegments(jsonHandler, utf8(src), 'a.json');
+    expect(segs.map((s) => s.loc)).toEqual(['a#key', 'a.b#key', 'a.b', 'a~2#key', 'a~2.b#key', 'a~2.b', 'a~2~2#key', 'a~2~2', 'c#key', 'c[0].a#key', 'c[1].a#key']);
+    const { output } = await rewriteWith(jsonHandler, utf8(src), { Max: 'Ben' }, 'a.json');
+    expect(fromUtf8(output)).toBe(src.replaceAll('Max', 'Ben'));
   });
 
   it('unescapes for the segment and re-escapes on write', async () => {

@@ -1,4 +1,4 @@
-import type { Edit, FileIssue, FormatHandler, HandlerContext, Rewrite, Segment } from '../types.ts';
+import type { FileIssue, FormatHandler, HandlerContext, Rewrite } from '../types.ts';
 
 /** Picks the handler for a file and wires recursion for embedded files. */
 export class HandlerRegistry {
@@ -39,37 +39,4 @@ export class HandlerRegistry {
     const output = await h.process(bytes, this.context(path, mode, rewrite, (i) => issues.push(i)));
     return { handler: h, output, issues };
   }
-}
-
-// Helpers for handler tests: collect what a handler sees, or replace plain words.
-
-export async function collectSegments(handler: FormatHandler, bytes: Uint8Array, path = 'test', registry?: HandlerRegistry): Promise<Segment[]> {
-  const segs: Segment[] = [];
-  const rewrite: Rewrite = (s) => {
-    segs.push(s);
-    return undefined;
-  };
-  const reg = registry ?? new HandlerRegistry([handler]);
-  await handler.process(bytes, reg.context(path, 'scan', rewrite, () => {}));
-  return segs;
-}
-
-/** A rewrite that replaces every whole-word occurrence of the keys of `map`. */
-export function wordRewrite(map: Record<string, string>): Rewrite {
-  const keys = Object.keys(map).sort((a, b) => b.length - a.length);
-  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = keys.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${keys.map(esc).join('|')})(?![\\p{L}\\p{N}])`, 'gu') : null;
-  return (seg) => {
-    if (!re) return undefined;
-    const edits: Edit[] = [];
-    for (const m of seg.text.matchAll(re)) edits.push({ start: m.index, end: m.index + m[0].length, text: map[m[0]]! });
-    return edits.length ? edits : undefined;
-  };
-}
-
-export async function rewriteWith(handler: FormatHandler, bytes: Uint8Array, map: Record<string, string>, path = 'test', registry?: HandlerRegistry) {
-  const issues: (FileIssue & { path: string })[] = [];
-  const reg = registry ?? new HandlerRegistry([handler]);
-  const output = await handler.process(bytes, reg.context(path, 'write', wordRewrite(map), (i) => issues.push(i)));
-  return { output, issues };
 }

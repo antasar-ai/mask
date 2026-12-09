@@ -53,7 +53,35 @@ const TRACKER_IDS: RegExp[] = [
 
 export function findPatterns(text: string): PatternHit[] {
   const hits: PatternHit[] = [];
-  for (const m of text.matchAll(EMAIL_RE)) hits.push({ type: 'email', start: m.index, end: m.index + m[0].length, text: m[0] });
+  // every pattern needs an @, a digit, or : or = (secrets): most segments have none of them
+  const at = text.includes('@');
+  const digit = /\d/.test(text);
+  const secret = text.includes(':') || text.includes('=');
+  const tracker = secret || /[~/.]|JIRAUSER/.test(text);
+  if (!at && !digit && !tracker) return hits;
+  if (at) for (const m of text.matchAll(EMAIL_RE)) hits.push({ type: 'email', start: m.index, end: m.index + m[0].length, text: m[0] });
+  if (digit) findNumbers(text, hits);
+  if (secret) {
+    for (const m of text.matchAll(SECRET_RE)) {
+      const v = m[1]!;
+      const start = m.index + m[0].length - v.length;
+      hits.push({ type: 'secret', start, end: start + v.length, text: v });
+    }
+  }
+  if (tracker) {
+    for (const re of TRACKER_IDS) {
+      for (const m of text.matchAll(re)) {
+        const [start, end] = m.indices![1]!;
+        // an ID that is already a placeholder stays: [~[id]] after masking
+        if (/[[\]]/.test(m[1]!)) continue;
+        hits.push({ type: 'id', start, end, text: m[1]! });
+      }
+    }
+  }
+  return resolveOverlaps(hits);
+}
+
+function findNumbers(text: string, hits: PatternHit[]) {
   for (const m of text.matchAll(IBAN_RE)) {
     if (validIban(m[0])) hits.push({ type: 'iban', start: m.index, end: m.index + m[0].length, text: m[0] });
   }
@@ -75,22 +103,6 @@ export function findPatterns(text: string): PatternHit[] {
       hits.push({ type: 'id', start, end: start + s.length, text: s });
     }
   }
-  for (const m of text.matchAll(SECRET_RE)) {
-    const v = m[1]!;
-    const start = m.index + m[0].length - v.length;
-    hits.push({ type: 'secret', start, end: start + v.length, text: v });
-  }
-  if (/[~=/:.]|JIRAUSER/.test(text)) {
-    for (const re of TRACKER_IDS) {
-      for (const m of text.matchAll(re)) {
-        const [start, end] = m.indices![1]!;
-        // an ID that is already a placeholder stays: [~[id]] after masking
-        if (/[[\]]/.test(m[1]!)) continue;
-        hits.push({ type: 'id', start, end, text: m[1]! });
-      }
-    }
-  }
-  return resolveOverlaps(hits);
 }
 
 function resolveOverlaps(hits: PatternHit[]): PatternHit[] {

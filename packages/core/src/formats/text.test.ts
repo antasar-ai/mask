@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { collectSegments, rewriteWith } from './registry.ts';
+import { collectSegments, rewriteWith } from '../testing.ts';
 import { encodeString, fromUtf8, utf8 } from './encoding.ts';
-import { distributeEdits, textFallbackHandler, textHandler } from './text.ts';
+import { editPieces, textFallbackHandler, textHandler } from './text.ts';
 
 describe('text handler', () => {
   it('splits paragraphs at blank lines and keeps CRLF', async () => {
@@ -80,9 +80,9 @@ describe('text fallback', () => {
   });
 });
 
-describe('distributeEdits', () => {
+describe('editPieces', () => {
   it('spreads an edit over pieces and keeps virtual pieces', () => {
-    const out = distributeEdits(
+    const out = editPieces(
       [
         { text: 'Max ', editable: true },
         { text: '\n', editable: false },

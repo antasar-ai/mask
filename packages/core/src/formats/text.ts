@@ -1,7 +1,7 @@
 // Plain text and Markdown, plus the shared helpers of the text family:
 // decoding with a faithful way back, splicing changed spans, and spreading edits over several pieces.
 
-import { applyEdits, SkipFileError } from '../types.ts';
+import { applyEdits, distributeEdits, SkipFileError } from '../types.ts';
 import type { Edit, FormatHandler, HandlerContext, Rewrite, SegmentContext, VerifyResult } from '../types.ts';
 import { decodeBytes, encode1252, encodeString, extOf, startsWithBytes } from './encoding.ts';
 import type { DecodedText, TextEncodingName } from './encoding.ts';
@@ -38,37 +38,36 @@ export function finishText(input: Uint8Array, ctx: HandlerContext, dec: DecodedT
 }
 
 /**
- * Normalises CR LF and CR to '\n' for the segment. map[i] is the raw offset of normalised offset i.
+ * Normalises CR LF and CR to '\n' for the segment.
  * eol is the line break the text uses most, for line breaks inside replacements.
  */
-export function normalizeEol(raw: string): { text: string; map: number[]; eol: string } {
-  if (raw.indexOf('\r') < 0) {
-    const map: number[] = [];
-    for (let i = 0; i <= raw.length; i++) map.push(i);
-    return { text: raw, map, eol: '\n' };
-  }
-  let text = '';
-  const map: number[] = [];
+export function normalizeEol(raw: string): { text: string; eol: string } {
+  if (raw.indexOf('\r') < 0) return { text: raw, eol: '\n' };
   let crlf = 0;
   let cr = 0;
   let lf = 0;
-  for (let i = 0; i < raw.length; i++) {
-    map.push(i);
-    const c = raw[i]!;
-    if (c === '\r') {
-      text += '\n';
-      if (raw[i + 1] === '\n') {
-        i++;
-        crlf++;
-      } else cr++;
-    } else {
-      if (c === '\n') lf++;
-      text += c;
-    }
+  for (let i = raw.indexOf('\r'); i >= 0 && i < raw.length; i = raw.indexOf('\r', i + 1)) {
+    if (raw.charCodeAt(i + 1) === 10) {
+      crlf++;
+      i++;
+    } else cr++;
   }
-  map.push(raw.length);
+  for (let i = raw.indexOf('\n'); i >= 0; i = raw.indexOf('\n', i + 1)) lf++;
+  lf -= crlf;
   const eol = crlf >= lf && crlf >= cr ? '\r\n' : cr > lf ? '\r' : '\n';
-  return { text, map, eol };
+  return { text: raw.replace(/\r\n?/g, '\n'), eol };
+}
+
+/** rawOffsets(raw)[i] is the raw offset of offset i in normalizeEol(raw).text (built only when there are edits). */
+function rawOffsets(raw: string): Int32Array {
+  const map = new Int32Array(raw.length + 1);
+  let n = 0;
+  for (let i = 0; i < raw.length; i++) {
+    map[n++] = i;
+    if (raw.charCodeAt(i) === 13 && raw.charCodeAt(i + 1) === 10) i++;
+  }
+  map[n] = raw.length;
+  return map;
 }
 
 /**
@@ -88,9 +87,10 @@ export function rewriteRaw(
   const edits = rewrite({ text: n.text, loc, ctx });
   if (!edits || edits.length === 0) return undefined;
   const lb = eol ?? n.eol;
+  const map = n.text === raw ? undefined : rawOffsets(raw);
   const rawEdits: Edit[] = edits.map((e) => ({
-    start: n.map[e.start]!,
-    end: n.map[e.end]!,
+    start: map ? map[e.start]! : e.start,
+    end: map ? map[e.end]! : e.end,
     text: encode(lb === '\n' ? e.text : e.text.replace(/\r\n|\r|\n/g, lb)),
   }));
   const out = applyEdits(raw, rawEdits);
@@ -122,46 +122,14 @@ export interface Piece {
 }
 
 /**
- * Spreads edits on the concatenated text of several pieces back onto the pieces.
- * The replacement goes into the piece where the edit starts; covered text in later pieces is removed.
- * Returns the new text of every piece.
+ * Spreads edits on the concatenated text of several pieces back onto the pieces (see distributeEdits);
+ * pieces that are not editable stay as they are. Returns the new text of every piece.
  */
-export function distributeEdits(pieces: readonly Piece[], edits: readonly Edit[]): string[] {
-  const starts: number[] = [];
+export function editPieces(pieces: readonly Piece[], edits: readonly Edit[]): string[] {
   let pos = 0;
-  for (const p of pieces) {
-    starts.push(pos);
-    pos += p.text.length;
-  }
-  const local: Edit[][] = pieces.map(() => []);
-  for (const e of edits) {
-    let owner = -1;
-    for (let i = 0; i < pieces.length; i++) {
-      const p = pieces[i]!;
-      if (p.editable && starts[i]! <= e.start && e.start < starts[i]! + p.text.length) {
-        owner = i;
-        break;
-      }
-    }
-    if (owner < 0) owner = pieces.findIndex((p, i) => p.editable && starts[i]! >= e.start);
-    if (owner < 0) {
-      for (let i = pieces.length - 1; i >= 0; i--) if (pieces[i]!.editable) {
-        owner = i;
-        break;
-      }
-    }
-    if (owner < 0) continue;
-    for (let i = 0; i < pieces.length; i++) {
-      const p = pieces[i]!;
-      if (!p.editable) continue;
-      const len = p.text.length;
-      const s = Math.min(Math.max(e.start - starts[i]!, 0), len);
-      const en = Math.min(Math.max(e.end - starts[i]!, 0), len);
-      if (i === owner) local[i]!.push({ start: s, end: Math.max(s, en), text: e.text });
-      else if (en > s) local[i]!.push({ start: s, end: en, text: '' });
-    }
-  }
-  return pieces.map((p, i) => applyEdits(p.text, local[i]));
+  const spans = pieces.map((p) => ({ start: pos, end: (pos += p.text.length), editable: p.editable }));
+  const local = distributeEdits(spans, edits, (p) => p.editable);
+  return pieces.map((p, i) => (p.editable ? applyEdits(p.text, local.get(i)) : p.text));
 }
 
 export interface Line {

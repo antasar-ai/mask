@@ -44,13 +44,13 @@ export function attributeUnits(px: XmlPart, match: AttrMatcher, hints: readonly 
   const units: Unit[] = [];
   const counters = new Map<string, number>();
   const toks = px.tokens;
+  // one search for all hints instead of one per hint
+  const hint = hints.length ? new RegExp(hints.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')) : undefined;
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i]!;
     if (t.type !== 'open' && t.type !== 'selfclose') continue;
     const el = px.canon[i]!;
-    let hit = elements?.has(el) ?? false;
-    if (!hit) for (const h of hints) if (t.raw.includes(h)) { hit = true; break; }
-    if (!hit) continue;
+    if (!(elements?.has(el) || hint?.test(t.raw))) continue;
     let n = -1;
     for (const a of px.attrs(i)) {
       if (!a.value) continue;

@@ -47,12 +47,6 @@ export function unfold(s: string): string {
   return s.replace(/\r?\n(?=[ \t])/g, '');
 }
 
-export function getHeader(fields: readonly HeaderField[], name: string): string | undefined {
-  const lower = name.toLowerCase();
-  const f = fields.find((x) => x.name.toLowerCase() === lower);
-  return f ? unfold(headerValue(f)).trim() : undefined;
-}
-
 // ---- RFC 2047 -----------------------------------------------------------------------------------------------
 
 const EW = /=\?([^?\s]+)\?([QqBb])\?([^?\s]*)\?=/g;

@@ -5,7 +5,7 @@
 
 import type * as Mupdf from 'mupdf';
 import type { Edit } from '@antasar/mask-core';
-import { encode1252 } from '@antasar/mask-core';
+import { checkEdits, encode1252 } from '@antasar/mask-core';
 import type { MuPDF } from './mupdf.ts';
 import { charsInRange, isSpace, pageText, type PdfBlock, type PdfChar, type PdfLine, type PdfText } from './text.ts';
 import { normalizePage } from './content.ts';
@@ -145,14 +145,6 @@ export function distribute(text: string, weights: number[]): string[] {
   });
   out[k - 1] = text.slice(from);
   return out;
-}
-
-function checkEdits(text: string, edits: readonly Edit[]): void {
-  let at = 0;
-  for (const e of edits) {
-    if (e.start < at || e.end < e.start || e.end > text.length) throw new RangeError(`bad edit ${e.start}-${e.end}`);
-    at = e.end;
-  }
 }
 
 function plan(blocks: { block: PdfBlock; edits: Edit[] }[]): Plan {

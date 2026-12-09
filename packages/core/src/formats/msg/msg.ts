@@ -18,12 +18,11 @@
 import * as CFB from 'cfb';
 import type { Edit, FileIssue, FormatHandler, HandlerContext, SegmentContext, SegmentKind, VerifyResult } from '../../types.ts';
 import { SkipFileError, UnsupportedPartError } from '../../types.ts';
-import { decodeBytes, encodeString, extOf, startsWithBytes } from '../encoding.ts';
+import { concatBytes, decodeBytes, encodeString, extOf, sameBytes, startsWithBytes } from '../encoding.ts';
 import { parseEntity } from '../eml.ts';
 import { writeCfb, type CfbEntry } from './cfb-write.ts';
 import {
   binaryToBytes,
-  bytesEqual,
   bytesToBinary,
   codePageToCharset,
   decodeCharset,
@@ -643,7 +642,7 @@ function writeString(job: Job, st: MessageState, it: PropItem, sv: StringValue, 
     const ub = utf16le(text);
     const tail = new Uint8Array(sv.tail.length ? 2 : 0);
     job.del(it.stream!);
-    job.set(newPath, concat(ub, tail));
+    job.set(newPath, concatBytes([ub, tail]));
     const e = it.entry;
     if (e) {
       e.tag = newTag;
@@ -654,20 +653,12 @@ function writeString(job: Job, st: MessageState, it: PropItem, sv: StringValue, 
     it.tag = newTag;
     return;
   }
-  bytes = concat(bytes, sv.tail);
+  bytes = concatBytes([bytes, sv.tail]);
   job.set(it.stream!, bytes);
   if (it.entry) {
     setSize(it.entry, oldLen, bytes.length, sv.unicode ? 2 : 1);
     st.psChanged = true;
   }
-}
-
-function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
-  if (!b.length) return a;
-  const out = new Uint8Array(a.length + b.length);
-  out.set(a);
-  out.set(b, a.length);
-  return out;
 }
 
 async function processMultiString(job: Job, st: MessageState, it: PropItem, unicode: boolean): Promise<void> {
@@ -689,7 +680,7 @@ async function processMultiString(job: Job, st: MessageState, it: PropItem, unic
     const text = applyAll(sv.text, edits);
     let enc = unicode ? utf16le(text) : encodeCharset(text, st.charset);
     if (!enc) enc = encodeCharset(text.replace(/[^\x00-\x7f]/g, '?'), 'us-ascii')!;
-    const nb = concat(enc, sv.tail);
+    const nb = concatBytes([enc, sv.tail]);
     job.set(vp, nb);
     if (k * stride + 4 <= newLengths.length) {
       const old = u32(newLengths, k * stride);
@@ -855,7 +846,7 @@ async function processAttachment(job: Job, msg: MessageState, path: string, dept
     } else {
       const result = await job.ctx.recurse(name, bytes);
       if (result) {
-        if (job.write && !bytesEqual(result, bytes)) {
+        if (job.write && !sameBytes(result, bytes)) {
           job.set(data.stream, result);
           if (data.entry) setSize(data.entry, bytes.length, result.length, 0);
           st.psChanged = true;

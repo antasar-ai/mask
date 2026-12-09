@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectSegments, rewriteWith } from './registry.ts';
+import { collectSegments, rewriteWith } from '../testing.ts';
 import { encodeString, fromUtf8, utf8 } from './encoding.ts';
 import { htmlHandler, tokenizeHtml } from './html.ts';
 

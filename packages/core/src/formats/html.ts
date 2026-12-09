@@ -4,9 +4,10 @@
 import type { FormatHandler, HandlerContext, SegmentContext, VerifyResult } from '../types.ts';
 import { decodeBytes, encodeString, extOf } from './encoding.ts';
 import type { DecodedText, TextEncodingName } from './encoding.ts';
-import { checkSize, distributeEdits, representable, verifyDecodes, withLimits } from './text.ts';
+import { checkSize, editPieces, representable, verifyDecodes, withLimits } from './text.ts';
 import type { Piece } from './text.ts';
 import type { XmlToken } from './xml.ts';
+import { decodeHtmlEntities } from './entities.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Shared markup walker
@@ -85,7 +86,7 @@ export function walkMarkup(tokens: XmlToken[], opts: MarkupOptions, rewrite: Han
     if (!segCtx) return;
     const edits = rewrite({ text, loc: `#p${++p}`, ctx: segCtx });
     if (!edits || !edits.length) return;
-    const out = distributeEdits(pieces, edits);
+    const out = editPieces(pieces, edits);
     pieces.forEach((piece, i) => {
       if (!piece.editable || out[i] === piece.text) return;
       let t = out[i]!;
@@ -119,7 +120,7 @@ export function walkMarkup(tokens: XmlToken[], opts: MarkupOptions, rewrite: Han
       const text = at.value.replace(/\r\n?/g, '\n');
       const edits = rewrite({ text, loc: `#a${++a}`, ctx: segCtx });
       if (!edits || !edits.length) continue;
-      const out = distributeEdits([{ text, editable: true }], edits)[0]!;
+      const out = editPieces([{ text, editable: true }], edits)[0]!;
       if (out !== text) repl.push({ at, value: out });
     }
     for (let k = repl.length - 1; k >= 0; k--) {
@@ -199,69 +200,85 @@ export function finishMarkup(input: Uint8Array, ctx: HandlerContext, dec: Decode
 }
 
 // ---------------------------------------------------------------------------------------------
-// HTML tokenizer
+// HTML tokenizer, shared with the HTML bodies of mails
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
-const RAW_TEXT = new Set(['script', 'style', 'title', 'textarea', 'xmp', 'noscript']);
+/** Elements whose content is not markup: script and style become one 'raw' token, the others one 'text' token. */
+const RAW_TEXT = new Set(['script', 'style', 'title', 'textarea', 'xmp', 'plaintext']);
 
-function findTagEnd(s: string, from: number): number {
-  let quote = '';
-  for (let i = from; i < s.length; i++) {
-    const c = s[i];
-    if (quote) {
-      if (c === quote) quote = '';
-    } else if ((c === '"' || c === "'") && /[=\s]/.test(s[i - 1] ?? '')) quote = c;
-    else if (c === '>') return i;
+const isAsciiLetter = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+
+/** End of the tag starting before `from` (exclusive): skips quoted attribute values; a broken tag ends before the next '<'. */
+function findTagEnd(html: string, from: number): number {
+  let i = from;
+  const n = html.length;
+  while (i < n) {
+    const ch = html.charCodeAt(i);
+    if (ch === 62 /* > */) return i + 1;
+    if (ch === 61 /* = */) {
+      let j = i + 1;
+      while (j < n && (html[j] === ' ' || html[j] === '\t' || html[j] === '\r' || html[j] === '\n')) j++;
+      const q = html[j];
+      if (q === '"' || q === "'") {
+        const end = html.indexOf(q, j + 1);
+        if (end < 0) {
+          const gt = html.indexOf('>', j);
+          return gt < 0 ? n : gt + 1;
+        }
+        i = end + 1;
+        continue;
+      }
+    }
+    if (ch === 60 /* < */ && i > from) return i;
+    i++;
   }
-  return s.length - 1;
+  return n;
 }
 
-/** Byte-preserving HTML tokenizer: joining the raw texts gives the input back. */
-export function tokenizeHtml(src: string): XmlToken[] {
+/** Byte-preserving, lenient HTML tokenizer: joining the raw texts gives the input back. Names are lower case. */
+export function tokenizeHtml(html: string): XmlToken[] {
   const out: XmlToken[] = [];
-  const n = src.length;
+  const n = html.length;
   let i = 0;
   let textStart = 0;
   const pushText = (end: number) => {
-    if (end > textStart) out.push({ type: 'text', raw: src.slice(textStart, end) });
+    if (end > textStart) out.push({ type: 'text', raw: html.slice(textStart, end) });
   };
   while (i < n) {
-    const lt = src.indexOf('<', i);
+    const lt = html.indexOf('<', i);
     if (lt < 0) break;
-    const c = src[lt + 1] ?? '';
-    if (src.startsWith('<!--', lt)) {
+    const c = html.charCodeAt(lt + 1);
+    if (html.startsWith('<!--', lt)) {
       pushText(lt);
-      const e = src.indexOf('-->', lt + 4);
+      const e = html.indexOf('-->', lt + 4);
       const end = e < 0 ? n : e + 3;
-      out.push({ type: 'comment', raw: src.slice(lt, end) });
+      out.push({ type: 'comment', raw: html.slice(lt, end) });
       i = textStart = end;
-    } else if (c === '!' || c === '?') {
+    } else if (c === 33 /* ! */ || c === 63 /* ? */) {
       pushText(lt);
-      const e = src.indexOf('>', lt);
+      const e = html.indexOf('>', lt + 2);
       const end = e < 0 ? n : e + 1;
-      out.push({ type: src.startsWith('<![CDATA[', lt) ? 'cdata' : c === '?' ? 'pi' : 'doctype', raw: src.slice(lt, end) });
+      out.push({ type: html.startsWith('<![CDATA[', lt) ? 'cdata' : c === 63 ? 'pi' : 'doctype', raw: html.slice(lt, end) });
       i = textStart = end;
-    } else if (c === '/' && /[A-Za-z]/.test(src[lt + 2] ?? '')) {
+    } else if (isAsciiLetter(c) || (c === 47 /* / */ && isAsciiLetter(html.charCodeAt(lt + 2)))) {
       pushText(lt);
-      const e = findTagEnd(src, lt + 2);
-      const raw = src.slice(lt, e + 1);
-      out.push({ type: 'close', raw, name: /^<\/([^\s/>]+)/.exec(raw)![1]!.toLowerCase() });
-      i = textStart = e + 1;
-    } else if (/[A-Za-z]/.test(c)) {
-      pushText(lt);
-      const e = findTagEnd(src, lt + 1);
-      const raw = src.slice(lt, e + 1);
-      const name = /^<([^\s/>]+)/.exec(raw)![1]!.toLowerCase();
+      const end = findTagEnd(html, lt + 1);
+      const raw = html.slice(lt, end);
+      const name = /^<\/?([^\s/>]+)/.exec(raw)![1]!.toLowerCase();
+      i = textStart = end;
+      if (c === 47) {
+        out.push({ type: 'close', raw, name });
+        continue;
+      }
       const self = VOID.has(name) || raw.endsWith('/>');
       out.push({ type: self ? 'selfclose' : 'open', raw, name });
-      i = textStart = e + 1;
       if (!self && RAW_TEXT.has(name)) {
         const re = new RegExp(`</${name}[\\s>/]`, 'ig');
-        re.lastIndex = i;
-        const m = re.exec(src);
-        const end = m ? m.index : n;
-        if (end > i) out.push({ type: 'text', raw: src.slice(i, end) });
-        i = textStart = end;
+        re.lastIndex = end;
+        const m = re.exec(html);
+        const stop = m ? m.index : n;
+        if (stop > end) out.push({ type: name === 'script' || name === 'style' ? 'raw' : 'text', raw: html.slice(end, stop) });
+        i = textStart = stop;
       }
     } else {
       i = lt + 1; // a bare '<' is text
@@ -271,16 +288,21 @@ export function tokenizeHtml(src: string): XmlToken[] {
   return out;
 }
 
+/** Attributes of a raw tag, values decoded, with the raw value span (between the quotes, if any). */
 export function parseHtmlAttrs(rawTag: string): MarkupAttr[] {
   const attrs: MarkupAttr[] = [];
-  const m0 = /^<\/?[^\s/>]+/.exec(rawTag);
+  const m0 = /^<\/?[^\s/>]*/.exec(rawTag);
   let i = m0 ? m0[0].length : 1;
-  const n = rawTag.length - 1; // before '>'
+  const n = rawTag.length;
   while (i < n) {
     while (i < n && /[\s/]/.test(rawTag[i]!)) i++;
+    if (i >= n || rawTag[i] === '>') break;
     const ns = i;
-    while (i < n && !/[\s=/>]/.test(rawTag[i]!)) i++;
-    if (i === ns) break;
+    while (i < n && !/[\s=>/]/.test(rawTag[i]!)) i++;
+    if (i === ns) {
+      i++;
+      continue;
+    }
     const name = rawTag.slice(ns, i).toLowerCase();
     let j = i;
     while (j < n && /\s/.test(rawTag[j]!)) j++;
@@ -292,51 +314,18 @@ export function parseHtmlAttrs(rawTag: string): MarkupAttr[] {
     while (j < n && /\s/.test(rawTag[j]!)) j++;
     const q = rawTag[j];
     if (q === '"' || q === "'") {
-      const e = rawTag.indexOf(q, j + 1);
-      const end = e < 0 ? n : e;
+      let end = rawTag.indexOf(q, j + 1);
+      if (end < 0) end = n - 1;
       attrs.push({ name, value: decodeHtmlEntities(rawTag.slice(j + 1, end)), valueStart: j + 1, valueEnd: end, quote: q });
       i = end + 1;
     } else {
-      let e = j;
-      while (e < n && !/[\s>]/.test(rawTag[e]!)) e++;
-      attrs.push({ name, value: decodeHtmlEntities(rawTag.slice(j, e)), valueStart: j, valueEnd: e, quote: '' });
-      i = e;
+      let end = j;
+      while (end < n && !/[\s>]/.test(rawTag[end]!)) end++;
+      attrs.push({ name, value: decodeHtmlEntities(rawTag.slice(j, end)), valueStart: j, valueEnd: end, quote: '' });
+      i = end;
     }
   }
   return attrs;
-}
-
-// ---------------------------------------------------------------------------------------------
-// HTML entities
-
-export const HTML_ENTITIES: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-  auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß', euml: 'ë', iuml: 'ï', Euml: 'Ë', Iuml: 'Ï', yuml: 'ÿ',
-  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', yacute: 'ý',
-  Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Yacute: 'Ý',
-  agrave: 'à', egrave: 'è', igrave: 'ì', ograve: 'ò', ugrave: 'ù', Agrave: 'À', Egrave: 'È', Igrave: 'Ì', Ograve: 'Ò', Ugrave: 'Ù',
-  acirc: 'â', ecirc: 'ê', icirc: 'î', ocirc: 'ô', ucirc: 'û', Acirc: 'Â', Ecirc: 'Ê', Icirc: 'Î', Ocirc: 'Ô', Ucirc: 'Û',
-  atilde: 'ã', otilde: 'õ', ntilde: 'ñ', Atilde: 'Ã', Otilde: 'Õ', Ntilde: 'Ñ',
-  aring: 'å', Aring: 'Å', aelig: 'æ', AElig: 'Æ', oslash: 'ø', Oslash: 'Ø', ccedil: 'ç', Ccedil: 'Ç', eth: 'ð', ETH: 'Ð', thorn: 'þ', THORN: 'Þ',
-  scaron: 'š', Scaron: 'Š', zcaron: 'ž', Zcaron: 'Ž', oelig: 'œ', OElig: 'Œ',
-  euro: '€', cent: '¢', pound: '£', yen: '¥', curren: '¤', copy: '©', reg: '®', trade: '™', deg: '°', plusmn: '±', micro: 'µ',
-  para: '¶', sect: '§', middot: '·', bull: '•', hellip: '…', ndash: '–', mdash: '—', shy: '­', times: '×', divide: '÷',
-  lsquo: '‘', rsquo: '’', sbquo: '‚', ldquo: '“', rdquo: '”', bdquo: '„', laquo: '«', raquo: '»', lsaquo: '‹', rsaquo: '›',
-  iexcl: '¡', iquest: '¿', ordf: 'ª', ordm: 'º', sup1: '¹', sup2: '²', sup3: '³', frac12: '½', frac14: '¼', frac34: '¾',
-  brvbar: '¦', not: '¬', macr: '¯', acute: '´', cedil: '¸', uml: '¨', ensp: ' ', emsp: ' ', thinsp: ' ',
-  zwnj: '‌', zwj: '‍', lrm: '‎', rlm: '‏', dagger: '†', Dagger: '‡', permil: '‰', prime: '′', Prime: '″',
-  larr: '←', rarr: '→', uarr: '↑', darr: '↓', harr: '↔', check: '✓', hyphen: '‐', minus: '−',
-};
-
-export function decodeHtmlEntities(s: string): string {
-  if (s.indexOf('&') < 0) return s;
-  return s.replace(/&(#[xX][0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);/g, (m, e: string) => {
-    if (e[0] === '#') {
-      const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
-    }
-    return HTML_ENTITIES[e] ?? m;
-  });
 }
 
 export function encodeHtmlText(s: string, encoding: TextEncodingName): string {

@@ -173,6 +173,8 @@ export class Register {
     // von, de, van are parts of a surname, never a name of their own (a first name like "Al" stays possible)
     if (isParticle(t) && !(role === 'first' && /^\p{Lu}/u.test(t) && this.lex.firstGender(t))) return undefined;
     // a city name is a surname only with strong evidence: Herr Eschenbach, Rami von Eschenbach
+    // a city is a first name only when the first-name list has it (Florence, Austin)
+    if (role === 'first' && this.lex.isCity(t) && !this.lex.firstGender(t)) return undefined;
     // the model alone is not enough: it reads "Workshop in Krefeld" as a person at 0.99
     if (this.lex.isCity(t) && !(paired ? confidence >= 0.8 : confidence >= 0.9 && source !== 'model')) return undefined;
     const map = role === 'first' ? this.first : this.last;

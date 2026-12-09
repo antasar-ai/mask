@@ -38,6 +38,19 @@ const NAME_SHAPE = /^\p{Lu}\p{Ll}{3,}(?:-\p{Lu}\p{Ll}+)?$/u;
 
 const CONTEXTS_PER_CANDIDATE = 6;
 
+/** Texts per model call: the model tokenizes and allocates scores for all texts of a call at once. */
+const DETECT_CHUNK = 2000;
+
+async function detectInChunks(model: NerModel, texts: string[], onProgress?: (done: number, total: number) => void): Promise<NerSpan[][]> {
+  const out: NerSpan[][] = [];
+  for (let at = 0; at < texts.length; at += DETECT_CHUNK) {
+    const part = texts.slice(at, at + DETECT_CHUNK);
+    const res = await model.detect(part, onProgress && ((done) => onProgress(at + done, texts.length)));
+    for (let i = 0; i < part.length; i++) out.push(res[i] ?? []);
+  }
+  return out;
+}
+
 /** Candidates that structure rules did not already prove. */
 function open(scanner: Scanner): Candidate[] {
   const reg = scanner.reg;
@@ -60,7 +73,7 @@ export async function classifyCandidates(scanner: Scanner, model: NerModel, onPr
     }
   }
   if (!texts.length) return;
-  const results = await model.detect(texts, onProgress);
+  const results = await detectInChunks(model, texts, onProgress);
   for (let i = 0; i < texts.length; i++) {
     const { cand, at, len } = owners[i]!;
     let best = 0;
@@ -122,7 +135,7 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex']): string | u
 export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: (done: number, total: number) => void): Promise<void> {
   const texts = scanner.texts.map((t) => t.text);
   if (!texts.length) return;
-  const results = await model.detect(texts, onProgress);
+  const results = await detectInChunks(model, texts, onProgress);
   for (let i = 0; i < texts.length; i++) {
     const text = texts[i]!;
     for (const s of results[i] ?? []) {

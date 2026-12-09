@@ -4,7 +4,8 @@ import type { MailSpec } from '../../../../tools/fixtures/src/writers/types.ts';
 import type { FileIssue, FormatHandler, Segment } from '../types.ts';
 import { SkipFileError } from '../types.ts';
 import { emlHandler } from './eml.ts';
-import { HandlerRegistry, collectSegments, rewriteWith } from './registry.ts';
+import { HandlerRegistry } from './registry.ts';
+import { collectSegments, rewriteWith } from '../testing.ts';
 
 const enc = (s: string) => {
   const out = new Uint8Array(s.length);

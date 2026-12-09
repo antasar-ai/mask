@@ -14,7 +14,9 @@ export interface Candidate {
   key: string;
   text: string;
   mentions: number;
+  /** The first MAX_CANDIDATE_FILES files it occurs in; fileCount has the number of all. */
   files: Set<string>;
+  fileCount: number;
   contexts: Context[];
   /** In a name list (first names or surnames). */
   lexicon: boolean;
@@ -78,6 +80,11 @@ const SALUTATION_RE = new RegExp(
 );
 const SALUTATION_STOP = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'hr', 'fr', 'herrn', 'team', 'zusammen', 'alle', 'allerseits', 'kollegen', 'kolleginnen', 'leute', 'everyone', 'all', 'folks', 'together', 'there', 'herr', 'frau', 'damen', 'ladies', 'sir', 'madam', 'jungs', 'ihr', 'euch', 'dir', 'ihnen']);
 const CLOSING_RE = /(?:^|\n)[ \t]*(?:(?:viele|beste|liebe|freundliche|herzliche|schöne|sonnige|mit\s+freundlichen|mit\s+besten|freundlichen)\s+grü(?:ß|ss)en?|grü(?:ß|ss)e|gru(?:ß|ss)|vg|lg|bg|mfg|best\s+regards|kind\s+regards|warm\s+regards|regards|best|cheers|thanks|danke|thx|ciao|bis\s+bald)[ \t]*[,!.]?[ \t]*(?:\n[ \t]*\n?[ \t]*|[ \t]+)([^\n]{2,60})/giu;
+// Words one of the patterns above must contain: a cheap test before the pattern runs (same flags, so a
+// pattern match always contains a hint match).
+const HONORIFIC_HINT = /Herr|Frau|Hr\.|Fr\.|Mr|Ms|Miss|Dr\.|Prof\./u;
+const SALUTATION_HINT = /Hallo|Hi|Hey|Moin|Servus|Grüezi|Gruezi|Liebe|Dear|Hello|Guten|Danke|Thank/u;
+const CLOSING_HINT = /gr[üu]|vg|lg|bg|mfg|regards|best|cheers|thanks|danke|thx|ciao|bis/iu;
 const NAME_SHAPE_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH})((?:\s+${PART})*)\s+(${CAPH})(?![\p{L}\p{M}])`, 'gu');
 const MENTION_RE = /(?<![\p{L}\p{N}@.])@([\p{L}][\p{L}\p{M}._-]{1,40}[\p{L}])/gu;
 const JIRA_MENTION_RE = /\[~(?:accountid:)?([^\]\s]{2,80})\]/g;
@@ -119,6 +126,9 @@ const STREET2_RE = new RegExp(
 );
 const TOKEN_RE = /(?<![\p{L}\p{M}\p{N}])(\p{Lu}[\p{L}\p{M}'’]*[\p{L}\p{M}])(?![\p{L}\p{M}])/gu;
 
+/** Paths kept per candidate; fileCount counts them all. */
+const MAX_CANDIDATE_FILES = 64;
+
 export class Scanner {
   readonly reg: Register;
   readonly lex: Lexicon;
@@ -127,7 +137,9 @@ export class Scanner {
   readonly texts: { text: string; path: string; kind: SegmentKind }[] = [];
   textBudget: number;
   private textChars = 0;
-  segments = 0;
+  /** Keys of the candidates already counted for the file being scanned (files are scanned one at a time). */
+  private inFile = new Set<string>();
+  private inFilePath = '';
 
   constructor(reg: Register, textBudget = 2_000_000) {
     this.reg = reg;
@@ -140,7 +152,6 @@ export class Scanner {
     if (!text) return;
     if (this.cued(seg, path)) return;
     if (!/\p{L}/u.test(text)) return;
-    this.segments++;
     const kind = seg.ctx.kind;
     const ctxAt = (at: number): Context => windowContext(text, at, path, kind, seg.ctx.field);
 
@@ -169,7 +180,7 @@ export class Scanner {
     this.runningText(text, ctxAt);
     this.collectCandidates(text, ctxAt, path);
     if (kind !== 'file-name' && this.textChars < this.textBudget) {
-      this.texts.push({ text, path, kind });
+      this.texts.push({ text: own(text), path, kind });
       this.textChars += text.length;
     }
   }
@@ -196,6 +207,11 @@ export class Scanner {
       return true;
     }
     return false;
+  }
+
+  /** More running text than the budget: too much for a full model pass. */
+  get overBudget(): boolean {
+    return this.textChars >= this.textBudget;
   }
 
   /** File and folder names: tokens split at _ - . and spaces become candidates; known names are registered weakly. */
@@ -250,7 +266,7 @@ export class Scanner {
   private runningText(text: string, ctxAt: (at: number) => Context) {
     const reg = this.reg;
     const lex = this.lex;
-    for (const m of text.matchAll(HONORIFIC_RE)) {
+    if (HONORIFIC_HINT.test(text)) for (const m of text.matchAll(HONORIFIC_RE)) {
       const a = m[3]!;
       const b = m[4]?.trim();
       if (b) {
@@ -258,7 +274,7 @@ export class Scanner {
         else if (!lex.isWord(a) || lex.isSurname(a)) reg.addName(undefined, a, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
       } else if (!lex.isWord(a) || lex.isSurname(a)) reg.addName(undefined, a, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
     }
-    for (const m of text.matchAll(SALUTATION_RE)) {
+    if (SALUTATION_HINT.test(text)) for (const m of text.matchAll(SALUTATION_RE)) {
       const a = m[1]!;
       const b = m[2];
       if (SALUTATION_STOP.has(a.toLowerCase())) continue;
@@ -269,7 +285,7 @@ export class Scanner {
         else reg.addName(a, undefined, 'salutation', SOURCE_CONFIDENCE.salutation, ctxAt(at));
       }
     }
-    for (const m of text.matchAll(CLOSING_RE)) {
+    if (CLOSING_HINT.test(text)) for (const m of text.matchAll(CLOSING_RE)) {
       const line = m[1]!.trim().replace(/[,.]$/, '');
       const words = line.split(/\s+/);
       if (words.length > 5 || !words.every((w) => isCapitalized(w) || PARTICLES.has(w.toLowerCase()) || /^(dr|prof)\.?$/i.test(w))) continue;
@@ -278,10 +294,16 @@ export class Scanner {
       if (words.length === 1 && (lex.isWord(line) || lex.isCity(line)) && !lex.isLexiconName(line)) continue;
       reg.addName(p.first, p.last, 'signature', SOURCE_CONFIDENCE.signature, ctxAt(m.index + m[0].indexOf(m[1]!)));
     }
+    // one pass, two rules; the second rule's names are added after the first's, as two passes would
+    const unknownFirst: RegExpExecArray[] = [];
     for (const m of text.matchAll(NAME_SHAPE_RE)) {
       const a = m[1]!;
       const b = m[3]!;
-      if (!lex.firstGender(a) || lex.isNeverMask(b) || lex.isCity(b) || lex.isIndustryWord(b)) continue;
+      if (!lex.firstGender(a)) {
+        unknownFirst.push(m);
+        continue;
+      }
+      if (lex.isNeverMask(b) || lex.isCity(b) || lex.isIndustryWord(b)) continue;
       if (lex.isOrdinary(b) && !lex.isSurname(b)) continue;
       if (lex.legalFormRe.test(b)) {
         lex.legalFormRe.lastIndex = 0;
@@ -292,24 +314,24 @@ export class Scanner {
       reg.addName(a, particles ? `${particles} ${b}` : b, 'name-shape', SOURCE_CONFIDENCE['name-shape'], ctxAt(m.index));
     }
     // an unknown capitalised word before a known surname: Thibaud Szczepański, Edwin Mahr
-    for (const m of text.matchAll(NAME_SHAPE_RE)) {
+    for (const m of unknownFirst) {
       const a = m[1]!;
       const b = m[3]!;
-      if (lex.firstGender(a) || !lex.isSurname(b) || lex.isWord(b) || lex.isWord(a) || lex.isOrdinary(a)) continue;
+      if (!lex.isSurname(b) || lex.isWord(b) || lex.isWord(a) || lex.isOrdinary(a)) continue;
       if (lex.isCity(a) || lex.isNeverMask(a) || lex.isIndustryWord(a) || lex.isHonorific(a) || isAllCaps(a)) continue;
       const after = text.slice(m.index + m[0].length, m.index + m[0].length + 30);
       if (/^\s*(GmbH|AG|SE|KG|mbH|Ltd|Inc|LLC|& Co)/.test(after)) continue;
       const particles = m[2]?.trim();
       reg.addName(a, particles ? `${particles} ${b}` : b, 'name-shape', 0.75, ctxAt(m.index));
     }
-    for (const m of text.matchAll(LASTFIRST_RE)) {
+    if (text.includes(',')) for (const m of text.matchAll(LASTFIRST_RE)) {
       const last = m[1]!;
       const first = m[2]!;
       if (lex.firstGender(first) && (lex.isSurname(last) || !lex.isOrdinary(last)) && !lex.isCity(last)) {
         reg.addName(first, last, 'name-shape', SOURCE_CONFIDENCE['name-shape'], ctxAt(m.index));
       }
     }
-    for (const m of text.matchAll(MENTION_RE)) {
+    if (text.includes('@')) for (const m of text.matchAll(MENTION_RE)) {
       const u = m[1]!;
       const p = /[._]/.test(u) ? parseUsername(u, lex) : lex.firstGender(u) ? { first: u } : lex.isSurname(u) ? { last: u } : undefined;
       if (p) reg.addName(p.first, p.last, 'mention', SOURCE_CONFIDENCE.mention, ctxAt(m.index));
@@ -318,7 +340,7 @@ export class Scanner {
       const p = parsePersonName(m[1]!.trim(), lex);
       if (p) reg.addName(p.first, p.last, 'mention', SOURCE_CONFIDENCE.mention, ctxAt(m.index));
     }
-    for (const m of text.matchAll(JIRA_MENTION_RE)) {
+    if (text.includes('[~')) for (const m of text.matchAll(JIRA_MENTION_RE)) {
       const v = m[1]!;
       if (/^[0-9a-f:-]{12,}$/i.test(v)) reg.addLiteral('id', v, ctxAt(m.index).path);
       else {
@@ -328,6 +350,8 @@ export class Scanner {
       }
     }
     this.legalForms(text, ctxAt);
+    // every street pattern ends in a house number
+    if (!/\d/.test(text)) return;
     for (const m of text.matchAll(STREET2_RE)) {
       reg.addLiteral('address', m[0], ctxAt(m.index).path, m[1]!);
     }
@@ -343,6 +367,7 @@ export class Scanner {
 
   private legalForms(text: string, ctxAt: (at: number) => Context) {
     const lex = this.lex;
+    if (!lex.legalFormHint.test(text)) return;
     for (const m of text.matchAll(lex.legalFormRe)) {
       let before = text.slice(Math.max(0, m.index - 100), m.index);
       // a company name never crosses a line, a cell or a separator
@@ -379,6 +404,10 @@ export class Scanner {
   private collectCandidates(text: string, ctxAt: (at: number) => Context, path: string) {
     const lex = this.lex;
     const months = monthsInDates(text);
+    if (path !== this.inFilePath) {
+      this.inFilePath = path;
+      this.inFile.clear();
+    }
     for (const m of text.matchAll(TOKEN_RE)) {
       let t = m[1]!.replace(/['’]s$/, ''); // Papadakis's → Papadakis
       if (t.length < 3 || months.has(m.index)) continue;
@@ -392,11 +421,16 @@ export class Scanner {
       const key = nameKey(t);
       let c = this.candidates.get(key);
       if (!c) {
-        c = { key, text: t, mentions: 0, files: new Set(), contexts: [], lexicon };
+        c = { key, text: t, mentions: 0, files: new Set(), fileCount: 0, contexts: [], lexicon };
         this.candidates.set(key, c);
       }
       c.mentions++;
-      c.files.add(path);
+      // a word in every file of a large folder must not keep every path
+      if (!this.inFile.has(key)) {
+        this.inFile.add(key);
+        c.fileCount++;
+        if (c.files.size < MAX_CANDIDATE_FILES) c.files.add(path);
+      }
       if (c.contexts.length < 8 && !c.contexts.some((x) => x.path === path && c!.contexts.length >= 3)) c.contexts.push(ctxAt(m.index));
     }
   }
@@ -422,5 +456,13 @@ export function windowContext(text: string, at: number, path: string, kind: Segm
     w = prefix + w;
     off += prefix.length;
   }
-  return { text: w, at: off, path, kind };
+  return { text: own(w), at: off, path, kind };
+}
+
+/**
+ * A copy that does not share memory with the string it was cut from: V8 keeps the whole parent alive
+ * behind a slice, so a few kept contexts would otherwise hold every scanned file.
+ */
+function own(s: string): string {
+  return (' ' + s).slice(1);
 }

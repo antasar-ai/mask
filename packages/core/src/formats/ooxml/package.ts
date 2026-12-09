@@ -197,7 +197,8 @@ function isDir(name: string): boolean {
   return name.endsWith('/');
 }
 
-function safeDecode(s: string): string {
+/** decodeURIComponent that leaves a malformed name as it is. */
+export function safeDecode(s: string): string {
   try {
     return decodeURIComponent(s);
   } catch {

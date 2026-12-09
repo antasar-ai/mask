@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { SkipFileError, UnsupportedPartError, type Segment } from '../types.ts';
 import { docxHandler } from './docx.ts';
 import { xlsxHandler } from './xlsx.ts';
-import { collectSegments, HandlerRegistry, rewriteWith } from './registry.ts';
+import { HandlerRegistry } from './registry.ts';
+import { collectSegments, rewriteWith } from '../testing.ts';
 import { allText, APP, contentTypes, CORE, CT, CUSTOM_PROPS, NS, partText, rels, XML_DECL, zipParts } from './ooxml/testkit.ts';
 import { buildXlsx } from './ooxml/fixtures-xlsx.ts';
 

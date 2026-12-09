@@ -2,7 +2,7 @@
 // files, structure-tree alternate text. Each string is one segment; write mode puts the rewritten string back.
 
 import type * as Mupdf from 'mupdf';
-import { applyEdits, decodeEntities, parseAttrs, tokenizeXml } from '@antasar/mask-core';
+import { applyEdits, decodeEntities, parseAttrs, sameBytes, tokenizeXml } from '@antasar/mask-core';
 import type { HandlerContext, SegmentKind } from '@antasar/mask-core';
 import type { MuPDF } from './mupdf.ts';
 import { listText, rethrowTrap } from './text.ts';
@@ -155,12 +155,6 @@ function specName(fs: Mupdf.PDFObject, fallback: string): string {
     if (v.isString() && v.asString()) return v.asString();
   }
   return fallback;
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
 }
 
 /**

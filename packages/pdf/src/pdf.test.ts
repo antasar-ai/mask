@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import * as mu from 'mupdf';
-import { HandlerRegistry, SkipFileError, applyEdits, collectSegments, encode1252, rewriteWith } from '@antasar/mask-core';
+import { HandlerRegistry, SkipFileError, applyEdits, encode1252 } from '@antasar/mask-core';
+import { collectSegments, rewriteWith } from '@antasar/mask-core/testing';
 import type { FormatHandler, Segment } from '@antasar/mask-core';
-import { pdfHandler } from './index.ts';
+import { PdfEngineError, pdfHandler } from './index.ts';
+import { loadMupdf } from './mupdf.ts';
 import { distribute } from './redact.ts';
 import { normalizeText } from './content.ts';
 
@@ -452,6 +454,24 @@ describe('pdfHandler', () => {
     const { output, issues } = await rewriteWith(pdfHandler, input, {});
     expect(issues.some((i) => i.level === 'fail' && i.code === 'pdf-embedded-unsupported')).toBe(true);
     expect(rawText(output)).not.toContain('Mustermann');
+  });
+
+  it('fails the file that traps the engine and loads a fresh engine for the next one', async () => {
+    const first = await loadMupdf();
+    const countPages = first.PDFDocument.prototype.countPages;
+    first.PDFDocument.prototype.countPages = () => {
+      throw new WebAssembly.RuntimeError('memory access out of bounds');
+    };
+    try {
+      await expect(collectSegments(pdfHandler, report(), 'report.pdf', registry)).rejects.toBeInstanceOf(PdfEngineError);
+    } finally {
+      first.PDFDocument.prototype.countPages = countPages;
+    }
+    const segs = await collectSegments(pdfHandler, report(), 'report.pdf', registry);
+    expect(segs.some((s) => s.text.includes('Max Mustermann'))).toBe(true);
+    expect(await loadMupdf()).not.toBe(first);
+    const { output } = await rewriteWith(pdfHandler, report(), MAP, 'report.pdf', registry);
+    expect(await pdfHandler.verify(output, ctx)).toEqual({ ok: true, problems: [] });
   });
 });
 

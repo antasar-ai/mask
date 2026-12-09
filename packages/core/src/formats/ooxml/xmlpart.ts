@@ -2,7 +2,7 @@
 // processors: a unit is one segment whose text is made of pieces (text tokens, atoms such as tabs,
 // or attribute values). Edits on the unit text are mapped back onto the pieces.
 
-import type { Edit, SegmentContext } from '../../types.ts';
+import { checkEdits, distributeEdits, type Edit, type SegmentContext } from '../../types.ts';
 import { decodeBytes, encodeString, type TextEncodingName } from '../encoding.ts';
 import { decodeEntities, encodeAttr, encodeText, parseAttrs, tokenizeXml, type XmlAttr, type XmlToken } from '../xml.ts';
 
@@ -359,72 +359,8 @@ export function elementUnit(px: XmlPart, i: number, loc: string, ctx: SegmentCon
   return { text: b.text, loc, ctx, order: i, pieces: b.pieces };
 }
 
-export class EditError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'EditError';
-  }
-}
-
-export function checkEdits(text: string, edits: readonly Edit[]): void {
-  let at = 0;
-  for (const e of edits) {
-    if (!(e.start >= at && e.end >= e.start && e.end <= text.length)) throw new EditError(`bad edit ${e.start}-${e.end} on text of length ${text.length}`);
-    at = e.end;
-  }
-}
-
-/**
- * Distributes unit edits onto pieces. The replacement goes into the piece where the edit starts;
- * covered characters are removed from the following pieces. Atoms covered by an edit are removed.
- * Returns local edits per piece index.
- */
-export function distributeEdits(pieces: readonly Piece[], edits: readonly Edit[]): Map<number, Edit[]> {
-  const out = new Map<number, Edit[]>();
-  const push = (i: number, e: Edit) => {
-    let l = out.get(i);
-    if (!l) out.set(i, (l = []));
-    l.push(e);
-  };
-  const editable = (p: Piece) => p.type !== 'atom';
-  for (const e of edits) {
-    let anchor = -1;
-    const covered: number[] = [];
-    for (let i = 0; i < pieces.length; i++) {
-      const p = pieces[i]!;
-      if (p.start < e.end && p.end > e.start) {
-        covered.push(i);
-        if (anchor < 0 && editable(p)) anchor = i;
-      }
-    }
-    let insertAt = -1;
-    if (anchor < 0) {
-      // Pure insertion, or the edit covers only atoms: find the nearest editable piece.
-      for (let i = 0; i < pieces.length; i++) {
-        const p = pieces[i]!;
-        if (editable(p) && p.start <= e.start && e.start <= p.end) {
-          anchor = i;
-          break;
-        }
-      }
-      if (anchor < 0) for (let i = 0; i < pieces.length; i++) if (editable(pieces[i]!) && pieces[i]!.start >= e.start) { anchor = i; break; }
-      if (anchor < 0) for (let i = pieces.length - 1; i >= 0; i--) if (editable(pieces[i]!)) { anchor = i; break; }
-      if (anchor < 0) {
-        if (e.text) throw new EditError('edit has no text piece to go into');
-      } else {
-        const p = pieces[anchor]!;
-        insertAt = Math.min(Math.max(e.start - p.start, 0), p.end - p.start);
-      }
-    }
-    for (const i of covered) {
-      const p = pieces[i]!;
-      push(i, { start: Math.max(e.start, p.start) - p.start, end: Math.min(e.end, p.end) - p.start, text: i === anchor ? e.text : '' });
-    }
-    if (insertAt >= 0 && e.text) push(anchor, { start: insertAt, end: insertAt, text: e.text });
-  }
-  for (const l of out.values()) l.sort((a, b) => a.start - b.start || a.end - b.end);
-  return out;
-}
+/** Pieces that hold text; atoms (tabs, breaks) only lose what an edit covers. */
+export const isTextPiece = (p: Piece) => p.type !== 'atom';
 
 export function applyLocal(text: string, edits: readonly Edit[]): string {
   let out = '';
@@ -460,7 +396,7 @@ export function applyUnit(px: XmlPart, u: Unit, edits: Edit[]): void {
     px.modified = true;
     return;
   }
-  const local = distributeEdits(u.pieces, edits);
+  const local = distributeEdits(u.pieces, edits, isTextPiece);
   for (const [i, le] of local) {
     const p = u.pieces[i]!;
     if (p.type === 'atom') {

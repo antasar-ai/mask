@@ -89,10 +89,6 @@ export function findEntry(ps: PropStream, tag: number): PropEntry | undefined {
   return ps.entries.find((e) => e.tag === tag);
 }
 
-export function findById(ps: PropStream, id: number): PropEntry | undefined {
-  return ps.entries.find((e) => propId(e.tag) === id);
-}
-
 export function longValue(ps: PropStream, tag: number): number | undefined {
   const e = findEntry(ps, tag);
   return e ? u32(e.value) : undefined;
