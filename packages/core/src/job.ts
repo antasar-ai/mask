@@ -7,7 +7,7 @@ import { extOf, utf8 } from './formats/encoding.ts';
 import { IMAGE_EXT, isSystemFile, VIDEO_EXT } from './formats/media.ts';
 import type { Lexicon } from './lexicon.ts';
 import { Masker, type MaskOptions, type RestoreEntry } from './mask.ts';
-import { Register, type Context, type Decision } from './register.ts';
+import { Register, type Context, type Decision, type RegisterSnapshot } from './register.ts';
 import type { RestoreData } from './restore.ts';
 import { parsePersonName, splitCamel } from './detect/names.ts';
 import { nameKey } from './text/normalize.ts';
@@ -75,6 +75,18 @@ export interface FileResult {
   replacements?: number;
 }
 
+/** What rewriteFile() made of one file: the result (no output path yet) and, when written, the bytes. */
+export interface FileOutcome {
+  result: FileResult;
+  bytes?: Uint8Array;
+}
+
+/** MaskJob.writeSnapshot(): structured-cloneable. */
+export interface WriteSnapshot {
+  options: JobOptions;
+  register: RegisterSnapshot;
+}
+
 export interface Entry {
   key: string;
   kind: 'first' | 'last' | 'org';
@@ -119,13 +131,13 @@ export class MaskJob {
   /** Folders already scanned: a folder over 5,000 files is one mention, not 5,000. */
   private readonly scannedFolders = new Set<string>();
 
-  constructor(lex: Lexicon, handlers: HandlerRegistry, options: Partial<JobOptions> = {}) {
+  constructor(lex: Lexicon, handlers: HandlerRegistry, options: Partial<JobOptions> = {}, reg?: Register) {
     this.lex = lex;
     this.handlers = handlers;
     this.options = { ...DEFAULT_OPTIONS, ...options, groups: { ...DEFAULT_OPTIONS.groups, ...options.groups } };
     this.seed = this.options.previousSeed || this.options.seed || randomSeed();
-    this.reg = new Register(lex);
-    for (const w of this.options.neverMask) this.reg.keepWord(w);
+    this.reg = reg ?? new Register(lex);
+    if (!reg) for (const w of this.options.neverMask) this.reg.keepWord(w);
     this.scanner = new Scanner(this.reg, this.options.fullTextBudget);
   }
 
@@ -300,14 +312,36 @@ export class MaskJob {
 
   /** Writes one file. Returns null when the file is skipped; the reason is in files.get(path). */
   async writeFile(file: JobFile): Promise<{ path: string; bytes: Uint8Array } | null> {
-    const prev = this.files.get(file.path);
-    if (prev?.status === 'skipped') return null;
-    const bytes = await file.read();
-    const h = this.handlers.find(file.path, bytes);
-    if (!h) {
-      this.skip(file.path, 'unsupported');
+    if (this.files.get(file.path)?.status === 'skipped') return null;
+    return this.record(await this.rewriteFile(file));
+  }
+
+  /**
+   * Takes the outcome of rewriteFile(), from this job or from a job rebuilt from writeSnapshot() in
+   * another worker, and gives the file its output path. Call it in input order: two files whose masked
+   * names collide get "(2)" in the order they are recorded.
+   */
+  record(outcome: FileOutcome): { path: string; bytes: Uint8Array } | null {
+    const r = outcome.result;
+    if (r.status !== 'written' || !outcome.bytes) {
+      this.files.set(r.path, r);
       return null;
     }
+    const { path, ...rest } = r;
+    const outPath = this.uniqueOutPath(path);
+    this.files.set(path, { path, outPath, ...rest });
+    return { path: outPath, bytes: outcome.bytes };
+  }
+
+  /**
+   * Masks one file and checks the result (the handler's verify, masking again changes nothing, the raw
+   * sweep of bytes and path), without touching the job's state: safe to run in several workers at once.
+   */
+  async rewriteFile(file: JobFile): Promise<FileOutcome> {
+    const skipped = (reason: SkipReason, detail?: string, issues: FileIssue[] = []): FileOutcome => ({ result: { path: file.path, status: 'skipped', reason, detail, issues } });
+    const bytes = await file.read();
+    const h = this.handlers.find(file.path, bytes);
+    if (!h) return skipped('unsupported');
     const m = this.getMasker();
     const issues: FileIssue[] = [];
     let replacements = 0;
@@ -340,12 +374,22 @@ export class MaskJob {
       const inPath = rawSweep(utf8(this.outPath(file.path)), m.sweep);
       if (inPath.length) throw new SkipFileError('unsafe', `found again in the output path: ${inPath.map((l) => l.text).join(', ')}`);
     } catch (e) {
-      this.skip(file.path, ...this.reasonOf(e), issues);
-      return null;
+      return skipped(...this.reasonOf(e), issues);
     }
-    const outPath = this.uniqueOutPath(file.path);
-    this.files.set(file.path, { path: file.path, outPath, status: 'written', handler: h.id, issues, replacements });
-    return { path: outPath, bytes: out };
+    return { result: { path: file.path, status: 'written', handler: h.id, issues, replacements }, bytes: out };
+  }
+
+  /**
+   * What a write worker needs to mask files exactly as this job does: options with the seed in use, and
+   * the register with every decision. Plain data for postMessage. Take it after the last answer.
+   */
+  writeSnapshot(): WriteSnapshot {
+    return { options: { ...this.options, seed: this.seed, previousSeed: undefined, customWords: [...this.options.customWords] }, register: this.reg.snapshot() };
+  }
+
+  /** A job that only writes, in another worker: rewriteFile() gives the same bytes as the original job's. */
+  static fromSnapshot(lex: Lexicon, handlers: HandlerRegistry, s: WriteSnapshot): MaskJob {
+    return new MaskJob(lex, handlers, s.options, Register.fromSnapshot(lex, s.register));
   }
 
   restoreData(): RestoreData {

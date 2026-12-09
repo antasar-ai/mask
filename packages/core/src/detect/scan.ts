@@ -84,6 +84,7 @@ const CLOSING_RE = /(?:^|\n)[ \t]*(?:(?:viele|beste|liebe|freundliche|herzliche|
 // pattern match always contains a hint match).
 const HONORIFIC_HINT = /Herr|Frau|Hr\.|Fr\.|Mr|Ms|Miss|Dr\.|Prof\./u;
 const SALUTATION_HINT = /Hallo|Hi|Hey|Moin|Servus|Grüezi|Gruezi|Liebe|Dear|Hello|Guten|Danke|Thank/u;
+const TEAM_WORD = /(?:team|desk|management|support|office|büro|abteilung|gruppe|service|center|centre|hotline|redaktion|vertrieb)$/i;
 const CLOSING_HINT = /gr[üu]|vg|lg|bg|mfg|regards|best|cheers|thanks|danke|thx|ciao|bis/iu;
 const NAME_SHAPE_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH})((?:\s+${PART})*)\s+(${CAPH})(?![\p{L}\p{M}])`, 'gu');
 const MENTION_RE = /(?<![\p{L}\p{N}@.])@([\p{L}][\p{L}\p{M}._-]{1,40}[\p{L}])/gu;
@@ -306,6 +307,8 @@ export class Scanner {
       const p = parsePersonName(line, lex);
       if (!p) continue;
       if (words.length === 1 && (lex.isWord(line) || lex.isCity(line)) && !lex.isLexiconName(line)) continue;
+      // a team signs too: "Projektteam Logistik", "Service Desk Nord", "Release Management"
+      if (words.some((w) => TEAM_WORD.test(w)) || words.every((w) => lex.isOrdinary(w) && !lex.firstGender(w))) continue;
       reg.addName(p.first, p.last, 'signature', SOURCE_CONFIDENCE.signature, ctxAt(m.index + m[0].indexOf(m[1]!)));
     }
     // one pass, two rules; the second rule's names are added after the first's, as two passes would

@@ -2,6 +2,7 @@
 // and are loaded by the app), and handler helpers that collect segments or replace plain words.
 
 import { HandlerRegistry } from './formats/registry.ts';
+import { MaskJob, type FileOutcome, type JobFile } from './job.ts';
 import { Lexicon, type LexiconData } from './lexicon.ts';
 import type { Edit, FileIssue, FormatHandler, Rewrite, Segment } from './types.ts';
 
@@ -72,4 +73,31 @@ export async function rewriteWith(handler: FormatHandler, bytes: Uint8Array, map
   const reg = registry ?? new HandlerRegistry([handler]);
   const output = await handler.process(bytes, reg.context(path, 'write', wordRewrite(map), (i) => issues.push(i)));
   return { output, issues };
+}
+
+/**
+ * Masks the same files twice, from two jobs that scanned them alike: once the way one thread does
+ * (writeFile in input order), once the way write workers do (a job rebuilt from a cloned writeSnapshot()
+ * rewrites the files in reverse order, the scanning job records the outcomes in input order).
+ * newJob must return a job with its own lexicon and handlers each time, like a fresh worker.
+ */
+export async function writeBothWays(newJob: () => MaskJob, files: JobFile[], decide: (job: MaskJob) => void = (j) => j.skipQuestions()) {
+  const scanned = async () => {
+    const j = newJob();
+    for (const f of files) await j.scanFile(f);
+    await j.classify(undefined);
+    decide(j);
+    return j;
+  };
+  const one = await scanned();
+  const single: ({ path: string; bytes: Uint8Array } | null)[] = [];
+  for (const f of files) single.push(await one.writeFile(f));
+
+  const coordinator = await scanned();
+  const fresh = newJob();
+  const helper = MaskJob.fromSnapshot(fresh.lex, fresh.handlers, structuredClone(coordinator.writeSnapshot()));
+  const outcomes = new Map<string, FileOutcome>();
+  for (const f of [...files].reverse()) if (coordinator.files.get(f.path)?.status !== 'skipped') outcomes.set(f.path, await helper.rewriteFile(f));
+  const parallel = files.map((f) => (outcomes.has(f.path) ? coordinator.record(outcomes.get(f.path)!) : null));
+  return { one, coordinator, helper, single, parallel };
 }

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import * as mu from 'mupdf';
-import { HandlerRegistry, SkipFileError, applyEdits, encode1252 } from '@antasar/mask-core';
-import { collectSegments, rewriteWith } from '@antasar/mask-core/testing';
+import { HandlerRegistry, MaskJob, SkipFileError, applyEdits, encode1252 } from '@antasar/mask-core';
+import { collectSegments, rewriteWith, testLexicon, writeBothWays } from '@antasar/mask-core/testing';
 import type { FormatHandler, Segment } from '@antasar/mask-core';
 import { PdfEngineError, pdfHandler } from './index.ts';
 import { loadMupdf } from './mupdf.ts';
@@ -472,6 +472,23 @@ describe('pdfHandler', () => {
     expect(await loadMupdf()).not.toBe(first);
     const { output } = await rewriteWith(pdfHandler, report(), MAP, 'report.pdf', registry);
     expect(await pdfHandler.verify(output, ctx)).toEqual({ ok: true, problems: [] });
+  });
+});
+
+describe('write workers', () => {
+  it('a job rebuilt from the write snapshot writes the same PDF bytes', async () => {
+    const pdf = report();
+    const txt = new TextEncoder().encode('Freigabe: Max Mustermann, Erika Musterfrau');
+    const files = [
+      { path: 'Berichte/report.pdf', size: pdf.length, read: async () => pdf },
+      { path: 'Berichte/notes.txt', size: txt.length, read: async () => txt },
+    ];
+    const newJob = () => new MaskJob(testLexicon(), new HandlerRegistry([pdfHandler, txtHandler]), { seed: 'parity', detection: 'basic' });
+    const { one, helper, single, parallel } = await writeBothWays(newJob, files);
+    expect(one.files.get('Berichte/report.pdf')?.status).toBe('written');
+    expect(rawText(single[0]!.bytes)).not.toContain('Mustermann');
+    expect(parallel).toEqual(single);
+    expect(helper.restoreData().entries).toEqual(one.restoreData().entries);
   });
 });
 

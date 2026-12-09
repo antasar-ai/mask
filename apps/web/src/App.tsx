@@ -306,7 +306,9 @@ export function App() {
 
   const write = () => {
     setProgress((p) => ({ ...p, write: undefined }));
-    send({ type: 'write', out: lastWrite.current.out, restore: keepRestore, restorePassword: lastWrite.current.password });
+    // ?writers=N sets the number of write workers (0: one thread), for timing and tests
+    const writers = new URLSearchParams(location.search).get('writers');
+    send({ type: 'write', out: lastWrite.current.out, restore: keepRestore, restorePassword: lastWrite.current.password, writers: writers ? Number(writers) : undefined });
   };
   const save = async (toFolder: boolean) => {
     let out: FileSystemDirectoryHandle | undefined;
