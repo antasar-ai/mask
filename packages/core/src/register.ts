@@ -244,6 +244,8 @@ export class Register {
 
   addOrg(name: string, distinctive: string[], legalForm: string | undefined, source: Source, confidence: number, ctx?: Context, domain?: string): OrgEntry | undefined {
     const clean = name.trim();
+    // "00 AD" from a revision id, "2010" from a date: a company word has letters
+    distinctive = distinctive.filter((d) => (d.match(/\p{L}/gu)?.length ?? 0) >= 2);
     if (!clean || !distinctive.length) return undefined;
     if (this.lex.isNeverMask(clean) || distinctive.every((d) => this.lex.isNeverMask(d))) return undefined;
     // one company per distinctive core ("Helix Logistik GmbH" and "Helix Logistik" are the same)

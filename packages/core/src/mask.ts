@@ -473,6 +473,8 @@ export class Masker {
       .find(scan, scan === text ? folded : fold(scan))
       // "Live" may be someone's name, but not in "Go-Live"
       .filter((h) => !kept.some((k) => k.start <= h.start && h.end <= k.end))
+      // nothing is replaced inside a longer number: "00" of a company in 3600
+      .filter((h) => !(/\d/.test(text[h.start] ?? '') && /[\p{L}\p{N}]/u.test(text[h.start - 1] ?? '')) && !(/\d/.test(text[h.end - 1] ?? '') && /[\p{L}\p{N}]/u.test(text[h.end] ?? '')))
       // a literal number is not part of a longer number: 471100 in 14711009
       .filter((h) => h.pattern.value.kind !== 'literal' || (!/[\p{L}\p{N}]/u.test(text[h.start - 1] ?? '') && !/[\p{L}\p{N}]/u.test(text[h.end] ?? '')))
       // "Jan" in 25/Jan/26 is a month

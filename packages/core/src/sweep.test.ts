@@ -60,14 +60,15 @@ describe('raw sweep', () => {
 
   it('ignores timestamps, Word 2003 XML fonts and style names, also in escaped markup', () => {
     const reg = register('Footer', 'Light');
-    reg.addOrg('Media 2010 Partners', ['2010'], undefined, 'field', 0.95);
+    // a company "2010" cannot arise any more (a company word needs letters); the timestamp check stays
+    expect(reg.addOrg('Media 2010 Partners', ['2010'], undefined, 'field', 0.95)).toBeUndefined();
     const core = '<?xml version="1.0"?><cp:coreProperties><dcterms:created xsi:type="dcterms:W3CDTF">2010-03-09T21:38:35Z</dcterms:created></cp:coreProperties>';
     expect(rawSweep(zipSync({ 'docProps/core.xml': utf8(core) }), reg, groups)).toEqual([]);
     const word2003 =
       '<?xml version="1.0"?><w:wordDocument><w:fonts><w:font w:name="Calibri Light"/></w:fonts><w:styles><w:style w:styleId="Footer"><w:name w:val="footer"/><w:link w:val="FooterChar"/></w:style>' +
       '<w:lsdException w:name="footer"/></w:styles><w:body><w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri Light" w:h-ansi="Calibri Light" w:fareast="Calibri Light"/><wx:font wx:val="Calibri Light"/></w:rPr>' +
       '<v:shape equationxml="&lt;w:rFonts w:ascii=&quot;Calibri Light&quot; w:h-ansi=&quot;Calibri Light&quot;/&gt;"/><w:t>Seite 2010, Frau Light im footer</w:t></w:r></w:p></w:body></w:wordDocument>';
-    expect(rawSweep(utf8(word2003), reg, groups).map((l) => l.text)).toEqual(['2010', 'Light', 'Footer']);
+    expect(rawSweep(utf8(word2003), reg, groups).map((l) => l.text)).toEqual(['Light', 'Footer']);
   });
 
   it('ignores address types in a mail, names the line of a hit in a flat file', async () => {
