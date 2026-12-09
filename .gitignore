@@ -9,3 +9,6 @@ playwright-report/
 *.tsbuildinfo
 .wrangler/
 probes/results/local-*
+
+# scratch scripts during local runs
+.*-tmp.*
