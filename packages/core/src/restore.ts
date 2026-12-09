@@ -63,6 +63,8 @@ async function deriveKey(password: string, salt: Uint8Array, iterations: number)
 }
 
 /** Puts real names back into text produced from masked data, e.g. an AI's answer. */
+const SIBILANT = /(?:s|ß|x|z|ce)$/i;
+
 /** A stand-in as the masked files mark it, with an AI's spaces or line break inside: [[Jonas Becker]]. */
 const MARK = /\[\[\s*([^\[\]\n]{1,120}?)\s*\]\]/g;
 
@@ -73,8 +75,12 @@ export class Restorer {
       entries.flatMap((e) => {
         // initials only as written (JT, not "jt" inside a word or sentence)
         const list = [{ text: e.substitute, caseSensitive: e.type === 'initials', value: e }];
-        // "Beckers" → "Müllers"
-        if (e.type === 'first' || e.type === 'last') list.push({ text: `${e.substitute}s`, caseSensitive: false, value: { ...e, original: `${e.original}s`, substitute: `${e.substitute}s` } });
+        // genitives: Beckers → Müllers, Heß' → Müllers, Nowaks → Kloß'
+        if (e.type === 'first' || e.type === 'last') {
+          const original = SIBILANT.test(e.original) ? `${e.original}'` : `${e.original}s`;
+          const genitive = SIBILANT.test(e.substitute) ? `${e.substitute}'` : `${e.substitute}s`;
+          list.push({ text: genitive, caseSensitive: false, value: { ...e, original, substitute: genitive } });
+        }
         return list;
       }),
     );
@@ -86,11 +92,22 @@ export class Restorer {
     const out: Edit[] = [];
     let at = 0;
     for (const m of text.matchAll(MARK)) {
+      if (m.index < at) continue;
       out.push(...this.plain(text.slice(at, m.index), at));
       const inner = m[1]!;
-      const e = this.plain(inner, 0);
-      if (e.length) out.push({ start: m.index, end: m.index + m[0].length, text: applyEdits(inner, e) });
-      at = m.index + m[0].length;
+      let end = m.index + m[0].length;
+      // the genitive outside the marks goes with the name: [[Becker]]s, [[Heß]]'
+      const tail = /^(?:s|['’])(?![\p{L}])/u.exec(text.slice(end))?.[0];
+      const whole = tail ? this.plain(inner + tail, 0) : [];
+      let e = this.plain(inner, 0);
+      let src = inner;
+      if (whole.length === 1 && whole[0]!.start === 0 && whole[0]!.end === inner.length + tail!.length) {
+        e = whole;
+        src = inner + tail;
+        end += tail!.length;
+      }
+      if (e.length) out.push({ start: m.index, end, text: applyEdits(src, e) });
+      at = end;
     }
     out.push(...this.plain(text.slice(at), at));
     return out;

@@ -266,7 +266,7 @@ export class MaskJob {
         const { text: spaced, from } = spacedName(base, this.lex);
         let back = '';
         let at = 0;
-        for (const e of m.edits(spaced)) {
+        for (const e of m.edits(spaced, false, true)) {
           const s = from[e.start]!;
           const t = from[e.end]!;
           if (s < at) continue;

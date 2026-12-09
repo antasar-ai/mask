@@ -7,8 +7,8 @@ import { SOURCE_CONFIDENCE } from '../register.ts';
 import { isAllCaps, isCapitalized, nameKey } from '../text/normalize.ts';
 import type { Segment, SegmentKind } from '../types.ts';
 import { cueValue, fieldCue, trackerIdField } from './cues.ts';
-import { PARTICLE_ALT, parsePersonName, parseUsername, PARTICLES, splitCamel, splitPeople } from './names.ts';
-import { EMAIL_RE, findPatterns, splitEmail } from './patterns.ts';
+import { inList, PARTICLE_ALT, parsePersonName, parseUsername, PARTICLES, splitCamel, splitPeople } from './names.ts';
+import { EMAIL_RE, findPatterns, RESERVED_DOMAIN, splitEmail } from './patterns.ts';
 
 export interface Candidate {
   key: string;
@@ -242,7 +242,8 @@ export class Scanner {
   private email(email: string, ctx: Context) {
     this.reg.addLiteral('email', email, ctx.path);
     const { local, domain } = splitEmail(email);
-    if (!this.lex.isFreemail(domain) && !/\.example$/.test(domain)) this.domain(domain, ctx);
+    if (RESERVED_DOMAIN.test(domain)) return;
+    if (!this.lex.isFreemail(domain)) this.domain(domain, ctx);
     if (this.lex.isRoleMailbox(local)) return;
     const p = parseUsername(local, this.lex);
     if (p) this.reg.addName(p.first, p.last, 'email', SOURCE_CONFIDENCE.email, ctx);
@@ -278,6 +279,8 @@ export class Scanner {
     if (HONORIFIC_HINT.test(text)) for (const m of text.matchAll(HONORIFIC_RE)) {
       const a = m[3]!;
       const b = m[4]?.trim();
+      const g = /^(herrn?|hr\.|mr\.?)$/i.test(m[1]!) ? 'm' : /^(frau|fr\.|mrs\.?|ms\.?|miss)$/i.test(m[1]!) ? 'f' : undefined;
+      if (g) for (const w of [a, b?.split(/\s+/).pop()]) if (w) reg.hintGender(w, g);
       if (b) {
         if (lex.firstGender(a) && !lex.isWord(b.split(/\s+/).pop()!)) reg.addName(a, b, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
         else if (!lex.isWord(a) || lex.isSurname(a)) reg.addName(undefined, a, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
@@ -288,6 +291,8 @@ export class Scanner {
       const b = m[2];
       if (SALUTATION_STOP.has(a.toLowerCase())) continue;
       const at = m.index + m[0].indexOf(a);
+      const greet = /Liebe[rs]?/u.exec(m[0])?.[0];
+      if (greet === 'Lieber' || greet === 'Liebe') reg.hintGender(a, greet === 'Lieber' ? 'm' : 'f');
       if (b && (!lex.isWord(b) || lex.isSurname(b))) reg.addName(a, b, 'salutation', SOURCE_CONFIDENCE.salutation, ctxAt(at));
       else if (lex.firstGender(a) || !lex.isWord(a)) {
         if (lex.isSurname(a) && !lex.firstGender(a)) reg.addName(undefined, a, 'salutation', SOURCE_CONFIDENCE.salutation, ctxAt(at));
@@ -336,6 +341,7 @@ export class Scanner {
     if (text.includes(',')) for (const m of text.matchAll(LASTFIRST_RE)) {
       const last = m[1]!;
       const first = m[2]!;
+      if (inList(text, m.index, m.index + m[0].length)) continue;
       if (lex.firstGender(first) && (lex.isSurname(last) || !lex.isOrdinary(last)) && !lex.isCity(last)) {
         reg.addName(first, last, 'name-shape', SOURCE_CONFIDENCE['name-shape'], ctxAt(m.index));
       }

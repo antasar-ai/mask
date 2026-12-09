@@ -1,6 +1,6 @@
 // After the scan: the model scores candidates in their contexts, then every open word gets a decision.
 
-import { isParticle, parsePersonName } from './names.ts';
+import { inList, isParticle, parsePersonName } from './names.ts';
 import type { Candidate, Scanner } from './scan.ts';
 import type { Register } from '../register.ts';
 import { nameKey } from '../text/normalize.ts';
@@ -84,7 +84,9 @@ export async function classifyCandidates(scanner: Scanner, model: NerModel, onPr
       }
       // the span may cover the whole name: "Rolf Zimmermann", "von der Heide"
       if (s.label === 'person' && !s.soft && s.score >= 0.5) {
-        const trimmed = trimPersonSpan(texts[i]!.slice(s.start, s.end), scanner.lex);
+        const [a, b] = wholeWords(texts[i]!, s.start, s.end);
+        if (inList(texts[i]!, a, b)) continue;
+        const trimmed = trimPersonSpan(texts[i]!.slice(a, b), scanner.lex);
         const p = trimmed ? parsePersonName(trimmed, scanner.lex) : undefined;
         if (p && p.first && p.last) scanner.reg.addName(p.first, p.last, 'model', s.score);
       }
@@ -137,10 +139,7 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
     const text = texts[i]!;
     for (const s of results[i] ?? []) {
       // the model's tokens can end inside a word (Hü|bner, Käsbo|hrer): widen to whole words, hyphens included
-      let a = s.start;
-      let b = s.end;
-      while (a > 0 && (isWordChar(text[a - 1]) || (text[a - 1] === '-' && isWordChar(text[a - 2])))) a--;
-      while (b < text.length && (isWordChar(text[b]) || (text[b] === '-' && isWordChar(text[b + 1])))) b++;
+      const [a, b] = wholeWords(text, s.start, s.end);
       let surface = text.slice(a, b).trim();
       if (!surface || scanner.lex.isNeverMask(surface)) continue;
       if (s.label === 'person') surface = trimPersonSpan(surface, scanner.lex) ?? '';
@@ -157,7 +156,7 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
             c.modelLabel = 'person';
           }
         }
-        if (!s.soft && s.score >= threshold) scanner.reg.addName(p.first, p.last, 'model', s.score);
+        if (!s.soft && s.score >= threshold && !inList(text, a, b)) scanner.reg.addName(p.first, p.last, 'model', s.score);
       } else if (!s.soft && s.score >= threshold && (s.label === 'phone' || s.label === 'account' || s.label === 'secret')) {
         // a Jira or DevOps key (PLM-748, AB#1234) names a ticket, not an account: the project needs it to stay
         if (TICKET_KEY.test(surface)) continue;
@@ -215,4 +214,13 @@ function add(reg: Register, c: Candidate, role: 'first' | 'last', score: number,
   for (const ctx of c.contexts) if (tok.contexts.length < 8) tok.contexts.push(ctx);
   tok.modelScore = c.modelScore;
   if (tok.confidence < 0.8 && !tok.answered) tok.decision = decision;
+}
+
+/** A model span grown to whole words: Kneževi → Knežević, -Dimova → Pavlova-Dimova. */
+function wholeWords(text: string, start: number, end: number): [number, number] {
+  let a = start;
+  let b = end;
+  while (a > 0 && (isWordChar(text[a - 1]) || (text[a - 1] === '-' && isWordChar(text[a - 2])))) a--;
+  while (b < text.length && (isWordChar(text[b]) || (text[b] === '-' && isWordChar(text[b + 1])))) b++;
+  return [a, b];
 }

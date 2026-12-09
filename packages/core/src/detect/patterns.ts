@@ -123,8 +123,8 @@ function isPhone(s: string, before: string): boolean {
   const digits = s.replace(/\D/g, '').replace(/^00/, '');
   if (digits.length < 7 || digits.length > 15) return false;
   if (DATE_LIKE.test(s)) return false;
-  // a date inside: "03-05-2026 03" in a file name, "2026-05-03 14" in a log line
-  if (!/^\+/.test(s) && /(?:^|\D)(?:\d{1,2}[./-]\d{1,2}[./-](?:19|20)\d{2}|(?:19|20)\d{2}[./-]\d{1,2}[./-]\d{1,2})(?:\D|$)/.test(s)) return false;
+  // a date inside, or starting just before: "03-05-2026 03" in a file name, "LK_16-06-2026_02", "2026-05-03 14" in a log
+  if (!/^\+/.test(s) && /(?:^|\D)(?:\d{1,2}[./-]\d{1,2}[./-](?:19|20)\d{2}|(?:19|20)\d{2}[./-]\d{1,2}[./-]\d{1,2})(?:\D|$)/.test(before.slice(-6) + s)) return false;
   if (/^\d{1,3}([.,]\d{3})+$/.test(s)) return false; // amount like 1.187.400
   const international = /^(\+|00)/.test(s);
   const national = /^\(?0\d/.test(s);
@@ -166,3 +166,6 @@ export function splitEmail(email: string): { local: string; domain: string } {
   const at = email.lastIndexOf('@');
   return { local: email.slice(0, at), domain: email.slice(at + 1).toLowerCase() };
 }
+
+/** Domains reserved for examples (RFC 2606): nobody's company; .example is what the masker writes. */
+export const RESERVED_DOMAIN = /(?:^|\.)(?:example\.(?:com|org|net)|example|test|invalid|localhost)$/i;

@@ -148,6 +148,15 @@ function findRegex(ft: FileText, re: RegExp, needle: string, skip?: (v: string, 
 }
 
 /** The match sits in a run of 40+ base64 characters with letters of both cases and a digit. */
+/** Two capitals that are something else: the legal form after a company name (Albora IT AG, Calium Immobilien KG),
+ * AM/PM after a time (2:22 AM). */
+function notInitials(v: string, at: number, len: number): boolean {
+  const s = v.slice(at, at + len);
+  const before = v.slice(Math.max(0, at - 24), at);
+  if (/^(?:AG|KG|SE|UG|OG|GmbH|EG|EV)$/.test(s) && /\p{L}[\p{L}\p{M}.&-]*\s+$/u.test(before)) return true;
+  return /^(?:AM|PM)$/.test(s) && /\d{1,2}[:.]\d{2}\s*$/.test(before);
+}
+
 function inBase64Run(v: string, at: number, len: number): boolean {
   const B64 = /[A-Za-z0-9+/=]/;
   let a = at;
@@ -195,7 +204,7 @@ function checkPlanted(p: Planted, ft: FileText, truth: Index): Hit | null {
       const person = truth.people.get(p.entity);
       if (p.form === 'initials') {
         // two capitals occur by chance in base64 (attachments, images): a hit inside such a run does not count
-        return findRegex(ft, new RegExp(`(?<![${L}])${esc(p.value)}(?![${L}])`, 'gu'), p.value, inBase64Run);
+        return findRegex(ft, new RegExp(`(?<![${L}])${esc(p.value)}(?![${L}])`, 'gu'), p.value, (v, at, len) => inBase64Run(v, at, len) || notInitials(v, at, len));
       }
       if (p.form === 'username') {
         const h = findRegex(ft, new RegExp(esc(p.value), 'i'), p.value);

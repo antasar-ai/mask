@@ -145,6 +145,13 @@ export class Register {
   readonly phrases = new Map<string, string>();
   /** Initials seen where a person belongs (a Kürzel column, an owner cell): AK, YK. */
   readonly initials = new Set<string>();
+  /** Herr, Mr, Lieber (+1) and Frau, Ms, Liebe (−1) seen right before a name, by name key: the stand-in's gender. */
+  readonly genderHints = new Map<string, number>();
+
+  hintGender(name: string, g: 'm' | 'f') {
+    const k = nameKey(name.trim());
+    if (k) this.genderHints.set(k, (this.genderHints.get(k) ?? 0) + (g === 'm' ? 1 : -1));
+  }
   /** Words the user told us never to mask. */
   readonly kept = new Set<string>();
 
@@ -168,8 +175,9 @@ export class Register {
       for (const part of parts) l = this.addToken(part, 'last', source, confidence, ctx, paired) ?? l;
       // the whole surname as written, so "van den Berg" is replaced even though "den Berg" reads as a word
       const whole = last.trim().replace(/\s+/g, ' ');
-      if (l && (whole.includes(" ") || whole.includes("-"))) {
-        if (parts.every((p) => this.last.has(nameKey(p)))) this.phrases.set(nameKey(whole), whole);
+      // Al-Masri, El-Idrissi: the particle is glued on; the phrase keeps "Herr Al-Masri" whole
+      if (l && (whole.includes(' ') || whole.includes('-'))) {
+        if (parts.filter((p) => !isParticle(p)).every((p) => this.last.has(nameKey(p)))) this.phrases.set(nameKey(whole), whole);
       }
     }
     if (f && l) {
@@ -184,6 +192,8 @@ export class Register {
     // an English possessive is the name itself: Papadakis's → Papadakis
     const t = text.trim().replace(/[.,;:]+$/, '').replace(/['’]s$/, '');
     if (t.length < 2 || /\d/.test(t)) return undefined;
+    // AW, WR, PMO: initials and abbreviations, never a name of their own
+    if (t.length <= 3 && /^\p{Lu}+$/u.test(t)) return undefined;
     // Base64 and IDs (MjNjZDhkM) are not names: a name has at most one capital inside (McDonald), unless all capitals
     if (/\p{Ll}/u.test(t) && !/[-\s]/.test(t) && (t.slice(1).match(/\p{Lu}/gu)?.length ?? 0) > 1) return undefined;
     // ProtokollGlasmeier, from a glued file name: the name is the part after the word

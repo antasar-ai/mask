@@ -69,9 +69,12 @@ export function parsePersonName(raw: string, lex: Lexicon): ParsedName | undefin
   if (comma > 0) {
     const a = s.slice(0, comma).trim();
     const b = s.slice(comma + 1).trim();
-    // "Müller, Max" vs "Max Müller, Projektleitung"
-    const bFirst = b.split(' ').find((t) => !TITLES.test(t.replace(/\./g, '')));
-    if (bFirst && (lex.firstGender(bFirst) || (b.split(' ').length <= 2 && a.split(' ').length <= 2))) {
+    // "Müller, Max" vs "Max Müller, Projektleitung" vs a list: "Szczepanski, Brittany Blumenröder, …"
+    const aw = a.split(' ').filter((t) => !TITLES.test(t.replace(/\./g, '')));
+    const bw = b.split(' ').filter((t) => !TITLES.test(t.replace(/\./g, '')));
+    const firstish = (t: string) => /^\p{Lu}\.?$/u.test(t) || t.split('-').every((p) => !!lex.firstGender(p));
+    const listed = aw.length === 2 && firstish(aw[0]!);
+    if (!listed && aw.length >= 1 && aw.length <= 2 && bw.length >= 1 && bw.length <= 2 && (bw.every(firstish) || (aw.length === 1 && bw.length === 1))) {
       s = `${b} ${a}`;
     } else s = a;
     comma = -1;
@@ -142,4 +145,11 @@ export function splitPeople(value: string): string[] {
     if (parts.length > 1 && (p.includes('<') || parts.every((x) => x.trim().includes(' ')))) return parts;
     return [p];
   }).map((p) => p.trim()).filter(Boolean);
+}
+
+/** "Blumenröder, Rajesh" inside "Brittany Blumenröder, Rajesh Pavlova-Dimova": text[a..b] across a comma with a
+ * capitalised word glued on either side is two people of a list, not "Last, First". */
+export function inList(text: string, a: number, b: number): boolean {
+  if (!text.slice(a, b).includes(',')) return false;
+  return /\p{Lu}[\p{L}\p{M}-]+[ \t]+$/u.test(text.slice(Math.max(0, a - 40), a)) || /^[ \t]+\p{Lu}[\p{L}\p{M}]/u.test(text.slice(b, b + 4));
 }

@@ -3,13 +3,14 @@ import type { NerModel, NerSpan } from './detect/classify.ts';
 import { classifyField } from './detect/scan.ts';
 import { textFallbackHandler, textFamilyHandlers } from './formats/text-family.ts';
 import { HandlerRegistry } from './formats/registry.ts';
+import { emlHandler } from './formats/eml.ts';
 import { fromUtf8, utf8 } from './formats/encoding.ts';
 import { MaskJob, type JobFile, type JobOptions } from './job.ts';
 import { readRestoreFile, Restorer, writeRestoreFile } from './restore.ts';
 import { TEST_LEXICON, testLexicon } from './testing.ts';
 import { Lexicon } from './lexicon.ts';
 
-const registry = () => new HandlerRegistry([...textFamilyHandlers, textFallbackHandler]);
+const registry = () => new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]);
 const file = (path: string, text: string): JobFile => {
   const bytes = utf8(text);
   return { path, size: bytes.length, read: async () => bytes };
@@ -369,7 +370,7 @@ describe('stand-ins marked [[like this]]', () => {
   it('marks names in text and cells, keeps emails unmarked, and puts the real text back exactly', async () => {
     const { job, out } = await run([file('a.txt', text), file('a.csv', csv)]);
     const t = out.get('a.txt')!;
-    expect(t).toMatch(/^\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\] prüft das\. \[\[\p{Lu}\p{L}+\]\]s Team liefert, Herr \[\[\p{Lu}\p{L}+\]\] meldet sich: [a-z]+\.[a-z]+@[\w-]+\.example\n$/u);
+    expect(t).toMatch(/^\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\] prüft das\. \[\[\p{Lu}\p{L}+\]\](?:s|') Team liefert, Herr \[\[\p{Lu}\p{L}+\]\] meldet sich: [a-z]+\.[a-z]+@[\w-]+\.example\n$/u);
     expect(out.get('a.csv')).toMatch(/^Key;Summary;Assignee\nPRJ-1;\[\[\p{Lu}\p{L}+\]\] prüft;\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\]\n$/u);
     const r = new Restorer(job.restoreData().entries);
     expect(r.restore(t).text).toBe(text.replace('max.mueller@contoso-it.de', r.restore(t).text.match(/\S+@\S+/)![0]));
@@ -382,8 +383,9 @@ describe('stand-ins marked [[like this]]', () => {
     const full = /\[\[(\p{Lu}\p{L}+ \p{Lu}\p{L}+)\]\]/u.exec(out.get('a.txt')!)![1]!;
     const [first, last] = full.split(' ');
     const r = new Restorer(job.restoreData().entries);
-    const answer = `Laut **[[ ${full} ]]** ist ${last} zuständig; ${first}s Team und [[${last}]]s Plan. [[Projekt Phoenix]] bleibt.`;
-    expect(r.restore(answer).text).toBe('Laut **Max Müller** ist Müller zuständig; Maxs Team und Müllers Plan. [[Projekt Phoenix]] bleibt.');
+    const gen = (n: string) => (/[sßxz]$/.test(n) ? `${n}'` : `${n}s`);
+    const answer = `Laut **[[ ${full} ]]** ist ${last} zuständig; ${gen(first!)} Team und [[${last}]]${gen(last!).slice(last!.length)} Plan. [[Projekt Phoenix]] bleibt.`;
+    expect(r.restore(answer).text).toBe("Laut **Max Müller** ist Müller zuständig; Max' Team und Müllers Plan. [[Projekt Phoenix]] bleibt.");
   });
 
   it('marks nothing twice when a masked file is masked again, and nothing at all when switched off', async () => {
@@ -393,5 +395,76 @@ describe('stand-ins marked [[like this]]', () => {
     const plain = (await run([file('a.txt', text)], { markStandIns: false })).out.get('a.txt')!;
     expect(plain).not.toContain('[[');
     expect(plain).not.toMatch(/Müller/);
+  });
+});
+
+describe('stand-ins that make sense', () => {
+  const lex = () => new Lexicon({ ...TEST_LEXICON, surnames: [...TEST_LEXICON.surnames, { n: 'Kloß' }] });
+  async function mask(text: string, opts: Partial<JobOptions> = {}) {
+    const job = new MaskJob(lex(), registry(), opts);
+    await job.scanFile(file('a.txt', text));
+    await job.classify(undefined);
+    job.skipQuestions();
+    return { job, out: fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes) };
+  }
+
+  it('keeps a list of people a list, and "Last, First" in that order', async () => {
+    const { job, out } = await mask('Teilnehmer: Müller, Anna Schmidt, Max Hoffmann, Sabine Lehmann\nProtokoll: Lehmann, Sabine\n');
+    expect(out).toMatch(/^Teilnehmer: \[\[\p{L}+\]\], \[\[\p{L}+ \p{L}+\]\], \[\[\p{L}+ \p{L}+\]\], \[\[\p{L}+ \p{L}+\]\]\nProtokoll: \[\[\p{L}+, \p{L}+\]\]\n$/u);
+    expect([...job.reg.pairs.values()].map((p) => `${p.first} ${p.last}`)).not.toContain('Anna Müller');
+    const sabine = /\[\[(\p{L}+) (\p{L}+)\]\]\nProtokoll/u.exec(out)!;
+    expect(out).toContain(`[[${sabine[2]}, ${sabine[1]}]]`);
+  });
+
+  it('replaces Al- names whole, and fixes the apostrophe genitive', async () => {
+    const { out } = await mask("Anna Al-Müller meldet sich. Herr Al-Müller ist da. Max Kloß ist zurück; Kloß' Vorschlag steht.\n", { markStandIns: false });
+    expect(out).not.toMatch(/Al-|Müller|Kloß/);
+    expect(out).toMatch(/; \p{L}+(?:s|') Vorschlag steht/u);
+    expect(out).not.toMatch(/[^sßxz]' Vorschlag/);
+  });
+
+  it('leaves reply prefixes and abbreviations alone, and gives initials that fit the stand-in', async () => {
+    const { job, out } = await mask('Anna Wagner (AW) und Rolf Brandt (RB) schreiben.\n\nBetreff: AW: Statusbericht\nRB: Passt so.\nVerantwortlich: AW\n', { markStandIns: false });
+    expect(out).toContain('\n\nBetreff: AW: Statusbericht\n');
+    expect(out).not.toContain('RB: Passt');
+    expect(job.outPath('AW_ Statusbericht Anna Wagner.eml')).toMatch(/^AW_ Statusbericht \p{L}+ \p{L}+\.eml$/u);
+    const [, f, l, ini] = /^(\p{L})\p{L}+ (\p{L})\p{L}+ \((\p{Lu}{2})\)/u.exec(out)!;
+    expect(ini).toBe(`${f}${l}`);
+    expect(out).toMatch(new RegExp(`Verantwortlich: ${ini}\\n$`));
+  });
+
+  it('takes the gender of a stand-in from the greeting', async () => {
+    const { job } = await mask('Lieber Quirin, danke.\nLiebe Ewelina, danke.\n');
+    const m = job.getMasker();
+    const pools = job.reg.lex.data.substitutes.firstNames;
+    expect(pools.m).toContain(m.firstMap.get('quirin'));
+    expect(pools.f).toContain(m.firstMap.get('ewelina'));
+  });
+});
+
+describe('email addresses that fit their stand-in', () => {
+  it('gives initials and double first names of the stand-in, keeps example domains, and keeps threads', async () => {
+    const text = 'Anna Schmidt <a.schmidt@contoso.de>, Max Hoffmann <mhoffmann@contoso.de>, Anna-Lena Krause <anna-lena.krause@contoso.de>, test@example.com\n';
+    const { job, out } = await run([file('a.txt', text)], { markStandIns: false });
+    const o = out.get('a.txt')!;
+    expect(job.files.get('a.txt')!.detail ?? '').toBe('');
+    const people = [...o.matchAll(/(\p{L}+(?:-\p{L}+)?) (\p{L}+) <([^>]+)>/gu)].map((m) => ({ first: m[1]!, last: m[2]!, local: m[3]!.split('@')[0]! }));
+    expect(people).toHaveLength(3);
+    const ascii = (s: string) => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}/gu, '');
+    expect(people[0]!.local).toBe(`${ascii(people[0]!.first).charAt(0)}.${ascii(people[0]!.last)}`);
+    expect(people[1]!.local).toBe(`${ascii(people[1]!.first).charAt(0)}${ascii(people[1]!.last)}`);
+    expect(people[2]!.local).toMatch(new RegExp(`\\.${ascii(people[2]!.last)}$`));
+    expect(o).not.toMatch(/\b(?:anna|lena|schmidt|hoffmann|krause)\b/i);
+    expect(o).toContain('test@example.com');
+
+    const eml = 'Message-ID: <AB12.anna.schmidt@contoso.de>\r\nIn-Reply-To: <XY99@contoso.de>\r\nFrom: Anna Schmidt <a.schmidt@contoso.de>\r\nSubject: Test\r\n\r\nHallo\r\n';
+    const reply = 'Message-ID: <CD34@contoso.de>\r\nIn-Reply-To: <AB12.anna.schmidt@contoso.de>\r\nFrom: Max Hoffmann <mhoffmann@contoso.de>\r\nSubject: AW: Test\r\n\r\nDanke\r\n';
+    const two = await run([file('a.eml', eml), file('b.eml', reply)]);
+    const a = two.out.get('a.eml')!;
+    const b = two.out.get('b.eml')!;
+    const id = /^Message-ID: <([^>]+)>/m.exec(a)![1]!;
+    expect(id).toMatch(/^[0-9a-f]{8}@mail\.example$/);
+    expect(b).toContain(`In-Reply-To: <${id}>`);
+    expect(b).toContain('Subject: AW: Test');
   });
 });
