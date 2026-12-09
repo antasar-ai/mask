@@ -137,6 +137,14 @@ describe('header cells and column cues', () => {
   });
 });
 
+describe('Turkish dotless i', () => {
+  it('replaces a name with ı written in capitals', () => {
+    const reg = new Register(testLexicon());
+    reg.addName(undefined, 'Kılınç', 'field', 0.95);
+    expect(masker(reg).maskText('KILINÇ hat das Risiko gesetzt.')).not.toContain('KILIN');
+  });
+});
+
 describe('English possessives', () => {
   it('register the base name; the masker keeps the possessive', async () => {
     const silent: NerModel = { id: 'silent', detect: async (texts) => texts.map(() => []) };
@@ -204,6 +212,17 @@ describe('file and folder names', () => {
     expect(job.scanner.candidates.has('dev')).toBe(false);
     expect(job.files.get('03 Azure DevOps/AzureDevOps_export.txt')!.outPath).toBe('03 Azure DevOps/AzureDevOps_export.txt');
     expect(job.files.get('DevOpsPlan.txt')!.outPath).toBe('DevOpsPlan.txt');
+  });
+
+  it('checks the output path in the raw sweep', async () => {
+    const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
+    const team = file('team.csv', 'Name\nAnna Lehmann\n');
+    await job.scanFile(team);
+    await job.classify(undefined);
+    // a path the masker got wrong must not be written
+    job.outPath = (p: string) => `Lehmann/${p}`;
+    expect(await job.writeFile(team)).toBeNull();
+    expect(job.files.get('team.csv')!.detail).toContain('output path');
   });
 
   it('scans each folder once', async () => {

@@ -32,7 +32,8 @@ export function dropSpecial(s: string): string {
 
 /** All spellings a name may appear in, including itself. */
 export function spellings(s: string): string[] {
-  const out = new Set([s, foldUmlauts(s), stripDiacritics(s)]);
+  // Kılınç in capitals is KILINÇ, which lowercases to "kilinç": the dotless i alone is folded too
+  const out = new Set([s, foldUmlauts(s), stripDiacritics(s), s.replace(/ı/g, 'i')]);
   const dropped = dropSpecial(s);
   if (dropped.length >= 4 && /\p{L}/u.test(dropped)) out.add(dropped);
   return [...out];

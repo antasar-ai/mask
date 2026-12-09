@@ -3,7 +3,7 @@
 import { classifyCandidates, classifyFullText, decide, type NerModel } from './detect/classify.ts';
 import { Scanner } from './detect/scan.ts';
 import { HandlerRegistry } from './formats/registry.ts';
-import { extOf } from './formats/encoding.ts';
+import { extOf, utf8 } from './formats/encoding.ts';
 import { IMAGE_EXT, isSystemFile, VIDEO_EXT } from './formats/media.ts';
 import type { Lexicon } from './lexicon.ts';
 import { Masker, type MaskOptions, type RestoreEntry } from './mask.ts';
@@ -309,6 +309,9 @@ export class MaskJob {
       if (left) throw new SkipFileError('unsafe', `${left} replacements did not reach the file (${where.join(', ')})`);
       const leaks = rawSweep(out, m.sweep);
       if (leaks.length) throw new SkipFileError('unsafe', `found again in the written file: ${leaks.length} names (${leaks.slice(0, 3).map((l) => `${l.text} in ${l.part}`).join(', ')})`);
+      // the output path is searched the same way: a name glued into a folder or file name
+      const inPath = rawSweep(utf8(this.outPath(file.path)), m.sweep);
+      if (inPath.length) throw new SkipFileError('unsafe', `found again in the output path: ${inPath.map((l) => l.text).join(', ')}`);
     } catch (e) {
       this.skip(file.path, ...this.reasonOf(e), issues);
       return null;
