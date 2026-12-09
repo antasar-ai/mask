@@ -124,6 +124,15 @@ const STREET2_RE = new RegExp(
   String.raw`(?<![\p{L}\p{M}])(\p{Lu}[\p{L}\p{M}]+(?:er|e|es)\s+(?:Straße|Strasse|Str\.|Weg|Allee|Platz|Ring|Ufer|Damm|Gasse|Markt|Chaussee|Steig|Pfad|Graben|Wall|Promenade|Landstraße|Landstrasse|Tor|Hof|Brücke|Kai|Quai|Lände|Zeile|Gürtel))\s+(\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?)(?![\p{L}\p{N}])`,
   'gu',
 );
+/** The hyphenated word around text[at..at+len] is a city or a never-mask term. */
+function inProtectedCompound(text: string, at: number, len: number, lex: Lexicon): boolean {
+  let a = at;
+  let b = at + len;
+  while (a > 0 && /[\p{L}\p{M}-]/u.test(text[a - 1]!)) a--;
+  while (b < text.length && /[\p{L}\p{M}-]/u.test(text[b]!)) b++;
+  const compound = text.slice(a, b).replace(/^-+|-+$/g, '');
+  return lex.isCity(compound) || lex.isNeverMask(compound);
+}
 const TOKEN_RE = /(?<![\p{L}\p{M}\p{N}])(\p{Lu}[\p{L}\p{M}'’]*[\p{L}\p{M}])(?![\p{L}\p{M}])/gu;
 
 /** Paths kept per candidate; fileCount counts them all. */
@@ -418,6 +427,8 @@ export class Scanner {
       const lexicon = lex.isLexiconName(t);
       if (!lexicon && lex.isOrdinary(t)) continue;
       if (lex.isNeverMask(t) || lex.isCity(t) || lex.isIndustryWord(t) || lex.isHonorific(t)) continue;
+      // part of a hyphenated place or term: Limbach-Oberfrohna, Bad-Homburg-Projekt
+      if ((text[m.index - 1] === '-' || text[m.index + m[0].length] === '-') && inProtectedCompound(text, m.index, m[0].length, lex)) continue;
       const key = nameKey(t);
       let c = this.candidates.get(key);
       if (!c) {

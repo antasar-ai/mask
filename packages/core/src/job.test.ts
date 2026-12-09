@@ -339,3 +339,13 @@ describe('a surname inside a city name', () => {
     expect(out).not.toMatch(/Herr Limbach/);
   });
 });
+
+describe('a company named like a person without the umlaut', () => {
+  it('masks Muller as the company next to Max Müller and his address', async () => {
+    const text = 'Kontakt: Max Müller, Muller IT AG, max.mueller@muller-it.de\n\nMax Müller, Muller, max.mueller@muller-it.de, (0711) 723 105 75\n\nDie Schnittstelle zu Muller fehlt.';
+    const { job, out } = await run([file('a.md', text)]);
+    const o = [...out.values()][0]!;
+    expect(job.files.get('a.md')!.status).toBe('written');
+    expect(o).not.toMatch(/Muller|Müller|mueller/);
+  });
+});

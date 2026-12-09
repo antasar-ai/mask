@@ -229,10 +229,14 @@ export class Masker {
         if (!to || to === t.text) continue;
         add(withGenitive(this.spellingsOf('first', t.text)), { kind: 'first', to, ambiguous: t.ambiguous });
       }
+      // a company written exactly so wins over a derived spelling of a surname: Kahler IT AG and Anselm Kähler
+      const orgWords = g.org ? new Set(this.reg.activeOrgs().flatMap((o) => o.distinctive.map((d) => d.toLowerCase()))) : new Set<string>();
       for (const t of this.reg.activeTokens('last')) {
         const to = this.lastMap.get(t.key);
         if (!to) continue;
-        add(withGenitive(this.spellingsOf('last', t.text)), { kind: 'last', to, ambiguous: t.ambiguous });
+        const own = t.text.toLowerCase();
+        const forms = this.spellingsOf('last', t.text).filter((sp) => sp.toLowerCase() === own || !orgWords.has(sp.toLowerCase()));
+        add(withGenitive(forms), { kind: 'last', to, ambiguous: t.ambiguous });
       }
       for (const whole of this.reg.phrases.values()) {
         // the particles go with the name: van den Berg → Moorbach
@@ -325,9 +329,13 @@ export class Masker {
     if (g.amount) fixed.push(...amountEdits(text));
     const folded = fold(text);
     const kept = this.protector.size ? this.protector.find(text, folded) : [];
+    // names are searched with emails, phones and IDs blanked out, so a longer name pattern that runs into one
+    // ("Kahler, anselm" in "Kahler, anselm.kaehler@…") cannot hide the name before it
+    let scan = text;
+    for (const f of fixed) scan = scan.slice(0, f.start) + '\u0001'.repeat(f.end - f.start) + scan.slice(f.end);
     let months: Set<number> | undefined;
     const hits = this.matcher
-      .find(text, folded)
+      .find(scan, scan === text ? folded : fold(scan))
       // "Live" may be someone's name, but not in "Go-Live"
       .filter((h) => !kept.some((k) => k.start <= h.start && h.end <= k.end))
       // a literal number is not part of a longer number: 471100 in 14711009
