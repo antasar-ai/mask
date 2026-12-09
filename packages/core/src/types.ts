@@ -10,7 +10,7 @@ export type EntityType =
   | 'address'
   | 'iban'
   | 'id'
-  | 'url'
+  | 'secret'
   | 'amount'
   | 'custom';
 
@@ -21,11 +21,11 @@ export const GROUP_OF: Record<EntityType, MaskGroup | 'custom'> = {
   person: 'person',
   email: 'person',
   phone: 'person',
-  url: 'org',
   org: 'org',
   address: 'address',
   iban: 'ids',
   id: 'ids',
+  secret: 'ids',
   amount: 'amount',
   custom: 'custom',
 };
@@ -50,12 +50,24 @@ export interface SegmentContext {
   kind: SegmentKind;
   /** Column header, mail header name, metadata property, JSON key path or XML element name. */
   field?: string;
+  /** The record the segment belongs to (table row, JSON object path, message), so first-name, surname and email columns can be linked. */
+  record?: string;
+  /** Cells and values that are not plain strings. Edits to a 'number' segment must keep it a number. */
+  valueType?: 'string' | 'number' | 'date' | 'formula';
+  /** Constraints the replacement must respect, e.g. Excel sheet names (31 chars, no []:*?/\\) or a cp1252 body. */
+  limits?: { maxLength?: number; forbidden?: string; charset?: 'cp1252' | 'ascii' };
 }
 
 export interface Segment {
-  /** Decoded text: XML entities, RTF escapes, quoted-printable and the like are already resolved. */
+  /**
+   * Decoded text: XML entities, RTF escapes, quoted-printable and the like are already resolved.
+   * Line breaks are '\n', tabs '\t'. Handlers decode container encodings only; core handles the rest.
+   */
   text: string;
-  /** Stable location inside the file for reports, e.g. "word/document.xml#p12" or "Sheet1!B4". */
+  /**
+   * Location inside the file, e.g. "word/document.xml#p12" or "Sheet1!B4". Unique per file and identical
+   * between scan and write. Handlers emit segments in reading order per part (signature detection relies on it).
+   */
   loc: string;
   ctx: SegmentContext;
 }

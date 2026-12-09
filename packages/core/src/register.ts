@@ -1,0 +1,241 @@
+// The register: what was found, how sure we are, and what the user decided.
+// Names are kept as tokens (first names, surnames) plus observed pairs, not as resolved people:
+// two global maps (first → first, surname → surname) make replacement consistent without merging people.
+
+import type { Lexicon } from './lexicon.ts';
+import { nameKey } from './text/normalize.ts';
+import type { SegmentKind } from './types.ts';
+
+export type Decision = 'mask' | 'keep' | 'ask';
+export type Source =
+  | 'field' // a cell under a person column, a JSON user field
+  | 'header' // mail From/To/Cc
+  | 'metadata'
+  | 'author'
+  | 'salutation'
+  | 'honorific'
+  | 'signature'
+  | 'name-shape' // known first name followed by a capitalised word
+  | 'email'
+  | 'mention'
+  | 'legal-form'
+  | 'org-field'
+  | 'domain'
+  | 'pattern'
+  | 'model'
+  | 'custom'
+  | 'candidate';
+
+/** How strongly each source alone proves a name. */
+export const SOURCE_CONFIDENCE: Record<Source, number> = {
+  field: 0.95, header: 0.97, metadata: 0.9, author: 0.95, salutation: 0.9, honorific: 0.92, signature: 0.85,
+  'name-shape': 0.8, email: 0.85, mention: 0.85, 'legal-form': 0.95, 'org-field': 0.9, domain: 0.9, pattern: 0.99,
+  model: 0, custom: 1, candidate: 0,
+};
+
+export interface Context {
+  text: string;
+  /** Offset of the token in text. */
+  at: number;
+  path: string;
+  kind: SegmentKind;
+}
+
+export interface NameToken {
+  key: string;
+  text: string;
+  role: 'first' | 'last';
+  /** First names: gender for the substitute. */
+  gender?: 'm' | 'f' | 'u';
+  /** Also an ordinary word (Mark, Koch): replaced only where it reads as a name. */
+  ambiguous: boolean;
+  confidence: number;
+  modelScore?: number;
+  sources: Set<Source>;
+  mentions: number;
+  files: Set<string>;
+  contexts: Context[];
+  decision: Decision;
+  /** Set when the user answered a question about it. */
+  answered?: boolean;
+}
+
+export interface OrgEntry {
+  key: string;
+  name: string;
+  /** Words that identify the company and get replaced (Helix in Helix Logistik GmbH). */
+  distinctive: string[];
+  legalForm?: string;
+  domains: Set<string>;
+  confidence: number;
+  sources: Set<Source>;
+  mentions: number;
+  files: Set<string>;
+  contexts: Context[];
+  decision: Decision;
+  answered?: boolean;
+}
+
+export type LiteralType = 'email' | 'phone' | 'iban' | 'id' | 'secret' | 'address' | 'custom';
+
+export interface LiteralEntry {
+  key: string;
+  type: LiteralType;
+  text: string;
+  /** Address parts: the street name gets a substitute, the number is kept as it was found. */
+  street?: string;
+  mentions: number;
+  files: Set<string>;
+  decision: Decision;
+}
+
+export interface PairEntry {
+  first: string;
+  last: string;
+  mentions: number;
+}
+
+const MAX_CONTEXTS = 8;
+
+export class Register {
+  readonly lex: Lexicon;
+  readonly first = new Map<string, NameToken>();
+  readonly last = new Map<string, NameToken>();
+  readonly orgs = new Map<string, OrgEntry>();
+  readonly literals = new Map<string, LiteralEntry>();
+  readonly pairs = new Map<string, PairEntry>();
+  /** Words the user told us never to mask. */
+  readonly kept = new Set<string>();
+
+  constructor(lex: Lexicon) {
+    this.lex = lex;
+  }
+
+  addName(first: string | undefined, last: string | undefined, source: Source, confidence: number, ctx?: Context) {
+    const f = first ? this.addToken(first, 'first', source, confidence, ctx) : undefined;
+    // multi-part surnames ("van der Berg", "Müller-Lüdenscheidt") are kept whole and per part
+    let l: NameToken | undefined;
+    if (last) {
+      const bare = last.split(' ').filter((t) => !/^(von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)$/i.test(t)).join(' ');
+      for (const part of bare.split(/[\s-]+/)) if (part.length > 1) l = this.addToken(part, 'last', source, confidence, ctx) ?? l;
+    }
+    if (f && l) {
+      const key = `${f.key}|${l.key}`;
+      const p = this.pairs.get(key);
+      if (p) p.mentions++;
+      else this.pairs.set(key, { first: f.text, last: l.text, mentions: 1 });
+    }
+  }
+
+  addToken(text: string, role: 'first' | 'last', source: Source, confidence: number, ctx?: Context): NameToken | undefined {
+    const t = text.trim().replace(/[.,;:]+$/, '');
+    if (t.length < 2 || /\d/.test(t)) return undefined;
+    const key = nameKey(t);
+    if (this.kept.has(key) || this.lex.isNeverMask(t) || this.lex.isCity(t)) return undefined;
+    const map = role === 'first' ? this.first : this.last;
+    let tok = map.get(key);
+    if (!tok) {
+      tok = {
+        key,
+        text: t,
+        role,
+        gender: role === 'first' ? (this.lex.firstGender(t) ?? 'u') : undefined,
+        ambiguous: this.lex.isWord(t),
+        confidence: 0,
+        sources: new Set(),
+        mentions: 0,
+        files: new Set(),
+        contexts: [],
+        decision: 'mask',
+      };
+      map.set(key, tok);
+    }
+    tok.confidence = Math.max(tok.confidence, confidence);
+    tok.sources.add(source);
+    tok.mentions++;
+    if (ctx) {
+      tok.files.add(ctx.path);
+      addContext(tok.contexts, ctx);
+    }
+    return tok;
+  }
+
+  addOrg(name: string, distinctive: string[], legalForm: string | undefined, source: Source, confidence: number, ctx?: Context, domain?: string): OrgEntry | undefined {
+    const clean = name.trim();
+    if (!clean || !distinctive.length) return undefined;
+    if (this.lex.isNeverMask(clean) || distinctive.every((d) => this.lex.isNeverMask(d))) return undefined;
+    // one company per distinctive core ("Helix Logistik GmbH" and "Helix Logistik" are the same)
+    const key = nameKey(distinctive.join(' '));
+    if (this.kept.has(key)) return undefined;
+    let o = this.orgs.get(key);
+    if (!o) {
+      o = { key, name: clean, distinctive, legalForm, domains: new Set(), confidence: 0, sources: new Set(), mentions: 0, files: new Set(), contexts: [], decision: 'mask' };
+      this.orgs.set(key, o);
+    } else if (legalForm && !o.legalForm) {
+      o.name = clean;
+      o.legalForm = legalForm;
+    }
+    if (domain) o.domains.add(domain.toLowerCase());
+    o.confidence = Math.max(o.confidence, confidence);
+    o.sources.add(source);
+    o.mentions++;
+    if (ctx) {
+      o.files.add(ctx.path);
+      addContext(o.contexts, ctx);
+    }
+    return o;
+  }
+
+  addLiteral(type: LiteralType, text: string, path: string, street?: string): LiteralEntry {
+    const key = `${type}:${type === 'phone' || type === 'iban' ? text.replace(/\D/g, '') : nameKey(text)}`;
+    let e = this.literals.get(key);
+    if (!e) {
+      e = { key, type, text, street, mentions: 0, files: new Set(), decision: 'mask' };
+      this.literals.set(key, e);
+    }
+    e.mentions++;
+    e.files.add(path);
+    return e;
+  }
+
+  /** Tokens and orgs to mask. Ask means mask unless the user says otherwise. */
+  activeTokens(role: 'first' | 'last'): NameToken[] {
+    return [...(role === 'first' ? this.first : this.last).values()].filter((t) => t.decision !== 'keep');
+  }
+
+  activeOrgs(): OrgEntry[] {
+    return [...this.orgs.values()].filter((o) => o.decision !== 'keep');
+  }
+
+  /** Approximate number of people: observed pairs plus surnames never seen in a pair. */
+  peopleCount(): number {
+    const inPairs = new Set([...this.pairs.values()].map((p) => nameKey(p.last)));
+    let n = this.pairs.size;
+    for (const t of this.activeTokens('last')) if (!inPairs.has(t.key)) n++;
+    return n;
+  }
+
+  keepWord(text: string) {
+    const key = nameKey(text);
+    this.kept.add(key);
+    for (const m of [this.first, this.last]) {
+      const t = m.get(key);
+      if (t) t.decision = 'keep';
+    }
+    const o = this.orgs.get(key);
+    if (o) o.decision = 'keep';
+  }
+}
+
+function addContext(list: Context[], ctx: Context) {
+  if (list.length >= MAX_CONTEXTS) {
+    // prefer diversity: replace a context from an already represented file
+    if (list.some((c) => c.path === ctx.path)) return;
+    const seen = new Set<string>();
+    const dup = list.findIndex((c) => (seen.has(c.path) ? true : (seen.add(c.path), false)));
+    if (dup < 0) return;
+    list.splice(dup, 1);
+  }
+  if (list.some((c) => c.text === ctx.text)) return;
+  list.push(ctx);
+}

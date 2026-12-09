@@ -1,0 +1,284 @@
+// One masking job: scan every file, decide, ask, then write each file and check it.
+
+import { classifyCandidates, classifyFullText, decide, type NerModel } from './detect/classify.ts';
+import { Scanner } from './detect/scan.ts';
+import { HandlerRegistry } from './formats/registry.ts';
+import { extOf } from './formats/encoding.ts';
+import type { Lexicon } from './lexicon.ts';
+import { Masker, type MaskOptions, type RestoreEntry } from './mask.ts';
+import { Register, type Context, type Decision } from './register.ts';
+import type { RestoreData } from './restore.ts';
+import { rawSweep } from './sweep.ts';
+import { SkipFileError, UnsupportedPartError, type FileIssue, type MaskGroup, type Rewrite, type Segment } from './types.ts';
+
+export interface JobFile {
+  /** Path relative to the chosen folder, with "/" separators. */
+  path: string;
+  size: number;
+  read(): Promise<Uint8Array>;
+}
+
+export interface JobOptions {
+  groups: Record<MaskGroup, boolean>;
+  style: 'realistic' | 'placeholder';
+  keepFirstNames: boolean;
+  detection: 'thorough' | 'basic';
+  customWords: string[];
+  neverMask: string[];
+  maxQuestions: number;
+  minMentions: number;
+  /** Mask when the model is at least this sure, 0..1. */
+  threshold: number;
+  seed: string;
+  /** Files above this size are skipped and reported. */
+  maxFileSize: number;
+  /** Run the model over all running text when the job has less text than this (characters). */
+  fullTextBudget: number;
+  /** Substitutes from an earlier run's restore file. */
+  previous?: RestoreEntry[];
+}
+
+export const DEFAULT_OPTIONS: JobOptions = {
+  groups: { person: true, org: true, address: true, ids: true, amount: false },
+  style: 'realistic',
+  keepFirstNames: false,
+  detection: 'thorough',
+  customWords: [],
+  neverMask: [],
+  maxQuestions: 20,
+  minMentions: 3,
+  threshold: 0.3,
+  seed: 'antasar',
+  maxFileSize: 512 * 1024 * 1024,
+  fullTextBudget: 2_000_000,
+};
+
+export type SkipReason = 'image' | 'video' | 'unsupported' | 'too-large' | 'encrypted' | 'macros' | 'scanned' | 'zip-password' | 'unsafe' | 'error' | string;
+
+export interface FileResult {
+  path: string;
+  outPath?: string;
+  status: 'pending' | 'scanned' | 'written' | 'skipped';
+  handler?: string;
+  reason?: SkipReason;
+  detail?: string;
+  issues: FileIssue[];
+  replacements?: number;
+}
+
+export interface Question {
+  key: string;
+  kind: 'first' | 'last' | 'org';
+  text: string;
+  mentions: number;
+  files: number;
+  contexts: Context[];
+  modelScore?: number;
+}
+
+const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'tif', 'tiff', 'webp', 'heic', 'ico', 'emf', 'wmf']);
+const VIDEO = new Set(['mp4', 'mov', 'avi', 'mkv', 'wmv', 'mp3', 'wav', 'm4a', 'webm']);
+
+export class MaskJob {
+  readonly lex: Lexicon;
+  readonly handlers: HandlerRegistry;
+  readonly options: JobOptions;
+  readonly reg: Register;
+  readonly scanner: Scanner;
+  readonly files = new Map<string, FileResult>();
+  private masker?: Masker;
+
+  constructor(lex: Lexicon, handlers: HandlerRegistry, options: Partial<JobOptions> = {}) {
+    this.lex = lex;
+    this.handlers = handlers;
+    this.options = { ...DEFAULT_OPTIONS, ...options, groups: { ...DEFAULT_OPTIONS.groups, ...options.groups } };
+    this.reg = new Register(lex);
+    for (const w of this.options.neverMask) this.reg.keepWord(w);
+    this.scanner = new Scanner(this.reg, this.options.fullTextBudget);
+  }
+
+  /** Skip decision that needs no reading: images, video, size. */
+  precheck(path: string, size: number): FileResult | undefined {
+    const ext = extOf(path);
+    if (IMAGE.has(ext)) return this.skip(path, 'image');
+    if (VIDEO.has(ext)) return this.skip(path, 'video');
+    if (size > this.options.maxFileSize) return this.skip(path, 'too-large');
+    return undefined;
+  }
+
+  private skip(path: string, reason: SkipReason, detail?: string, issues: FileIssue[] = []): FileResult {
+    const r: FileResult = { path, status: 'skipped', reason, detail, issues };
+    this.files.set(path, r);
+    return r;
+  }
+
+  async scanFile(file: JobFile): Promise<FileResult> {
+    const pre = this.precheck(file.path, file.size);
+    if (pre) return pre;
+    for (const part of file.path.split('/')) this.scanner.fileName(part, file.path);
+    const bytes = await file.read();
+    const h = this.handlers.find(file.path, bytes);
+    if (!h) return this.skip(file.path, 'unsupported');
+    const issues: FileIssue[] = [];
+    const rewrite: Rewrite = (seg: Segment) => {
+      if (seg.ctx.kind === 'file-name') this.scanner.fileName(seg.text, file.path);
+      else this.scanner.segment(seg, file.path);
+      return undefined;
+    };
+    try {
+      await h.process(bytes, this.handlers.context(file.path, 'scan', rewrite, (i) => issues.push(i)));
+    } catch (e) {
+      return this.skip(file.path, ...this.reasonOf(e), issues);
+    }
+    if (issues.some((i) => i.level === 'fail')) return this.skip(file.path, 'unsafe', issues.find((i) => i.level === 'fail')!.message, issues);
+    const r: FileResult = { path: file.path, status: 'scanned', handler: h.id, issues };
+    this.files.set(file.path, r);
+    return r;
+  }
+
+  private reasonOf(e: unknown): [SkipReason, string] {
+    if (e instanceof SkipFileError) return [e.reason, e.message];
+    if (e instanceof UnsupportedPartError) return ['unsafe', `part ${e.part} has no rule`];
+    return ['error', e instanceof Error ? e.message : String(e)];
+  }
+
+  /** Thorough detection: the model scores open candidates (and, for small jobs, all running text). */
+  async classify(model: NerModel | undefined, onProgress?: (done: number, total: number) => void): Promise<void> {
+    if (this.options.detection === 'thorough' && model) {
+      const small = this.scanner.texts.length > 0 && this.scanner.texts.reduce((n, t) => n + t.text.length, 0) < this.options.fullTextBudget;
+      if (small) await classifyFullText(this.scanner, model, this.options.threshold, onProgress);
+      await classifyCandidates(this.scanner, model, onProgress);
+    }
+    decide(this.scanner, {
+      detection: this.options.detection === 'thorough' && model ? 'thorough' : 'basic',
+      threshold: this.options.threshold,
+      low: 0.1,
+      minMentions: this.options.minMentions,
+      maxQuestions: this.options.maxQuestions,
+    });
+  }
+
+  questions(): Question[] {
+    const out: Question[] = [];
+    for (const [kind, map] of [['first', this.reg.first], ['last', this.reg.last]] as const) {
+      for (const t of map.values()) if (t.decision === 'ask') out.push({ key: `${kind}:${t.key}`, kind, text: t.text, mentions: t.mentions, files: t.files.size, contexts: t.contexts.slice(0, 3), modelScore: t.modelScore });
+    }
+    for (const o of this.reg.orgs.values()) if (o.decision === 'ask') out.push({ key: `org:${o.key}`, kind: 'org', text: o.name, mentions: o.mentions, files: o.files.size, contexts: o.contexts.slice(0, 3) });
+    return out.sort((a, b) => b.mentions - a.mentions).slice(0, this.options.maxQuestions);
+  }
+
+  answer(key: string, decision: Exclude<Decision, 'ask'>) {
+    const [kind, k] = key.split(/:(.*)/s) as [string, string];
+    const e = kind === 'first' ? this.reg.first.get(k) : kind === 'last' ? this.reg.last.get(k) : this.reg.orgs.get(k);
+    if (!e) return;
+    e.decision = decision;
+    e.answered = true;
+    this.masker = undefined;
+  }
+
+  /** Every question not answered falls back to the default: mask. */
+  skipQuestions() {
+    for (const q of this.questions()) this.answer(q.key, 'mask');
+  }
+
+  getMasker(): Masker {
+    if (!this.masker) {
+      const opts: MaskOptions = { groups: this.options.groups, style: this.options.style, keepFirstNames: this.options.keepFirstNames, customWords: this.options.customWords };
+      this.masker = new Masker(this.reg, opts, this.options.seed, this.options.previous);
+    }
+    return this.masker;
+  }
+
+  /** Masked path: every folder and file name goes through the same masker. */
+  outPath(path: string): string {
+    const m = this.getMasker();
+    return path
+      .split('/')
+      .map((part) => {
+        const dot = part.lastIndexOf('.');
+        const [base, ext] = dot > 0 ? [part.slice(0, dot), part.slice(dot)] : [part, ''];
+        // file names use _ and . as separators: mask on a spaced copy, then put the separators back
+        const spaced = base.replace(/[_]/g, ' ');
+        const masked = m.maskText(spaced);
+        const back = masked === spaced ? base : restoreSeparators(base, masked);
+        return (back + ext).replace(/[\\/:*?"<>|]/g, '_');
+      })
+      .join('/');
+  }
+
+  /** Writes one file. Returns null when the file is skipped; the reason is in files.get(path). */
+  async writeFile(file: JobFile): Promise<{ path: string; bytes: Uint8Array } | null> {
+    const prev = this.files.get(file.path);
+    if (prev?.status === 'skipped') return null;
+    const bytes = await file.read();
+    const h = this.handlers.find(file.path, bytes);
+    if (!h) {
+      this.skip(file.path, 'unsupported');
+      return null;
+    }
+    const m = this.getMasker();
+    const issues: FileIssue[] = [];
+    let replacements = 0;
+    const rewrite: Rewrite = (seg) => {
+      const e = m.rewrite(seg);
+      if (e) replacements += e.length;
+      return e;
+    };
+    let out: Uint8Array;
+    try {
+      out = await h.process(bytes, this.handlers.context(file.path, 'write', rewrite, (i) => issues.push(i)));
+      if (issues.some((i) => i.level === 'fail')) throw new SkipFileError('unsafe', issues.find((i) => i.level === 'fail')!.message);
+      const v = await h.verify(out, this.handlers.context(file.path, 'scan', () => undefined, (i) => issues.push(i)));
+      if (!v.ok) throw new SkipFileError('unsafe', `check failed: ${v.problems.slice(0, 3).join('; ')}`);
+      // idempotence: masking the output again must change nothing
+      let left = 0;
+      const where: string[] = [];
+      await h.process(out, this.handlers.context(file.path, 'scan', (seg) => {
+        const e = m.rewrite(seg);
+        if (e) {
+          left += e.length;
+          if (where.length < 3) where.push(seg.loc);
+        }
+        return undefined;
+      }, () => {}));
+      if (left) throw new SkipFileError('unsafe', `${left} replacements did not reach the file (${where.join(', ')})`);
+      const leaks = rawSweep(out, this.reg, this.options.groups);
+      if (leaks.length) throw new SkipFileError('unsafe', `found again in the written file: ${leaks.length} names (${leaks.slice(0, 2).map((l) => l.part).join(', ')})`);
+    } catch (e) {
+      this.skip(file.path, ...this.reasonOf(e), issues);
+      return null;
+    }
+    const outPath = this.outPath(file.path);
+    this.files.set(file.path, { path: file.path, outPath, status: 'written', handler: h.id, issues, replacements });
+    return { path: outPath, bytes: out };
+  }
+
+  restoreData(): RestoreData {
+    return { format: 'antasar-restore', version: 1, created: new Date().toISOString(), seed: this.options.seed, style: this.options.style, entries: this.getMasker().restoreEntries() };
+  }
+
+  summary() {
+    const all = [...this.files.values()];
+    const by = (s: FileResult['status']) => all.filter((f) => f.status === s).length;
+    const reasons: Record<string, number> = {};
+    for (const f of all) if (f.status === 'skipped') reasons[f.reason ?? 'error'] = (reasons[f.reason ?? 'error'] ?? 0) + 1;
+    return {
+      files: all.length,
+      written: by('written'),
+      skipped: by('skipped'),
+      reasons,
+      replacements: all.reduce((n, f) => n + (f.replacements ?? 0), 0),
+      people: this.reg.peopleCount(),
+      firstNames: this.reg.activeTokens('first').length,
+      surnames: this.reg.activeTokens('last').length,
+      companies: this.reg.activeOrgs().length,
+      literals: [...this.reg.literals.values()].reduce<Record<string, number>>((acc, l) => ((acc[l.type] = (acc[l.type] ?? 0) + 1), acc), {}),
+    };
+  }
+}
+
+/** "1on1_Mueller_Max" masked as "1on1 Becker Jonas" → "1on1_Becker_Jonas". */
+function restoreSeparators(original: string, masked: string): string {
+  if (!original.includes('_')) return masked;
+  return masked.replace(/ /g, '_');
+}

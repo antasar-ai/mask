@@ -1,0 +1,143 @@
+// After the scan: the model scores candidates in their contexts, then every open word gets a decision.
+
+import { parsePersonName } from './names.ts';
+import type { Candidate, Scanner } from './scan.ts';
+import type { Register } from '../register.ts';
+import { nameKey } from '../text/normalize.ts';
+
+export type NerLabel = 'person' | 'address' | 'email' | 'phone' | 'url' | 'date' | 'account' | 'secret';
+
+export interface NerSpan {
+  start: number;
+  end: number;
+  label: NerLabel;
+  score: number;
+}
+
+/** A token classifier that runs on this machine. The app wraps OpenAI Privacy Filter; tests use fakes. */
+export interface NerModel {
+  readonly id: string;
+  detect(texts: string[], onProgress?: (done: number, total: number) => void): Promise<NerSpan[][]>;
+}
+
+export interface DecideOptions {
+  detection: 'thorough' | 'basic';
+  /** Mask when the model is at least this sure (0..1). */
+  threshold: number;
+  /** Below this the model says "not a name". Between low and threshold: ask (if frequent) or mask. */
+  low: number;
+  minMentions: number;
+  maxQuestions: number;
+}
+
+const CONTEXTS_PER_CANDIDATE = 6;
+
+/** Candidates that structure rules did not already prove. */
+function open(scanner: Scanner): Candidate[] {
+  const reg = scanner.reg;
+  return [...scanner.candidates.values()].filter((c) => {
+    const t = reg.first.get(c.key) ?? reg.last.get(c.key);
+    if (t && t.confidence >= 0.8) return false;
+    if (reg.orgs.has(c.key)) return false;
+    return !reg.kept.has(c.key);
+  });
+}
+
+export async function classifyCandidates(scanner: Scanner, model: NerModel, onProgress?: (done: number, total: number) => void): Promise<void> {
+  const cands = open(scanner);
+  const texts: string[] = [];
+  const owners: { cand: Candidate; at: number; len: number }[] = [];
+  for (const c of cands) {
+    for (const ctx of c.contexts.slice(0, CONTEXTS_PER_CANDIDATE)) {
+      texts.push(ctx.text);
+      owners.push({ cand: c, at: ctx.at, len: c.text.length });
+    }
+  }
+  if (!texts.length) return;
+  const results = await model.detect(texts, onProgress);
+  for (let i = 0; i < texts.length; i++) {
+    const { cand, at, len } = owners[i]!;
+    let best = 0;
+    let label: string | undefined;
+    for (const s of results[i] ?? []) {
+      if (s.end <= at || s.start >= at + len) continue;
+      if (s.label !== 'person' && s.label !== 'address') continue;
+      if (s.score > best) {
+        best = s.score;
+        label = s.label;
+      }
+      // the span may cover the whole name: "Rolf Zimmermann", "von der Heide"
+      if (s.label === 'person' && s.score >= 0.5) {
+        const p = parsePersonName(texts[i]!.slice(s.start, s.end), scanner.lex);
+        if (p && p.first && p.last) scanner.reg.addName(p.first, p.last, 'model', s.score);
+      }
+    }
+    if (cand.modelScore === undefined || best > cand.modelScore) {
+      cand.modelScore = best;
+      cand.modelLabel = label;
+    }
+  }
+}
+
+/** Small jobs: the model reads all running text once, for names in places no rule covers. */
+export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: (done: number, total: number) => void): Promise<void> {
+  const texts = scanner.texts.map((t) => t.text);
+  if (!texts.length) return;
+  const results = await model.detect(texts, onProgress);
+  for (let i = 0; i < texts.length; i++) {
+    const text = texts[i]!;
+    for (const s of results[i] ?? []) {
+      const surface = text.slice(s.start, s.end).trim();
+      if (!surface) continue;
+      if (s.label === 'person') {
+        const p = parsePersonName(surface, scanner.lex);
+        if (!p) continue;
+        for (const part of [p.first, p.last]) {
+          if (!part) continue;
+          const c = scanner.candidates.get(nameKey(part));
+          if (c && (c.modelScore === undefined || s.score > c.modelScore)) {
+            c.modelScore = s.score;
+            c.modelLabel = 'person';
+          }
+        }
+        if (s.score >= threshold) scanner.reg.addName(p.first, p.last, 'model', s.score);
+      } else if (s.score >= threshold && (s.label === 'phone' || s.label === 'account' || s.label === 'secret')) {
+        scanner.reg.addLiteral(s.label === 'phone' ? 'phone' : s.label === 'secret' ? 'secret' : 'id', surface, scanner.texts[i]!.path);
+      }
+    }
+  }
+}
+
+/** Turns candidates into register entries and picks the few questions worth asking. */
+export function decide(scanner: Scanner, opts: DecideOptions): void {
+  const reg = scanner.reg;
+  const lex = scanner.lex;
+  for (const c of open(scanner)) {
+    const role = lex.firstGender(c.text) && !lex.isSurname(c.text) ? 'first' : 'last';
+    const frequent = c.mentions >= opts.minMentions;
+    if (opts.detection === 'basic') {
+      // without the model only known names count, and only when they are not also ordinary words
+      if (c.lexicon && !lex.isWord(c.text)) add(reg, c, role, 0.6, 'mask');
+      continue;
+    }
+    const score = c.modelScore ?? 0;
+    if (c.modelLabel === 'address' && score >= opts.threshold) continue; // streets are handled as addresses
+    if (score >= opts.threshold) add(reg, c, role, score, 'mask');
+    else if (score >= opts.low || c.lexicon) add(reg, c, role, score, frequent ? 'ask' : 'mask');
+  }
+  // the most frequent uncertain words become questions; the rest follow the default (mask)
+  const asks = [...reg.first.values(), ...reg.last.values(), ...reg.orgs.values()]
+    .filter((e) => e.decision === 'ask' && !e.answered)
+    .sort((a, b) => b.mentions - a.mentions);
+  asks.slice(opts.maxQuestions).forEach((e) => (e.decision = 'mask'));
+}
+
+function add(reg: Register, c: Candidate, role: 'first' | 'last', score: number, decision: 'mask' | 'ask') {
+  const tok = reg.addToken(c.text, role, c.modelScore !== undefined ? 'model' : 'candidate', score);
+  if (!tok) return;
+  tok.mentions += c.mentions - 1;
+  for (const f of c.files) tok.files.add(f);
+  for (const ctx of c.contexts) if (tok.contexts.length < 8) tok.contexts.push(ctx);
+  tok.modelScore = c.modelScore;
+  if (tok.confidence < 0.8 && !tok.answered) tok.decision = decision;
+}

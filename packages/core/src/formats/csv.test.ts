@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { collectSegments, rewriteWith } from './registry.ts';
+import { decodeBytes, encodeString, fromUtf8, utf8 } from './encoding.ts';
+import { csvHandler, detectDelimiter } from './csv.ts';
+
+describe('csv handler', () => {
+  it('reads header and data cells with fields and records', async () => {
+    const src = 'Vorname;Nachname;Betrag\r\nMax;Mustermann;1.200,50\r\nErika;Musterfrau;7\r\n';
+    const segs = await collectSegments(csvHandler, utf8(src), 'a.csv');
+    expect(segs.filter((s) => s.ctx.kind === 'header-cell').map((s) => s.text)).toEqual(['Vorname', 'Nachname', 'Betrag']);
+    const max = segs.find((s) => s.text === 'Max')!;
+    expect(max.ctx).toMatchObject({ kind: 'cell', field: 'Vorname', record: 'row2' });
+    expect(max.loc).toBe('A2');
+    expect(segs.find((s) => s.text === 'Mustermann')!.ctx.record).toBe('row2');
+    expect(segs.find((s) => s.text === '1.200,50')!.ctx.valueType).toBe('number');
+  });
+
+  it('handles quoted cells with delimiters, quotes and line breaks', async () => {
+    const src = 'Name,Notiz\n"Mustermann, Max","Sagte ""Hallo""\r\nund ging"\nErika,plain\n';
+    const segs = await collectSegments(csvHandler, utf8(src), 'a.csv');
+    expect(segs.map((s) => s.text)).toEqual(['Name', 'Notiz', 'Mustermann, Max', 'Sagte "Hallo"\nund ging', 'Erika', 'plain']);
+    expect(segs[3]!.ctx.field).toBe('Notiz');
+    const { output } = await rewriteWith(csvHandler, utf8(src), { Mustermann: 'Muster', Hallo: 'Tschüss', Erika: 'A, B' }, 'a.csv');
+    expect(fromUtf8(output)).toBe('Name,Notiz\n"Muster, Max","Sagte ""Tschüss""\r\nund ging"\n"A, B",plain\n');
+  });
+
+  it('honours sep= and returns identical bytes without edits', async () => {
+    const input = utf8('sep=;\nName;Ort\nMax;Berlin\n');
+    const segs = await collectSegments(csvHandler, input, 'a.csv');
+    expect(segs.map((s) => s.text)).toEqual(['Name', 'Ort', 'Max', 'Berlin']);
+    const { output } = await rewriteWith(csvHandler, input, { Nobody: 'X' }, 'a.csv');
+    expect(output).toBe(input);
+  });
+
+  it('keeps a UTF-8 BOM and windows-1252', async () => {
+    const bom = encodeString('Name,Ort\nJürgen,Köln\n', 'utf-8', true);
+    const r1 = await rewriteWith(csvHandler, bom, { Jürgen: 'Björn' }, 'a.csv');
+    expect(Array.from(r1.output)).toEqual(Array.from(encodeString('Name,Ort\nBjörn,Köln\n', 'utf-8', true)));
+    const w = encodeString('Name;Ort\nJürgen;Köln\n', 'windows-1252');
+    const r2 = await rewriteWith(csvHandler, w, { Jürgen: 'Björn' }, 'a.csv');
+    expect(Array.from(r2.output)).toEqual(Array.from(encodeString('Name;Ort\nBjörn;Köln\n', 'windows-1252')));
+  });
+
+  it('reads Excel "Unicode text" (UTF-16LE, tab-separated)', async () => {
+    const input = encodeString('Name\tE-Mail\r\nMax Müller\tmax@example.com\r\n', 'utf-16le', true);
+    const segs = await collectSegments(csvHandler, input, 'export.csv');
+    expect(segs.find((s) => s.text === 'max@example.com')!.ctx.field).toBe('E-Mail');
+    const { output } = await rewriteWith(csvHandler, input, { Müller: 'Meier' }, 'export.csv');
+    const dec = decodeBytes(output);
+    expect(dec).toEqual({ text: 'Name\tE-Mail\r\nMax Meier\tmax@example.com\r\n', encoding: 'utf-16le', bom: true });
+  });
+
+  it('detects delimiters', () => {
+    expect(detectDelimiter('a|b|c\n1|2|3\n', 0, ',')).toBe('|');
+    expect(detectDelimiter('a;b\n1;2\n', 0, ',')).toBe(';');
+    expect(detectDelimiter('a,b\n"x;y",2\n', 0, ',')).toBe(',');
+  });
+});
