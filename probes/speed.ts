@@ -2,7 +2,7 @@
 // time per phase and per format, peak memory, and a digest of every written file so two runs can be
 // compared for identical results.
 //
-//   node probes/speed.ts [--scale 13] [--seed 1] [--keep] [--repeat 1]
+//   node --expose-gc probes/speed.ts [--scale 13] [--seed 1] [--keep] [--repeat 1]
 //   node --cpu-prof --cpu-prof-dir=.out/prof probes/speed.ts --keep
 //
 // The corpus goes to fixtures-out/speed-s<seed>-x<scale> and is deleted afterwards unless --keep.
@@ -87,6 +87,10 @@ for (let r = 0; r < repeat; r++) {
   }
   phases.push(['scan', performance.now() - t0]);
   sample();
+  // what the scan keeps until the write (only with --expose-gc)
+  const gc = (globalThis as { gc?: () => void }).gc;
+  gc?.();
+  const retained = process.memoryUsage().heapUsed;
   t0 = performance.now();
   await job.classify(undefined);
   job.skipQuestions();
@@ -116,7 +120,7 @@ for (let r = 0; r < repeat; r++) {
   }
   console.log(`files ${s.files}: ${s.written} written, ${s.skipped} skipped ${JSON.stringify(s.reasons)}; ${s.replacements} replacements, ${s.people} people, ${s.companies} companies`);
   console.log(`candidates ${job.scanner.candidates.size}`);
-  console.log(`peak heap  ${(peakHeap / 1e6).toFixed(0)} MB, max RSS ${(process.resourceUsage().maxRSS / 1e3).toFixed(0)} MB`);
+  console.log(`peak heap  ${(peakHeap / 1e6).toFixed(0)} MB, max RSS ${(process.resourceUsage().maxRSS / 1e3).toFixed(0)} MB${gc ? `, heap after scan ${(retained / 1e6).toFixed(0)} MB` : ''}`);
   console.log(`digest     ${digest.digest('hex').slice(0, 16)}`);
 }
 clearInterval(sampler);

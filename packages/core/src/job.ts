@@ -148,7 +148,7 @@ export class MaskJob {
   /** Thorough detection: the model scores open candidates (and, for small jobs, all running text). */
   async classify(model: NerModel | undefined, onProgress?: (done: number, total: number) => void): Promise<void> {
     if (this.options.detection === 'thorough' && model) {
-      const small = this.scanner.texts.length > 0 && this.scanner.texts.reduce((n, t) => n + t.text.length, 0) < this.options.fullTextBudget;
+      const small = this.scanner.texts.length > 0 && !this.scanner.overBudget;
       if (small) await classifyFullText(this.scanner, model, this.options.threshold, onProgress);
       await classifyCandidates(this.scanner, model, onProgress);
     }
