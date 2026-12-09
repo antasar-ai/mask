@@ -30,11 +30,8 @@ export interface DecideOptions {
   low: number;
   minMentions: number;
   maxQuestions: number;
-  /** Capitalised words in no list and no dictionary that the model gave no score: keep them, or treat them as uncertain. */
-  unknownWords?: 'keep' | 'uncertain';
 }
 
-const NAME_SHAPE = /^\p{Lu}\p{Ll}{3,}(?:-\p{Lu}\p{Ll}+)?$/u;
 
 const CONTEXTS_PER_CANDIDATE = 6;
 
@@ -187,17 +184,26 @@ export function decide(scanner: Scanner, opts: DecideOptions): void {
     // a common word used as a column header (Rolle, Attendees) or only ever standing alone is a word, not a name
     const header = c.contexts.some((x) => x.kind === 'header-cell') || c.contexts.every((x) => x.text.trim() === c.text);
     if (c.contexts.length > 0 && header && lex.isCommonWord(c.text) && score < opts.threshold) continue;
+    // the model decides; a word no name list knows and that reads as a noun everywhere is no name ("das Monatsabo")
+    if (!c.lexicon && readsAsNoun(c)) continue;
     if (score >= opts.threshold) add(reg, c, role, score, 'mask');
     // a known name that is also a word (Best, Kind, May) needs some sign from the model
     else if (score >= opts.low || (c.lexicon && !lex.isWord(c.text))) add(reg, c, role, score, frequent ? 'ask' : 'mask');
-    // German lone surnames often get no score at all ("Review mit Quaschning")
-    else if (opts.unknownWords === 'uncertain' && !c.lexicon && NAME_SHAPE.test(c.text)) add(reg, c, 'last', score, frequent ? 'ask' : 'mask');
   }
   // the most frequent uncertain words become questions; the rest follow the default (mask)
   const asks = [...reg.first.values(), ...reg.last.values(), ...reg.orgs.values()]
     .filter((e) => e.decision === 'ask' && !e.answered)
     .sort((a, b) => b.mentions - a.mentions);
   asks.slice(opts.maxQuestions).forEach((e) => (e.decision = 'mask'));
+}
+
+// An article or determiner right before a word makes it a noun: "das Monatsabo", "ein Kundenportal",
+// "im Lenkungskreis", "per Webhook". "der" and "die" are left out: "der Huber" is how people speak.
+const NOUN_CUE = /(?:^|[\s(])(?:das|ein|eine|einen|einem|eines|einer|kein|keine|keinen|keinem|im|ins|vom|zum|zur|beim|pro|je|jedes|jede|jeden|dieses|diesen|diesem|unser|unsere|unseren|unserem|the|a|an|per|each|every|our|your|this|that)\s+$/i;
+
+/** Every context of the word reads it as a noun. */
+function readsAsNoun(c: Candidate): boolean {
+  return c.contexts.length > 0 && c.contexts.every((x) => NOUN_CUE.test(x.text.slice(Math.max(0, x.at - 16), x.at)));
 }
 
 function add(reg: Register, c: Candidate, role: 'first' | 'last', score: number, decision: 'mask' | 'ask') {

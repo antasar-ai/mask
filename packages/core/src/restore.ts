@@ -63,6 +63,9 @@ async function deriveKey(password: string, salt: Uint8Array, iterations: number)
 }
 
 /** Puts real names back into text produced from masked data, e.g. an AI's answer. */
+/** A stand-in as the masked files mark it, with an AI's spaces or line break inside: [[Jonas Becker]]. */
+const MARK = /\[\[\s*([^\[\]\n]{1,120}?)\s*\]\]/g;
+
 export class Restorer {
   private matcher: Matcher<RestoreEntry>;
   constructor(entries: RestoreEntry[]) {
@@ -77,9 +80,24 @@ export class Restorer {
     );
   }
 
-  /** Where the real names go back in; also the Rewrite for putting names back into a document. */
+  /** Where the real names go back in; also the Rewrite for putting names back into a document.
+   * A marked stand-in, [[Jonas Becker]]s, loses its marks: Max Müllers. A mark around anything unknown stays as written. */
   edits(text: string): Edit[] {
-    return this.matcher.find(text).map((h) => ({ start: h.start, end: h.end, text: matchCase(h.pattern.value.original, text.slice(h.start, h.end)) }));
+    const out: Edit[] = [];
+    let at = 0;
+    for (const m of text.matchAll(MARK)) {
+      out.push(...this.plain(text.slice(at, m.index), at));
+      const inner = m[1]!;
+      const e = this.plain(inner, 0);
+      if (e.length) out.push({ start: m.index, end: m.index + m[0].length, text: applyEdits(inner, e) });
+      at = m.index + m[0].length;
+    }
+    out.push(...this.plain(text.slice(at), at));
+    return out;
+  }
+
+  private plain(text: string, offset: number): Edit[] {
+    return this.matcher.find(text).map((h) => ({ start: offset + h.start, end: offset + h.end, text: matchCase(h.pattern.value.original, text.slice(h.start, h.end)) }));
   }
 
   restore(text: string): { text: string; count: number } {

@@ -6,7 +6,8 @@ import { HandlerRegistry } from './formats/registry.ts';
 import { fromUtf8, utf8 } from './formats/encoding.ts';
 import { MaskJob, type JobFile, type JobOptions } from './job.ts';
 import { readRestoreFile, Restorer, writeRestoreFile } from './restore.ts';
-import { testLexicon } from './testing.ts';
+import { TEST_LEXICON, testLexicon } from './testing.ts';
+import { Lexicon } from './lexicon.ts';
 
 const registry = () => new HandlerRegistry([...textFamilyHandlers, textFallbackHandler]);
 const file = (path: string, text: string): JobFile => {
@@ -195,14 +196,25 @@ describe('MaskJob with a model', () => {
     expect(out.get('a.txt')).toContain('Migration');
   });
 
-  it('masks a capitalised word in no list when the model gives it no score', async () => {
+  it('keeps a word in no list when the model read it and found no name', async () => {
     const silent: NerModel = { id: 'silent', detect: async (texts) => texts.map(() => []) };
-    const text = 'Das Review mit Quaschning ist verschoben. Die Migration läuft.';
+    const text = 'Das Review mit Quaschning ist verschoben. Das Monatsabo kostet 20 Euro.';
     const { out } = await run([file('a.txt', text)], {}, silent);
-    expect(out.get('a.txt')).not.toContain('Quaschning');
-    expect(out.get('a.txt')).toContain('Migration');
-    const kept = await run([file('a.txt', text)], { unknownWords: 'keep' }, silent);
-    expect(kept.out.get('a.txt')).toContain('Quaschning');
+    expect(out.get('a.txt')).toBe(text);
+  });
+
+  it('never treats a compound with a short tail as a name, even when the model is unsure', async () => {
+    const unsure: NerModel = {
+      id: 'unsure',
+      detect: async (texts) => texts.map((t) => [...t.matchAll(/Monatsabo/g)].map((m) => ({ start: m.index, end: m.index + 9, label: 'person', score: 0.3 }))),
+    };
+    const lex = new Lexicon({ ...TEST_LEXICON, dictionary: [...TEST_LEXICON.dictionary, 'monat'] });
+    const job = new MaskJob(lex, registry());
+    const text = 'Monatsabo je Benutzer: 20 Euro. Das Kundenportal und das Werkzeugpaket sind fertig.';
+    await job.scanFile(file('a.txt', text));
+    await job.classify(unsure);
+    job.skipQuestions();
+    expect(fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes)).toBe(text);
   });
 
   it('leaves the name in basic detection without the model', async () => {
@@ -261,7 +273,7 @@ describe('surnames with particles', () => {
     expect(out).toContain('den Berg hinauf');
     expect(out).not.toContain('van den Berg das');
     // the particles go with the name
-    expect(out).toMatch(/informiert \p{Lu}\p{L}+ das Team/u);
+    expect(out).toMatch(/informiert \[\[\p{Lu}\p{L}+\]\] das Team/u);
   });
 });
 
@@ -347,5 +359,39 @@ describe('a company named like a person without the umlaut', () => {
     const o = [...out.values()][0]!;
     expect(job.files.get('a.md')!.status).toBe('written');
     expect(o).not.toMatch(/Muller|Müller|mueller/);
+  });
+});
+
+describe('stand-ins marked [[like this]]', () => {
+  const text = 'Max Müller prüft das. Müllers Team liefert, Herr Müller meldet sich: max.mueller@contoso-it.de\n';
+  const csv = 'Key;Summary;Assignee\nPRJ-1;Müller prüft;Max Müller\n';
+
+  it('marks names in text and cells, keeps emails unmarked, and puts the real text back exactly', async () => {
+    const { job, out } = await run([file('a.txt', text), file('a.csv', csv)]);
+    const t = out.get('a.txt')!;
+    expect(t).toMatch(/^\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\] prüft das\. \[\[\p{Lu}\p{L}+\]\]s Team liefert, Herr \[\[\p{Lu}\p{L}+\]\] meldet sich: [a-z]+\.[a-z]+@[\w-]+\.example\n$/u);
+    expect(out.get('a.csv')).toMatch(/^Key;Summary;Assignee\nPRJ-1;\[\[\p{Lu}\p{L}+\]\] prüft;\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\]\n$/u);
+    const r = new Restorer(job.restoreData().entries);
+    expect(r.restore(t).text).toBe(text.replace('max.mueller@contoso-it.de', r.restore(t).text.match(/\S+@\S+/)![0]));
+    expect(r.restore(t).text).toContain('Max Müller prüft das. Müllers Team liefert, Herr Müller meldet sich');
+    expect(r.restore(out.get('a.csv')!).text).toBe(csv);
+  });
+
+  it('puts names back into an AI answer with or without the marks, and leaves unknown marks alone', async () => {
+    const { job, out } = await run([file('a.txt', text)]);
+    const full = /\[\[(\p{Lu}\p{L}+ \p{Lu}\p{L}+)\]\]/u.exec(out.get('a.txt')!)![1]!;
+    const [first, last] = full.split(' ');
+    const r = new Restorer(job.restoreData().entries);
+    const answer = `Laut **[[ ${full} ]]** ist ${last} zuständig; ${first}s Team und [[${last}]]s Plan. [[Projekt Phoenix]] bleibt.`;
+    expect(r.restore(answer).text).toBe('Laut **Max Müller** ist Müller zuständig; Maxs Team und Müllers Plan. [[Projekt Phoenix]] bleibt.');
+  });
+
+  it('marks nothing twice when a masked file is masked again, and nothing at all when switched off', async () => {
+    const once = (await run([file('a.txt', text)])).out.get('a.txt')!;
+    const twice = (await run([file('a.txt', once)])).out.get('a.txt')!;
+    expect(twice).not.toMatch(/\[\[\[|\]\]\]/);
+    const plain = (await run([file('a.txt', text)], { markStandIns: false })).out.get('a.txt')!;
+    expect(plain).not.toContain('[[');
+    expect(plain).not.toMatch(/Müller/);
   });
 });

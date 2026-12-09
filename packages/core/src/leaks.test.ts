@@ -95,7 +95,7 @@ describe('register literals', () => {
     expect(text('jira.json')).toContain('[~accountid:[id]]');
     expect(text('jira.json')).toContain('"key": "PHX-7"'.replace(': ', ':'));
     // the mention keeps its markup and reads as a person
-    expect(text('ado.json')).toMatch(/>@\p{Lu}\p{L}+ \p{Lu}\p{L}+<\/a>/u);
+    expect(text('ado.json')).toMatch(/>@\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\]<\/a>/u);
     expect(text('jira.csv')).toContain('25/Jan/26 11:09 AM;[id];Feedback kommt');
   });
 });
@@ -147,12 +147,15 @@ describe('Turkish dotless i', () => {
 
 describe('English possessives', () => {
   it('register the base name; the masker keeps the possessive', async () => {
-    const silent: NerModel = { id: 'silent', detect: async (texts) => texts.map(() => []) };
+    const model: NerModel = {
+      id: 'papadakis',
+      detect: async (texts) => texts.map((t) => [...t.matchAll(/Papadakis/g)].map((m) => ({ start: m.index, end: m.index + 9, label: 'person', score: 0.9 }))),
+    };
     const text = "Papadakis is out. Papadakis's team takes over. Anna Lehmann's review is done.";
-    const { job, text: out } = await run([file('a.txt', text)], {}, silent);
+    const { job, text: out } = await run([file('a.txt', text)], {}, model);
     expect([...job.reg.last.keys()].filter((k) => k.includes("'"))).toEqual([]);
     const masked = out('a.txt');
-    const m = /^(\p{Lu}\p{Ll}+) is out\. (\p{Lu}\p{Ll}+)'s team takes over\. \p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+'s review/u.exec(masked);
+    const m = /^\[\[(\p{Lu}\p{Ll}+)\]\] is out\. \[\[(\p{Lu}\p{Ll}+)\]\]'s team takes over\. \[\[\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+\]\]'s review/u.exec(masked);
     expect(m, masked).not.toBeNull();
     expect(m![1]).toBe(m![2]);
     expect(masked).not.toMatch(/Papadakis|Lehmann/);

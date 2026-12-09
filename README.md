@@ -28,10 +28,17 @@ are text and are masked.
    first names and surnames, and candidates: capitalised words that are in no dictionary.
 2. **Classify:** the [OpenAI Privacy Filter](https://huggingface.co/openai/privacy-filter) scores candidates in
    their contexts (and reads all text in small jobs). It runs on the graphics card through WebGPU.
-3. **Decide:** sure names are masked; unsure ones that occur often become questions (at most 20); the rest are
-   masked. Without a graphics card the app runs on lists and patterns only and says so.
+3. **Decide:** the model decides what is a name; word lists only parse names and pick substitutes. A word no list
+   knows is masked only on the model's word, and never when it reads as a noun ("das Monatsabo"). Unsure names that
+   occur often become questions (at most 20). Without a graphics card the app masks only known names that are no
+   ordinary words, plus the patterns, and says so.
 4. **Write:** every match of the register is replaced, in every file. Each written file is opened again: its own
    check, a second masking pass that must change nothing, and a raw search of all its parts and its path.
+
+Stand-ins in running text and table cells are marked, `[[Jonas Becker]]` (a genitive stays outside:
+`[[Becker]]s`), so an AI knows what was replaced, and putting names back is exact. Email addresses, file names,
+mail headers, links and PDF text stay unmarked. The done screen has a short prompt to copy for the AI; restore
+removes the marks, and also finds stand-ins an AI wrote without them.
 
 Substitutes are drawn with a random seed per job, so the public tool cannot be used to confirm who a substitute
 stands for. A follow-up job that is given the earlier restore file reuses its seed and substitutes.

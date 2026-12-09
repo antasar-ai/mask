@@ -9,7 +9,7 @@ import { PLACEHOLDER_GROUP, type Register } from './register.ts';
 import { leakMatcher, type SweepMatchers } from './sweep.ts';
 import { fold, Matcher, type Hit } from './text/matcher.ts';
 import { dropSpecial, foldUmlauts, matchCase, nameKey, spellings, stripDiacritics } from './text/normalize.ts';
-import type { Edit, MaskGroup, Rewrite } from './types.ts';
+import { applyEdits, type Edit, type MaskGroup, type Rewrite } from './types.ts';
 
 export interface MaskOptions {
   groups: Record<MaskGroup, boolean>;
@@ -17,7 +17,14 @@ export interface MaskOptions {
   keepFirstNames: boolean;
   /** Words the user wants masked everywhere (project codenames). */
   customWords: string[];
+  /** Wrap stand-in names, companies and streets in running text and table cells: [[Jonas Becker]]. */
+  mark?: boolean;
 }
+
+/** Segments whose stand-ins get [[ ]] marks: text a reader or an AI reads. Mail headers, file names, attributes,
+ * document properties and PDF text stay unmarked, so addresses, links and page layout keep working. */
+const MARKED_SEGMENTS = new Set(['paragraph', 'cell', 'subject', 'json-value', 'text']);
+const MARKED_KINDS = new Set(['name', 'first', 'last', 'org', 'street', 'custom']);
 
 export interface RestoreEntry {
   type: 'first' | 'last' | 'org' | 'domain' | 'street' | 'custom' | 'email' | 'name' | 'initials';
@@ -299,7 +306,9 @@ export class Masker {
   readonly rewrite: Rewrite = (seg) => {
     const whole = this.cellPlaceholder(seg.text, seg.ctx.kind, seg.ctx.field);
     if (whole) return [whole];
-    const edits = this.edits(seg.text);
+    const { kind, valueType, limits } = seg.ctx;
+    const mark = !!this.opts.mark && MARKED_SEGMENTS.has(kind) && (!valueType || valueType === 'string') && !limits?.maxLength;
+    const edits = this.edits(seg.text, mark);
     return edits.length ? edits : undefined;
   };
 
@@ -314,7 +323,8 @@ export class Masker {
     return { start, end: text.trimEnd().length, text: `[${type}]` };
   }
 
-  edits(text: string): Edit[] {
+  /** Where the stand-ins go; with mark, names and companies come out as [[Jonas Becker]]. */
+  edits(text: string, mark = false): Edit[] {
     if (!text || !/\p{L}|\d/u.test(text)) return [];
     const g = this.opts.groups;
     const fixed: Edit[] = [];
@@ -349,35 +359,34 @@ export class Masker {
             : readsAsInitials(text, h.start, h.end)
           : !h.pattern.value.ambiguous || this.readsAsName(text, h),
       );
-    const edits: Edit[] = [];
+    const edits: (Edit & { core?: string; tail?: string })[] = [];
     const all = fixed.sort((a, b) => a.start - b.start);
     // fixed edits win over name hits that overlap them
     for (const h of hits) {
       if (all.some((f) => f.start < h.end && h.start < f.end)) continue;
-      edits.push({ start: h.start, end: h.end, text: this.render(h.pattern.value, text.slice(h.start, h.end)) });
+      const rep = h.pattern.value;
+      const { core, tail } = this.render(rep, text.slice(h.start, h.end));
+      // already marked (a masked file masked again): no second pair of brackets
+      const marked = mark && this.opts.style === 'realistic' && MARKED_KINDS.has(rep.kind) && !(text.startsWith('[[', h.start - 2) && text.startsWith(']]', h.end));
+      edits.push(marked ? { start: h.start, end: h.end, text: `[[${core}]]${tail}`, core, tail } : { start: h.start, end: h.end, text: core + tail });
     }
-    return [...edits, ...all].sort((a, b) => a.start - b.start).filter((e, i, arr) => i === 0 || e.start >= arr[i - 1]!.end);
+    const out = [...edits, ...all].sort((a, b) => a.start - b.start).filter((e, i, arr) => i === 0 || e.start >= arr[i - 1]!.end);
+    return mark ? mergeMarks(text, out) : out;
   }
 
   maskText(text: string): string {
-    let out = '';
-    let at = 0;
-    for (const e of this.edits(text)) {
-      out += text.slice(at, e.start) + e.text;
-      at = e.end;
-    }
-    return out + text.slice(at);
+    return applyEdits(text, this.edits(text));
   }
 
-  private render(rep: Rep, found: string): string {
-    if (rep.kind === 'initials' || rep.kind === 'literal') return rep.to;
-    let to = rep.to;
-    // genitive: Müllers → Beckers
-    if ((rep.kind === 'first' || rep.kind === 'last') && /s$/i.test(found) && !/s$/i.test(rep.to) && found.length > 2) {
-      const base = found.slice(0, -1);
-      if (this.firstMap.has(nameKey(base)) || this.lastMap.has(nameKey(base))) to = `${rep.to}s`;
+  /** The stand-in for one hit, and the genitive s it keeps outside the marks: Müllers → [[Becker]]s. */
+  private render(rep: Rep, found: string): { core: string; tail: string } {
+    if (rep.kind === 'initials' || rep.kind === 'literal') return { core: rep.to, tail: '' };
+    const clean = found.replace(/[­​]/g, '');
+    if ((rep.kind === 'first' || rep.kind === 'last') && /s$/i.test(clean) && !/s$/i.test(rep.to) && clean.length > 2) {
+      const base = clean.slice(0, -1);
+      if (this.firstMap.has(nameKey(base)) || this.lastMap.has(nameKey(base))) return { core: matchCase(rep.to, base), tail: clean.slice(-1) };
     }
-    return matchCase(to, found.replace(/[­​]/g, ''));
+    return { core: matchCase(rep.to, clean), tail: '' };
   }
 
   private subInitials?: Set<string>;
@@ -654,3 +663,15 @@ export function hash(s: string): number {
   return h >>> 0;
 }
 
+/** Neighbouring marks separated only by spaces become one: [[Jonas]] [[Becker]] → [[Jonas Becker]]. */
+function mergeMarks(text: string, edits: (Edit & { core?: string; tail?: string })[]): Edit[] {
+  const out: (Edit & { core?: string; tail?: string })[] = [];
+  for (const e of edits) {
+    const prev = out[out.length - 1];
+    if (prev?.core !== undefined && !prev.tail && e.core !== undefined && /^[ \u00A0]+$/.test(text.slice(prev.end, e.start))) {
+      const core = prev.core + text.slice(prev.end, e.start) + e.core;
+      out[out.length - 1] = { start: prev.start, end: e.end, text: `[[${core}]]${e.tail}`, core, tail: e.tail };
+    } else out.push(e);
+  }
+  return out.map(({ start, end, text }) => ({ start, end, text }));
+}

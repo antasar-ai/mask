@@ -24,6 +24,8 @@ export interface JobFile {
 export interface JobOptions {
   groups: Record<MaskGroup, boolean>;
   style: 'realistic' | 'placeholder';
+  /** Stand-ins in running text and table cells come out as [[Jonas Becker]]: an AI knows what was replaced, and putting names back is exact. */
+  markStandIns: boolean;
   keepFirstNames: boolean;
   detection: 'thorough' | 'basic';
   customWords: string[];
@@ -32,8 +34,6 @@ export interface JobOptions {
   minMentions: number;
   /** Mask when the model is at least this sure, 0..1. */
   threshold: number;
-  /** Thorough mode: capitalised words in no list and no dictionary, with no model score. */
-  unknownWords: 'keep' | 'uncertain';
   /** Seed for picking substitutes. Default: a new random seed per job, so the same real name does not
    * get the same substitute in everyone's output (which would let anyone confirm an identity). */
   seed?: string;
@@ -56,8 +56,8 @@ export const DEFAULT_OPTIONS: JobOptions = {
   neverMask: [],
   maxQuestions: 20,
   minMentions: 3,
+  markStandIns: true,
   threshold: 0.3,
-  unknownWords: 'uncertain',
   maxFileSize: 512 * 1024 * 1024,
   fullTextBudget: 2_000_000,
 };
@@ -194,7 +194,6 @@ export class MaskJob {
       low: 0.1,
       minMentions: this.options.minMentions,
       maxQuestions: this.options.maxQuestions,
-      unknownWords: this.options.unknownWords,
     });
   }
 
@@ -248,7 +247,7 @@ export class MaskJob {
 
   getMasker(): Masker {
     if (!this.masker) {
-      const opts: MaskOptions = { groups: this.options.groups, style: this.options.style, keepFirstNames: this.options.keepFirstNames, customWords: this.options.customWords };
+      const opts: MaskOptions = { groups: this.options.groups, style: this.options.style, keepFirstNames: this.options.keepFirstNames, customWords: this.options.customWords, mark: this.options.markStandIns };
       this.masker = new Masker(this.reg, opts, this.seed, this.options.previous);
     }
     return this.masker;

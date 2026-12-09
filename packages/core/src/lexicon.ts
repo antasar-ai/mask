@@ -32,6 +32,9 @@ export interface LexiconData {
 const HONORIFICS = new Set(['herr', 'herrn', 'frau', 'hr', 'fr', 'mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'sir', 'madam', 'dame', 'fräulein']);
 
 /** Last parts that make a word read as a surname, not a compound noun. */
+/** Short nouns that end compounds: Monatsabo, Kundenapp, Werkzeugbox. Too short to count as parts on their own. */
+const SHORT_TAILS = ['abo', 'app', 'box', 'bot', 'hub', 'kit', 'job', 'pdf'];
+
 const NAME_HEADS = new Set(
   'mann manns bach berg berger horst feld felder dorf dorfer hausen häuser hauser heim heimer stein steiner burg burger thal tal hof hofer hoff meier meyer mayer maier bauer brink brock kamp kemper beck born brunn brunner hagen holz huber kötter wald winkel mühle müller schmidt schneider rath roth ried rode scheid haus lein ling eicher bücher bichler wieser hammer hauer macher sieker kötter brügge brügger ahrens dieck diek kötter wedel kirch kircher mund münder wiese wiesen grube gruber reuter reiter lohner bender kotte kotten trupp hövel'.split(' '),
 );
@@ -113,30 +116,34 @@ export class Lexicon {
     return f !== l && this.words.has(f);
   }
 
-  /** German compounds: Freigabeprozess = Freigabe + Prozess, Lenkungskreissitzung = Lenkungs-kreis-sitzung. */
   /**
-   * A German compound of dictionary words (Projektleitung, Abnahmetermin). Parts have at least four
-   * letters, and a compound never ends in a typical surname part: Waltermann, Eschenbach and
-   * Langenhorst are names, not compounds.
+   * A German compound of dictionary words (Projektleitung, Abnahmetermin, Lenkungs-kreis-sitzung).
+   * Parts have at least four letters, except a few short nouns at the end (Monatsabo, Kunden-App),
+   * and a compound never ends in a typical surname part: Waltermann, Eschenbach and Langenhorst are
+   * names, not compounds.
    */
   isCompound(token: string, depth = 0): boolean {
     const w = token.toLowerCase();
     if (w.length < 8 || depth > 2) return false;
+    if (depth === 0) for (const tail of SHORT_TAILS) if (w.endsWith(tail) && this.isHead(w.slice(0, -tail.length))) return true;
     for (let i = w.length - 4; i >= 4; i--) {
       const right = w.slice(i);
       if (depth === 0 && NAME_HEADS.has(right)) continue;
       if (!(this.words.has(right) || this.isCompound(right, depth + 1))) continue;
-      const left = w.slice(0, i);
-      if (this.words.has(left)) return true;
-      for (const link of ['s', 'es', 'n', 'en', 'e', 'er']) {
-        if (left.endsWith(link) && left.length - link.length >= 4 && this.words.has(left.slice(0, -link.length))) return true;
-      }
-      if (depth < 2 && this.isCompound(left, depth + 1)) return true;
+      if (this.isHead(w.slice(0, i), depth)) return true;
     }
     return false;
   }
 
-  /** An ordinary word or compound: not a name candidate unless a name list says otherwise. */
+  /** The front part of a compound: a word of four letters or more, with or without a linking s, n, e…, or a compound itself. */
+  private isHead(left: string, depth = 0): boolean {
+    if (left.length >= 4 && this.words.has(left)) return true;
+    for (const link of ['s', 'es', 'n', 'en', 'e', 'er']) {
+      if (left.endsWith(link) && left.length - link.length >= 4 && this.words.has(left.slice(0, -link.length))) return true;
+    }
+    return depth < 2 && this.isCompound(left, depth + 1);
+  }
+
   /** Among the most frequent words (Stein, Berg, Delta), as opposed to rare ones (Zeta, Helix). */
   isCommonWord(token: string): boolean {
     const l = token.toLowerCase();
