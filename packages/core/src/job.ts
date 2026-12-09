@@ -91,6 +91,8 @@ export interface PreviewSegment {
   kind: string;
   field?: string;
   record?: string;
+  /** Where the segment sits in the file (Segment.loc), e.g. "ppt/slides/slide3.xml#p2": the preview groups slides and pages by it. */
+  loc?: string;
 }
 
 export interface Question {
@@ -406,7 +408,7 @@ export class MaskJob {
         if (seg.ctx.kind === 'file-name' || !seg.text.trim()) return undefined;
         if (chars > maxChars) return void (more = true);
         chars += seg.text.length;
-        segments.push({ text: seg.text, edits: m.rewrite(seg) ?? [], kind: seg.ctx.kind, field: seg.ctx.field, record: seg.ctx.record });
+        segments.push({ text: seg.text, edits: m.rewrite(seg) ?? [], kind: seg.ctx.kind, field: seg.ctx.field, record: seg.ctx.record, loc: seg.loc });
         return undefined;
       }, () => {}));
     }

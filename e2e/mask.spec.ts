@@ -51,14 +51,14 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
   await page.getByTestId('folder-input').setInputFiles(input);
   await page.getByPlaceholder('Phoenix, Nordstern').fill(truth.codenames.join(', '));
   // headless Chromium has no graphics card: the app says so and scans with word lists
-  await expect(page.getByText(/cannot run the AI model/)).toBeVisible();
+  await expect(page.getByText(/can.t run the AI model/)).toBeVisible();
   await page.getByRole('button', { name: 'Start scan' }).click();
 
-  const preview = page.getByRole('heading', { name: 'Check the preview' });
-  const skip = page.getByRole('button', { name: /^Skip the questions/ });
+  const preview = page.getByRole('heading', { name: 'Check a few files' });
+  const skip = page.getByRole('button', { name: /^Skip the rest/ });
   await expect(preview.or(skip)).toBeVisible({ timeout: 180_000 });
   if (await skip.isVisible()) await skip.click();
-  await expect(page.getByRole('heading', { name: 'What happens to your data' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What changes' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
 
   await page.getByLabel(/^Password for the restore file/).fill('correct horse battery');
@@ -66,7 +66,7 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
   await page.getByRole('button', { name: 'Download as ZIP' }).click();
   const zip = join(WORK, 'masked.zip');
   await (await zipDownload).saveAs(zip);
-  await expect(page.getByRole('heading', { name: 'Done. Your masked copy is ready.' })).toBeVisible({ timeout: 180_000 });
+  await expect(page.getByRole('heading', { name: 'Your masked copy is ready' })).toBeVisible({ timeout: 180_000 });
 
   const restoreDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save restore file' }).click();
@@ -113,12 +113,12 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
   expect(pairs.length).toBeGreaterThan(3);
 
   await page.reload();
-  await page.getByRole('button', { name: 'Restore names' }).click();
+  await page.getByRole('button', { name: 'Put names back' }).click();
   await page.getByLabel(/^Restore file/).setInputFiles(restore);
   await page.getByLabel('Password of the restore file').fill('correct horse battery');
-  await page.getByLabel('Text with substitutes').fill(pairs.map((p) => p.after).join('\n'));
-  await page.getByRole('button', { name: 'Restore names' }).click();
-  const restored = page.locator('.result .page');
+  await page.getByLabel('Text with stand-ins').fill(pairs.map((p) => p.after).join('\n'));
+  await page.getByRole('button', { name: 'Put names back' }).click();
+  const restored = page.locator('.result .result-text');
   await expect(restored).toBeVisible();
   const lines = (await restored.innerText()).split('\n');
   const exact = pairs.filter((p, i) => lines[i] === p.before).length;
@@ -127,6 +127,35 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
   expect(exact / pairs.length).toBeGreaterThanOrEqual(0.75);
 
   expect(foreign, 'requests to other hosts').toEqual([]);
+});
+
+test('every step has a way back: cancel the scan, back from the check, start over and undo', async ({ page }) => {
+  const input = join(WORK, 'input');
+  mkdirSync(WORK, { recursive: true });
+  if (!existsSync(input)) execFileSync('rsync', ['-a', '--exclude', 'ground-truth.json', `${CORPUS}/`, `${input}/`]);
+  const setup = page.getByRole('heading', { name: 'Choose what to mask' });
+  const check = page.getByRole('heading', { name: 'Check a few files' });
+  const skip = page.getByRole('button', { name: /^Skip the rest/ });
+
+  await page.goto('/');
+  await page.getByTestId('folder-input').setInputFiles(input);
+  await expect(setup).toBeVisible();
+  await page.getByRole('button', { name: 'Start scan' }).click();
+  // Cancel stops the worker and starts a fresh one; the settings stay
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(setup).toBeVisible();
+
+  await page.getByRole('button', { name: 'Start scan' }).click();
+  await expect(check.or(skip)).toBeVisible({ timeout: 180_000 });
+  if (await skip.isVisible()) await skip.click();
+  await expect(check).toBeVisible();
+  await page.getByRole('button', { name: 'Change settings' }).click();
+  await expect(setup).toBeVisible();
+
+  await page.getByRole('button', { name: 'Start over' }).click();
+  await expect(page.getByRole('heading', { name: /^Mask names/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(setup).toBeVisible();
 });
 
 test('the page refuses to load anything from elsewhere', async ({ page }) => {
