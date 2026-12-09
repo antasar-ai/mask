@@ -9,7 +9,7 @@ import { Masker, type MaskOptions, type RestoreEntry } from './mask.ts';
 import { Register, type Context, type Decision } from './register.ts';
 import type { RestoreData } from './restore.ts';
 import { rawSweep } from './sweep.ts';
-import { SkipFileError, UnsupportedPartError, type FileIssue, type MaskGroup, type Rewrite, type Segment } from './types.ts';
+import { SkipFileError, UnsupportedPartError, type Edit, type FileIssue, type MaskGroup, type Rewrite, type Segment } from './types.ts';
 
 export interface JobFile {
   /** Path relative to the chosen folder, with "/" separators. */
@@ -67,6 +67,24 @@ export interface FileResult {
   detail?: string;
   issues: FileIssue[];
   replacements?: number;
+}
+
+export interface Entry {
+  key: string;
+  kind: 'first' | 'last' | 'org';
+  text: string;
+  substitute: string;
+  mentions: number;
+  files: number;
+  decision: Decision;
+}
+
+export interface PreviewSegment {
+  text: string;
+  edits: Edit[];
+  kind: string;
+  field?: string;
+  record?: string;
 }
 
 export interface Question {
@@ -281,6 +299,65 @@ export class MaskJob {
 
   restoreData(): RestoreData {
     return { format: 'antasar-restore', version: 1, created: new Date().toISOString(), seed: this.options.seed, style: this.options.style, entries: this.getMasker().restoreEntries() };
+  }
+
+  /** Everything found, with what it becomes, most mentioned first: the table behind "See all entries". */
+  entries(limit = 3000): Entry[] {
+    const m = this.getMasker();
+    const out: Entry[] = [];
+    for (const [kind, map] of [['last', this.reg.last], ['first', this.reg.first]] as const) {
+      for (const t of map.values()) {
+        if (t.decision === 'keep' && !t.answered) continue;
+        out.push({ key: `${kind}:${t.key}`, kind, text: t.text, substitute: t.decision === 'keep' ? t.text : m.maskText(t.text), mentions: t.mentions, files: t.files.size, decision: t.decision });
+      }
+    }
+    for (const o of this.reg.orgs.values()) {
+      if (o.decision === 'keep' && !o.answered) continue;
+      out.push({ key: `org:${o.key}`, kind: 'org', text: o.name, substitute: o.decision === 'keep' ? o.name : m.maskText(o.name), mentions: o.mentions, files: o.files.size, decision: o.decision });
+    }
+    return out.sort((a, b) => b.mentions - a.mentions).slice(0, limit);
+  }
+
+  /** What happens to each kind of data, with one real example: the review screen's overview. */
+  overview(): { kind: string; count: number; before?: string; after?: string }[] {
+    const m = this.getMasker();
+    const g = this.options.groups;
+    const lits = [...this.reg.literals.values()].filter((l) => l.decision !== 'keep');
+    const ofType = (...t: string[]) => lits.filter((l) => t.includes(l.type));
+    const ex = (s?: string) => (s ? { before: s, after: m.maskText(s) } : {});
+    const pair = [...this.reg.pairs.values()].sort((a, b) => b.mentions - a.mentions).find((p) => m.maskText(`${p.first} ${p.last}`) !== `${p.first} ${p.last}`);
+    const out: { kind: string; count: number; before?: string; after?: string }[] = [];
+    if (g.person) {
+      out.push({ kind: 'people', count: this.reg.peopleCount(), ...ex(pair && `${pair.first} ${pair.last}`) });
+      out.push({ kind: 'emails', count: ofType('email').length, ...ex(ofType('email')[0]?.text) });
+      out.push({ kind: 'phones', count: ofType('phone').length, ...ex(ofType('phone')[0]?.text) });
+    }
+    if (g.org) out.push({ kind: 'companies', count: this.reg.activeOrgs().length, ...ex(this.reg.activeOrgs()[0]?.name) });
+    if (g.address) out.push({ kind: 'addresses', count: ofType('address').length, ...ex(ofType('address')[0]?.text) });
+    if (g.ids) out.push({ kind: 'ids', count: ofType('iban', 'id', 'secret').length, ...ex(ofType('iban', 'id', 'secret')[0]?.text) });
+    const custom = this.options.customWords.filter(Boolean);
+    if (custom.length) out.push({ kind: 'words', count: custom.length, ...ex(custom[0]) });
+    return out.filter((r) => r.count > 0);
+  }
+
+  /** One file's text before and after, segment by segment, without writing anything. */
+  async preview(file: JobFile, maxChars = 30_000): Promise<{ outPath: string; segments: PreviewSegment[]; more: boolean }> {
+    const bytes = await file.read();
+    const h = this.handlers.find(file.path, bytes);
+    const m = this.getMasker();
+    const segments: PreviewSegment[] = [];
+    let chars = 0;
+    let more = false;
+    if (h) {
+      await h.process(bytes, this.handlers.context(file.path, 'scan', (seg) => {
+        if (seg.ctx.kind === 'file-name' || !seg.text.trim()) return undefined;
+        if (chars > maxChars) return void (more = true);
+        chars += seg.text.length;
+        segments.push({ text: seg.text, edits: m.rewrite(seg) ?? [], kind: seg.ctx.kind, field: seg.ctx.field, record: seg.ctx.record });
+        return undefined;
+      }, () => {}));
+    }
+    return { outPath: this.outPath(file.path), segments, more };
   }
 
   summary() {

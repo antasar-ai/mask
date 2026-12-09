@@ -2,6 +2,7 @@
 // It is downloaded separately from the masked copy and never written into the output folder.
 
 import type { RestoreEntry } from './mask.ts';
+import { applyEdits, type Edit } from './types.ts';
 import { Matcher } from './text/matcher.ts';
 import { matchCase } from './text/normalize.ts';
 import { fromUtf8, utf8 } from './formats/encoding.ts';
@@ -84,17 +85,16 @@ export class Restorer {
     );
   }
 
-  restore(text: string): { text: string; count: number } {
-    let out = '';
-    let at = 0;
-    let count = 0;
-    for (const h of this.matcher.find(text)) {
-      out += text.slice(at, h.start) + matchCase(h.pattern.value.original, text.slice(h.start, h.end));
-      at = h.end;
-      count++;
-    }
-    return { text: out + text.slice(at), count };
+  /** Where the real names go back in; also the Rewrite for putting names back into a document. */
+  edits(text: string): Edit[] {
+    return this.matcher.find(text).map((h) => ({ start: h.start, end: h.end, text: matchCase(h.pattern.value.original, text.slice(h.start, h.end)) }));
   }
+
+  restore(text: string): { text: string; count: number } {
+    const edits = this.edits(text);
+    return { text: applyEdits(text, edits), count: edits.length };
+  }
+
 }
 
 /** A copy backed by a plain ArrayBuffer, as WebCrypto's types require. */
