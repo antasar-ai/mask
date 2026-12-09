@@ -1,7 +1,12 @@
 // A byte-preserving XML tokenizer. Untouched tokens are written back exactly as read,
 // so a file that needs no edits round-trips identically. It is not a validating parser.
 
-export type XmlTokenType = 'text' | 'open' | 'close' | 'selfclose' | 'cdata' | 'comment' | 'pi' | 'doctype';
+import { decodeEntities } from './entities.ts';
+
+export { decodeEntities };
+
+/** 'raw': HTML only, the content of script and style. */
+export type XmlTokenType = 'text' | 'open' | 'close' | 'selfclose' | 'cdata' | 'comment' | 'pi' | 'doctype' | 'raw';
 
 export interface XmlToken {
   type: XmlTokenType;
@@ -85,19 +90,6 @@ export function joinXml(tokens: readonly XmlToken[]): string {
   let s = '';
   for (const t of tokens) s += t.raw;
   return s;
-}
-
-const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-
-export function decodeEntities(s: string): string {
-  if (s.indexOf('&') < 0) return s;
-  return s.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (m, e: string) => {
-    if (e[0] === '#') {
-      const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
-    }
-    return NAMED[e] ?? m;
-  });
 }
 
 export function encodeText(s: string): string {

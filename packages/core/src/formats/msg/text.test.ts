@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Segment } from '../../types.ts';
 import { wordRewrite } from '../registry.ts';
 import { decodeEncodedWords, encodeUnstructured, paramValue, parseAddressList, parseStructured } from './mime-headers.ts';
-import { decodeHtml, htmlToText, rewriteHtml } from './html-text.ts';
+import { decodeHtml } from '../entities.ts';
+import { htmlToText, rewriteHtml } from './html-text.ts';
 import { checkRtf, rewriteRtf, rtfText } from './rtf.ts';
 import { decodeCharset, decodeQP, encodeCharset, encodeQP } from './charset.ts';
 

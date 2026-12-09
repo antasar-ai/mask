@@ -5,7 +5,7 @@
 
 import type { Edit, Rewrite, SegmentContext } from '../../types.ts';
 import { codePageToCharset, encodeCharByte } from './charset.ts';
-import { parseHtmlAttrs } from './html-text.ts';
+import { parseHtmlAttrs } from '../html.ts';
 import { TextMap, nodeEdits } from './text-map.ts';
 
 type Dest = 'body' | 'skip' | 'meta' | 'fldinst' | 'htmltag' | 'text' | 'author' | 'info';
@@ -456,13 +456,13 @@ export function rewriteRtf(rtf: string, opts: RtfRewriteOptions): string | undef
       const tagMap = s.map.slice(lead, s.map.length);
       const frag = tagMap.text;
       for (const a of parseHtmlAttrs(frag)) {
-        const val = frag.slice(a.start, a.end);
+        const val = frag.slice(a.valueStart, a.valueEnd);
         const take =
           (a.name === 'href' && !/^\s*(#|cid:|javascript:|data:)/i.test(val) && /\S/.test(val)) ||
           ((a.name === 'src' || a.name === 'background') && /^\s*(https?:|mailto:|file:)/i.test(val)) ||
           ((a.name === 'alt' || a.name === 'title') && /\S/.test(val));
         if (!take) continue;
-        const sub = tagMap.slice(a.start, a.end);
+        const sub = tagMap.slice(a.valueStart, a.valueEnd);
         const edits = opts.rewrite({ text: sub.text, loc: `${opts.loc}#a${nOther++}`, ctx: ctxOf('attribute', a.name) });
         if (edits?.length) {
           const esc = edits.map((e) => ({ ...e, text: e.text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }));
