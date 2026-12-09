@@ -79,6 +79,48 @@ describe('MaskJob without the model', () => {
     expect(job.summary().written).toBe(2);
   });
 
+  it('never writes two files to the same place and keeps dates in file names', async () => {
+    // Müller and Mueller are one person, so both names get the same substitute
+    const team = file('team.csv', 'Name\nAnna Müller\n');
+    const { job, out } = await run([team, file('slides/Anna_Müller_03-05-2026.txt', 'a'), file('slides/Anna_Mueller_03-05-2026.txt', 'b')]);
+    const paths = [...job.files.values()].filter((f) => f.status === 'written').map((f) => f.outPath!);
+    expect(new Set(paths.map((p) => p.toLowerCase())).size).toBe(paths.length);
+    for (const p of paths.filter((p) => p.startsWith('slides/'))) expect(p).toContain('03-05-2026');
+    expect(out.size).toBe(3);
+  });
+
+  it('keeps a never-mask phrase whole even when a part of it is a name', async () => {
+    const { out } = await run([file('team.csv', 'Name\nAnna Live\n'), file('plan.txt', 'Der Go-Live ist im Mai. Anna Live plant ihn.\n')]);
+    expect(out.get('plan.txt')).toContain('Der Go-Live ist');
+    expect(out.get('plan.txt')).not.toContain('Anna Live');
+  });
+
+  it('does not read a company in a person column as a person', async () => {
+    const csv = 'Key,Empfänger,Betrag\nPO-1,Pfeiler Handel Ltd.,1200\nPO-2,Anna Müller,300\n';
+    const { job, out } = await run([file('po.csv', csv)]);
+    expect(job.reg.last.has('ltd')).toBe(false);
+    expect(job.reg.first.has('handel')).toBe(false);
+    expect(out.get('po.csv')).toContain('Ltd.');
+    expect(out.get('po.csv')).not.toContain('Müller');
+  });
+
+  it('reads "de Bruijn" as a surname with a particle, not as a first name "de"', async () => {
+    const csv = 'Key,Owner,Summary\nPLM-1,de Bruijn,Angebot de la Rue prüfen\nPLM-2,Shadi de Bruijn,Review\n';
+    const { job, out } = await run([file('jira.csv', csv)]);
+    expect(job.reg.first.has('de')).toBe(false);
+    const text = out.get('jira.csv')!;
+    expect(text).not.toContain('Bruijn');
+    expect(text).toContain('Angebot de la Rue');
+  });
+
+  it('catches names in addresses and usernames that dropped special letters', async () => {
+    const csv = 'Key,Assignee,Description\nPLM-1,Øystein Reddy,Bitte ystein.reddy@sigma-robotics.de fragen.\nPLM-2,Radomil Çakır,@rcakr bitte testen. Emeran Łukasik prüft.\nPLM-3,Emeran Łukasik,Konfiguration von eukasik angepasst.\n';
+    const { out } = await run([file('jira.csv', csv)]);
+    const text = out.get('jira.csv')!;
+    for (const leak of ['ystein', 'Reddy', 'reddy', 'rcakr', 'Çakır', 'Łukasik', 'eukasik', 'ukasik']) expect(text, leak).not.toContain(leak);
+    expect(text).toContain('PLM-3');
+  });
+
   it('keeps words the user marked as never mask', async () => {
     const { out } = await run([file('a.txt', 'Hallo Anna,\nbitte Brandt informieren.\nViele Grüße\nMax Koch')], { neverMask: ['Brandt'] });
     expect(out.get('a.txt')).toContain('Brandt');
@@ -108,6 +150,15 @@ describe('MaskJob without the model', () => {
     expect(back).toContain('Müller');
   });
 
+  it('puts initials back too', async () => {
+    const csv = 'Name,Kürzel\nAnna Müller,AM\nRolf Zimmermann,RZ\n';
+    const text = 'Protokoll: (AM)\nRZ: prüft das Budget.\n';
+    const { job, out } = await run([file('team.csv', csv), file('notes.txt', text)]);
+    expect(out.get('notes.txt')).not.toMatch(/\bAM\b|\bRZ\b/);
+    const back = new Restorer(job.restoreData().entries).restore(out.get('notes.txt')!).text;
+    expect(back).toBe(text);
+  });
+
   it('skips images and reports why', async () => {
     const job = new MaskJob(testLexicon(), registry());
     const r = await job.scanFile({ path: 'scan.png', size: 10, read: async () => new Uint8Array(10) });
@@ -134,6 +185,16 @@ describe('MaskJob with a model', () => {
     const { out } = await run([file('a.txt', text)], {}, fake);
     expect(out.get('a.txt')).not.toContain('Quaschning');
     expect(out.get('a.txt')).toContain('Migration');
+  });
+
+  it('masks a capitalised word in no list when the model gives it no score', async () => {
+    const silent: NerModel = { id: 'silent', detect: async (texts) => texts.map(() => []) };
+    const text = 'Das Review mit Quaschning ist verschoben. Die Migration läuft.';
+    const { out } = await run([file('a.txt', text)], {}, silent);
+    expect(out.get('a.txt')).not.toContain('Quaschning');
+    expect(out.get('a.txt')).toContain('Migration');
+    const kept = await run([file('a.txt', text)], { unknownWords: 'keep' }, silent);
+    expect(kept.out.get('a.txt')).toContain('Quaschning');
   });
 
   it('leaves the name in basic detection without the model', async () => {

@@ -15,6 +15,7 @@
     "@antasar/mask-core": "workspace:*",
     "@antasar/mask-model": "workspace:*",
     "@antasar/mask-pdf": "workspace:*",
+    "fflate": "^0.8.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -22,6 +23,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "vite": "^8.4.2"
+    "vite": "^8.4.2",
+    "wrangler": "^4.172.1"
   }
 }

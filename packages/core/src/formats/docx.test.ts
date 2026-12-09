@@ -1,0 +1,327 @@
+import { describe, expect, it } from 'vitest';
+import { SkipFileError, UnsupportedPartError, type Segment } from '../types.ts';
+import { docxHandler } from './docx.ts';
+import { xlsxHandler } from './xlsx.ts';
+import { collectSegments, HandlerRegistry, rewriteWith } from './registry.ts';
+import { allText, APP, contentTypes, CORE, CT, CUSTOM_PROPS, NS, partText, rels, XML_DECL, zipParts } from './ooxml/testkit.ts';
+import { buildXlsx } from './ooxml/fixtures-xlsx.ts';
+
+const W = `xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="${NS.a}" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"`;
+const WT = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
+
+const body = [
+  // p0: a name split across three runs, the middle one bold
+  '<w:p><w:r><w:t>An</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>na Sch</w:t></w:r><w:r><w:t xml:space="preserve">midt ist da</w:t></w:r><w:r><w:tab/><w:t>Ende</w:t></w:r></w:p>',
+  // p1: tracked insertion and deletion, formatting change
+  '<w:p><w:ins w:id="1" w:author="Bernd Huber" w:date="2024-01-01T00:00:00Z"><w:r><w:rPr><w:rPrChange w:id="3" w:author="Bernd Huber"><w:rPr/></w:rPrChange></w:rPr><w:t>Clara Vogel</w:t></w:r></w:ins><w:del w:id="2" w:author="Bernd Huber"><w:r><w:delText>Anna Schmidt</w:delText></w:r></w:del></w:p>',
+  // p2: hyperlink with tooltip
+  '<w:p><w:hyperlink r:id="rIdLink" w:tooltip="Mail an Anna Schmidt"><w:r><w:t>Anna Schmidt</w:t></w:r></w:hyperlink></w:p>',
+  // p3: complex field, simple field
+  '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK "mailto:anna.schmidt@example.com" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>schreiben</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r><w:fldSimple w:instr=" AUTHOR Anna Schmidt "><w:r><w:t>Anna Schmidt</w:t></w:r></w:fldSimple></w:p>',
+  // p4: content control and smart tag
+  '<w:p><w:sdt><w:sdtPr><w:alias w:val="Kunde Dieter Lang"/></w:sdtPr><w:sdtContent><w:r><w:t>Dieter </w:t></w:r></w:sdtContent></w:sdt><w:smartTag w:uri="urn:x" w:element="PersonName"><w:r><w:t>Lang</w:t></w:r></w:smartTag></w:p>',
+  // table with a header row
+  '<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>' +
+    '<w:tr><w:tc><w:p><w:r><w:t>Name</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>E-Mail</w:t></w:r></w:p></w:tc></w:tr>' +
+    '<w:tr><w:tc><w:p><w:r><w:t>Anna Schmidt</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>anna.schmidt@example.com</w:t></w:r></w:p></w:tc></w:tr>' +
+    '</w:tbl>',
+  // text box in both the DrawingML and the VML fallback
+  '<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:inline><wp:docPr id="1" name="Textfeld 1" descr="Foto von Anna Schmidt"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:txbx><w:txbxContent><w:p><w:r><w:t>Erich Brandt</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice><mc:Fallback><w:pict><v:shape alt="Erich Brandt"><v:textbox><w:txbxContent><w:p><w:r><w:t>Erich Brandt</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>',
+  '<w:p><w:r><w:br/><w:t>Zeile</w:t></w:r></w:p>',
+].join('');
+
+const wdoc = (inner: string) => `${XML_DECL}<w:document ${W}><w:body>${inner}</w:body></w:document>`;
+const hdr = (root: string, inner: string) => `${XML_DECL}<${root} ${W}>${inner}</${root}>`;
+
+interface DocxOptions {
+  droppable?: boolean;
+  embed?: { name: string; bytes: Uint8Array };
+  extra?: Record<string, string | Uint8Array>;
+  macros?: boolean;
+}
+
+export function buildDocx(opts: DocxOptions = {}): Uint8Array {
+  const droppable = opts.droppable ?? true;
+  const overrides: Record<string, string> = {
+    'word/document.xml': `${WT}.document.main+xml`,
+    'word/styles.xml': `${WT}.styles+xml`,
+    'word/settings.xml': `${WT}.settings+xml`,
+    'word/comments.xml': `${WT}.comments+xml`,
+    'word/footnotes.xml': `${WT}.footnotes+xml`,
+    'word/endnotes.xml': `${WT}.endnotes+xml`,
+    'word/header1.xml': `${WT}.header+xml`,
+    'word/footer1.xml': `${WT}.footer+xml`,
+    'word/people.xml': 'application/vnd.openxmlformats-officedocument.wordprocessingml.people+xml',
+    'word/commentsExtended.xml': 'application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml',
+    'word/glossary/document.xml': `${WT}.document.glossary+xml`,
+    'word/charts/chart1.xml': CT.chart,
+    'docProps/core.xml': CT.core,
+    'docProps/app.xml': CT.app,
+  };
+  const rootRels = [
+    { id: 'rId1', type: 'officeDocument', target: 'word/document.xml' },
+    { id: 'rId2', type: 'core-properties', target: 'docProps/core.xml' },
+    { id: 'rId3', type: 'extended-properties', target: 'docProps/app.xml' },
+  ];
+  const docRels = [
+    { id: 'rIdStyles', type: 'styles', target: 'styles.xml' },
+    { id: 'rIdSettings', type: 'settings', target: 'settings.xml' },
+    { id: 'rIdComments', type: 'comments', target: 'comments.xml' },
+    { id: 'rIdFoot', type: 'footnotes', target: 'footnotes.xml' },
+    { id: 'rIdEnd', type: 'endnotes', target: 'endnotes.xml' },
+    { id: 'rIdH', type: 'header', target: 'header1.xml' },
+    { id: 'rIdF', type: 'footer', target: 'footer1.xml' },
+    { id: 'rIdPeople', type: 'http://schemas.microsoft.com/office/2011/relationships/people', target: 'people.xml' },
+    { id: 'rIdCE', type: 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended', target: 'commentsExtended.xml' },
+    { id: 'rIdGloss', type: 'glossaryDocument', target: 'glossary/document.xml' },
+    { id: 'rIdChart', type: 'chart', target: 'charts/chart1.xml' },
+    { id: 'rIdImg', type: 'image', target: 'media/image1.png' },
+    { id: 'rIdLink', type: 'hyperlink', target: 'mailto:anna.schmidt@example.com', external: true },
+  ];
+  const settingsRels = [];
+  const parts: Record<string, string | Uint8Array> = {};
+  let settingsExtra = '';
+  if (droppable) {
+    overrides['docProps/custom.xml'] = CT.custom;
+    overrides['customXml/itemProps1.xml'] = CT.customXmlProps;
+    overrides['docMetadata/LabelInfo.xml'] = CT.labelInfo;
+    rootRels.push({ id: 'rId4', type: 'custom-properties', target: 'docProps/custom.xml' });
+    rootRels.push({ id: 'rId5', type: 'thumbnail', target: 'docProps/thumbnail.jpeg' });
+    rootRels.push({ id: 'rId6', type: 'http://schemas.microsoft.com/office/2020/02/relationships/classificationlabels', target: 'docMetadata/LabelInfo.xml' });
+    docRels.push({ id: 'rIdCx', type: 'customXml', target: '../customXml/item1.xml' });
+    docRels.push({ id: 'rIdPs', type: 'printerSettings', target: 'printerSettings/printerSettings1.bin' });
+    settingsRels.push({ id: 'rIdTpl', type: 'attachedTemplate', target: 'file:///C:\\Users\\PLANTED-TEMPLATE\\Normal.dotm', external: true });
+    settingsExtra = '<w:attachedTemplate r:id="rIdTpl"/>';
+    parts['docProps/custom.xml'] = CUSTOM_PROPS('Owner', 'PLANTED-CUSTOM');
+    parts['docProps/thumbnail.jpeg'] = new TextEncoder().encode('JFIF PLANTED-THUMB');
+    parts['docMetadata/LabelInfo.xml'] = `${XML_DECL}<clbl:labelList xmlns:clbl="http://schemas.microsoft.com/office/2020/mipLabelMetadata"><clbl:label id="{PLANTED-LABEL}" enabled="1"/></clbl:labelList>`;
+    parts['customXml/item1.xml'] = `${XML_DECL}<root><owner>PLANTED-CUSTOMXML</owner></root>`;
+    parts['customXml/itemProps1.xml'] = `${XML_DECL}<ds:datastoreItem ds:itemID="{1}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"/>`;
+    parts['customXml/_rels/item1.xml.rels'] = rels([{ id: 'rId1', type: 'customXmlProps', target: 'itemProps1.xml' }]);
+    parts['word/printerSettings/printerSettings1.bin'] = new TextEncoder().encode('PLANTED-PRINTER');
+  }
+  if (opts.embed) {
+    docRels.push({ id: 'rIdEmb', type: 'package', target: `embeddings/${opts.embed.name}` });
+    parts[`word/embeddings/${opts.embed.name}`] = opts.embed.bytes;
+  }
+  if (opts.macros) {
+    docRels.push({ id: 'rIdVba', type: 'http://schemas.microsoft.com/office/2006/relationships/vbaProject', target: 'vbaProject.bin' });
+    parts['word/vbaProject.bin'] = new Uint8Array([1, 2, 3]);
+  }
+  return zipParts({
+    '[Content_Types].xml': contentTypes(overrides),
+    '_rels/.rels': rels(rootRels),
+    'docProps/core.xml': CORE({ 'dc:creator': 'Anna Schmidt', 'cp:lastModifiedBy': 'Bernd Huber', 'dc:title': 'Bericht für Anna Schmidt', 'cp:keywords': 'Huber' }),
+    'docProps/app.xml': APP({ Company: 'Huber GmbH', Manager: 'Clara Vogel', Template: 'Normal.dotm' }),
+    'word/_rels/document.xml.rels': rels(docRels),
+    'word/document.xml': wdoc(body),
+    'word/styles.xml': hdr('w:styles', '<w:style w:styleId="Normal"><w:name w:val="Normal"/></w:style>'),
+    'word/settings.xml': hdr('w:settings', `${settingsExtra}<w:docVars><w:docVar w:name="Bearbeiter" w:val="Clara Vogel"/></w:docVars>`),
+    ...(settingsRels.length ? { 'word/_rels/settings.xml.rels': rels(settingsRels) } : {}),
+    'word/comments.xml': hdr('w:comments', '<w:comment w:id="0" w:author="Clara Vogel" w:initials="CV"><w:p><w:r><w:t>Bitte Anna Schmidt fragen</w:t></w:r></w:p></w:comment>'),
+    'word/commentsExtended.xml': hdr('w15:commentsEx', '<w15:commentEx w15:paraId="1" w15:done="0"/>'),
+    'word/people.xml': hdr('w15:people', '<w15:person w15:author="Clara Vogel"><w15:presenceInfo w15:providerId="AD" w15:userId="S::clara.vogel@example.com::1234"/></w15:person>'),
+    'word/footnotes.xml': hdr('w:footnotes', '<w:footnote w:id="1"><w:p><w:r><w:t>Quelle: Dieter Lang</w:t></w:r></w:p></w:footnote>'),
+    'word/endnotes.xml': hdr('w:endnotes', '<w:endnote w:id="1"><w:p><w:r><w:t>Nach Erich Brandt</w:t></w:r></w:p></w:endnote>'),
+    'word/header1.xml': hdr('w:hdr', '<w:p><w:r><w:t>Erstellt von Anna Schmidt</w:t></w:r></w:p>'),
+    'word/footer1.xml': hdr('w:ftr', '<w:p><w:r><w:t>Huber GmbH</w:t></w:r></w:p>'),
+    'word/glossary/document.xml': hdr('w:glossaryDocument', '<w:docParts><w:docPart><w:docPartBody><w:p><w:r><w:t>Gruß, Bernd Huber</w:t></w:r></w:p></w:docPartBody></w:docPart></w:docParts>'),
+    'word/charts/chart1.xml': `${XML_DECL}<c:chartSpace xmlns:c="${NS.c}" xmlns:a="${NS.a}"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Umsatz Clara Vogel</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:ser><c:tx><c:strRef><c:f>Sheet1!$B$1</c:f><c:strCache><c:pt idx="0"><c:v>Anna Schmidt</c:v></c:pt></c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:f>Sheet1!$A$2</c:f><c:strCache><c:pt idx="0"><c:v>Bernd Huber</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>42</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>`,
+    'word/media/image1.png': new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]),
+    ...parts,
+    ...(opts.extra ?? {}),
+  });
+}
+
+const NAMES = {
+  Anna: 'Petra',
+  Schmidt: 'Wagner',
+  Bernd: 'Uwe',
+  Huber: 'Kern',
+  Clara: 'Ida',
+  Vogel: 'Roth',
+  Dieter: 'Olaf',
+  Lang: 'Bach',
+  Erich: 'Jan',
+  Brandt: 'Sommer',
+  'anna.schmidt': 'petra.wagner',
+  'clara.vogel': 'ida.roth',
+};
+const OLD = ['Anna', 'Schmidt', 'Bernd', 'Huber', 'Clara', 'Vogel', 'Dieter', 'Lang', 'Erich', 'Brandt'];
+
+const find = (segs: Segment[], pred: (s: Segment) => boolean) => segs.filter(pred);
+const one = (segs: Segment[], pred: (s: Segment) => boolean) => {
+  const f = find(segs, pred);
+  expect(f.length, `matches for ${pred.toString()}`).toBeGreaterThan(0);
+  return f[0]!;
+};
+
+describe('docx handler', () => {
+  it('accepts Word files by extension', () => {
+    const head = buildDocx({ droppable: false }).subarray(0, 512);
+    expect(docxHandler.accepts('a.docx', head)).toBe(true);
+    expect(docxHandler.accepts('a.DOCM', head)).toBe(true);
+    expect(docxHandler.accepts('a.xlsx', head)).toBe(false);
+  });
+
+  it('finds names in every place with the right kind and field', async () => {
+    const segs = await collectSegments(docxHandler, buildDocx());
+    // runs joined, tab as \t
+    one(segs, (s) => s.loc === 'word/document.xml#p0' && s.text === 'Anna Schmidt ist da\tEnde' && s.ctx.kind === 'paragraph');
+    one(segs, (s) => s.text === 'Clara Vogel' && s.ctx.kind === 'paragraph');
+    one(segs, (s) => s.loc.endsWith('/del') && s.text === 'Anna Schmidt');
+    one(segs, (s) => s.ctx.kind === 'author' && s.ctx.field === 'w:author' && s.text === 'Bernd Huber');
+    one(segs, (s) => s.ctx.kind === 'attribute' && s.ctx.field === 'hyperlink' && s.text === 'mailto:anna.schmidt@example.com');
+    one(segs, (s) => s.ctx.field === 'w:tooltip' && s.text === 'Mail an Anna Schmidt');
+    one(segs, (s) => s.ctx.field === 'w:instrText' && s.text.includes('mailto:anna.schmidt@example.com'));
+    one(segs, (s) => s.ctx.field === 'w:instr' && s.text.includes('Anna Schmidt'));
+    one(segs, (s) => s.text === 'Dieter Lang' && s.ctx.kind === 'paragraph');
+    one(segs, (s) => s.ctx.field === 'w:alias' && s.text === 'Kunde Dieter Lang');
+    // table
+    one(segs, (s) => s.ctx.kind === 'header-cell' && s.text === 'Name');
+    const cell = one(segs, (s) => s.ctx.kind === 'cell' && s.text === 'Anna Schmidt');
+    expect(cell.ctx.field).toBe('Name');
+    const mail = one(segs, (s) => s.ctx.kind === 'cell' && s.text === 'anna.schmidt@example.com');
+    expect(mail.ctx.field).toBe('E-Mail');
+    expect(mail.ctx.record).toBe(cell.ctx.record);
+    // text boxes (DrawingML choice and VML fallback), alt text
+    expect(find(segs, (s) => s.text === 'Erich Brandt' && s.ctx.kind === 'paragraph').length).toBe(2);
+    one(segs, (s) => s.ctx.field === 'descr' && s.text === 'Foto von Anna Schmidt');
+    one(segs, (s) => s.ctx.field === 'alt' && s.text === 'Erich Brandt');
+    one(segs, (s) => s.text === '\nZeile');
+    // other parts
+    one(segs, (s) => s.loc.startsWith('word/comments.xml') && s.text === 'Bitte Anna Schmidt fragen');
+    one(segs, (s) => s.loc.startsWith('word/comments.xml') && s.ctx.kind === 'author' && s.text === 'Clara Vogel');
+    one(segs, (s) => s.ctx.kind === 'author' && s.ctx.field === 'w:initials' && s.text === 'CV');
+    one(segs, (s) => s.ctx.field === 'w15:author' && s.text === 'Clara Vogel');
+    one(segs, (s) => s.ctx.field === 'w15:userId' && s.text.includes('clara.vogel@example.com'));
+    one(segs, (s) => s.ctx.field === 'Bearbeiter' && s.text === 'Clara Vogel');
+    one(segs, (s) => s.loc.startsWith('word/footnotes.xml') && s.text === 'Quelle: Dieter Lang');
+    one(segs, (s) => s.loc.startsWith('word/endnotes.xml') && s.text === 'Nach Erich Brandt');
+    one(segs, (s) => s.loc.startsWith('word/header1.xml') && s.text === 'Erstellt von Anna Schmidt');
+    one(segs, (s) => s.loc.startsWith('word/footer1.xml') && s.text === 'Huber GmbH');
+    one(segs, (s) => s.loc.startsWith('word/glossary/document.xml') && s.text === 'Gruß, Bernd Huber');
+    one(segs, (s) => s.loc.startsWith('word/charts/chart1.xml') && s.text === 'Umsatz Clara Vogel');
+    one(segs, (s) => s.loc.startsWith('word/charts/chart1.xml') && s.ctx.kind === 'cell' && s.text === 'Bernd Huber');
+    expect(find(segs, (s) => s.text === '42').length).toBe(0);
+    for (const [field, text] of [
+      ['dc:creator', 'Anna Schmidt'],
+      ['cp:lastModifiedBy', 'Bernd Huber'],
+      ['dc:title', 'Bericht für Anna Schmidt'],
+      ['cp:keywords', 'Huber'],
+      ['Company', 'Huber GmbH'],
+      ['Manager', 'Clara Vogel'],
+    ]) {
+      one(segs, (s) => s.ctx.kind === 'metadata' && s.ctx.field === field && s.text === text);
+    }
+    // dropped parts are not scanned
+    expect(find(segs, (s) => s.text.includes('PLANTED')).length).toBe(0);
+    // locs are unique
+    expect(new Set(segs.map((s) => s.loc)).size).toBe(segs.length);
+  });
+
+  it('replaces names everywhere and writes a valid package', async () => {
+    const input = buildDocx();
+    const { output, issues } = await rewriteWith(docxHandler, input, NAMES);
+    expect(issues.filter((i) => i.level !== 'info')).toEqual([]);
+    const v = await docxHandler.verify(output, new HandlerRegistry([docxHandler]).context('t', 'write', () => undefined, () => {}));
+    expect(v.problems).toEqual([]);
+    const after = await collectSegments(docxHandler, output);
+    for (const s of after) for (const name of OLD) expect(s.text, s.loc).not.toMatch(new RegExp(`\\b${name}\\b`));
+    const text = allText(output);
+    for (const name of OLD) expect(text).not.toMatch(new RegExp(`\\b${name}\\b`));
+    one(after, (s) => s.loc === 'word/document.xml#p0' && s.text === 'Petra Wagner ist da\tEnde');
+    one(after, (s) => s.ctx.kind === 'attribute' && s.ctx.field === 'hyperlink' && s.text === 'mailto:petra.wagner@example.com');
+  });
+
+  it('puts the replacement into the run where the edit starts and keeps run properties', async () => {
+    const { output } = await rewriteWith(docxHandler, buildDocx({ droppable: false }), NAMES);
+    const doc = partText(output, 'word/document.xml')!;
+    expect(doc).toContain('<w:r><w:t>Petra</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve"> Wagner</w:t></w:r><w:r><w:t xml:space="preserve"> ist da</w:t></w:r>');
+    // untouched parts stay byte-identical
+    expect(partText(output, 'word/styles.xml')).toBe(partText(buildDocx({ droppable: false }), 'word/styles.xml'));
+  });
+
+  it('returns the input bytes when nothing changes', async () => {
+    const input = buildDocx({ droppable: false });
+    const { output } = await rewriteWith(docxHandler, input, {});
+    expect(output).toEqual(input);
+    const scan = await docxHandler.process(input, new HandlerRegistry([docxHandler]).context('t', 'scan', () => undefined, () => {}));
+    expect(scan).toBe(input);
+  });
+
+  describe('planted leaks in dropped parts', () => {
+    const cases: [string, string][] = [
+      ['docProps/custom.xml', 'PLANTED-CUSTOM'],
+      ['docProps/thumbnail.jpeg', 'PLANTED-THUMB'],
+      ['docMetadata/LabelInfo.xml', 'PLANTED-LABEL'],
+      ['customXml/item1.xml', 'PLANTED-CUSTOMXML'],
+      ['word/printerSettings/printerSettings1.bin', 'PLANTED-PRINTER'],
+      ['word/_rels/settings.xml.rels', 'PLANTED-TEMPLATE'],
+    ];
+    for (const [part, planted] of cases) {
+      it(`removes ${planted} (${part})`, async () => {
+        const input = buildDocx();
+        expect(allText(input)).toContain(planted);
+        const { output } = await rewriteWith(docxHandler, input, {});
+        expect(allText(output)).not.toContain(planted);
+        if (!part.endsWith('.rels')) expect(partText(output, part)).toBeUndefined();
+        const ct = partText(output, '[Content_Types].xml')!;
+        expect(ct).not.toContain(`/${part}"`);
+        const v = await docxHandler.verify(output, new HandlerRegistry([docxHandler]).context('t', 'write', () => undefined, () => {}));
+        expect(v.problems).toEqual([]);
+      });
+    }
+    it('removes the attachedTemplate element with its relationship', async () => {
+      const { output } = await rewriteWith(docxHandler, buildDocx(), {});
+      expect(partText(output, 'word/settings.xml')).not.toContain('attachedTemplate');
+      expect(partText(output, 'word/_rels/document.xml.rels')).not.toMatch(/customXml|printerSettings/);
+      expect(partText(output, '_rels/.rels')).not.toMatch(/custom\.xml|thumbnail|LabelInfo/);
+    });
+  });
+
+  it('skips files with macros', async () => {
+    await expect(collectSegments(docxHandler, buildDocx({ macros: true }))).rejects.toBeInstanceOf(SkipFileError);
+    await expect(collectSegments(docxHandler, buildDocx({ macros: true }))).rejects.toMatchObject({ reason: 'macros' });
+  });
+
+  it('fails on a part without policy and names it', async () => {
+    const input = buildDocx({ extra: { 'word/unknownThing.xml': '<x/>' } });
+    await expect(collectSegments(docxHandler, input)).rejects.toBeInstanceOf(UnsupportedPartError);
+    await expect(collectSegments(docxHandler, input)).rejects.toMatchObject({ part: 'word/unknownThing.xml' });
+  });
+
+  it('skips password-protected files', async () => {
+    const cfb = new Uint8Array(1024);
+    cfb.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    const name = 'EncryptedPackage';
+    for (let i = 0; i < name.length; i++) cfb[600 + i * 2] = name.charCodeAt(i);
+    await expect(collectSegments(docxHandler, cfb)).rejects.toMatchObject({ reason: 'encrypted' });
+  });
+
+  it('recurses into embedded workbooks and fails on unknown embedded objects', async () => {
+    const reg = new HandlerRegistry([docxHandler, xlsxHandler]);
+    const embedded = buildXlsx({ droppable: false });
+    const input = buildDocx({ droppable: false, embed: { name: 'Microsoft_Excel_Worksheet.xlsx', bytes: embedded } });
+    const segs = await collectSegments(docxHandler, input, 'doc.docx', reg);
+    expect(segs.some((s) => s.loc.endsWith('>Daten!A2') && s.text === 'Anna Schmidt')).toBe(true);
+    const { output } = await rewriteWith(docxHandler, input, NAMES, 'doc.docx', reg);
+    expect(allText(output)).not.toContain('Anna Schmidt');
+
+    const ole = buildDocx({ droppable: false, embed: { name: 'oleObject1.bin', bytes: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]) } });
+    await expect(collectSegments(docxHandler, ole, 'doc.docx', reg)).rejects.toMatchObject({ part: 'word/embeddings/oleObject1.bin' });
+    const img = buildDocx({ droppable: false, embed: { name: 'image9.png', bytes: new Uint8Array([0x89, 0x50]) } });
+    await expect(collectSegments(docxHandler, img, 'doc.docx', reg)).resolves.toBeDefined();
+  });
+
+  it('verify reports broken packages', async () => {
+    const ctx = new HandlerRegistry([docxHandler]).context('t', 'write', () => undefined, () => {});
+    const missing = buildDocx({ droppable: false, extra: { 'word/_rels/header1.xml.rels': rels([{ id: 'r1', type: 'image', target: 'media/nope.png' }]) } });
+    expect((await docxHandler.verify(missing, ctx)).problems.join()).toContain('media/nope.png');
+    const leftover = buildDocx({ droppable: false, extra: { 'docProps/custom.xml': CUSTOM_PROPS('a', 'b') } });
+    expect((await docxHandler.verify(leftover, ctx)).problems.join()).toContain('dropped part docProps/custom.xml present');
+    const broken = buildDocx({ droppable: false, extra: { 'word/footer1.xml': '<w:ftr><w:p></w:ftr>' } });
+    expect((await docxHandler.verify(broken, ctx)).ok).toBe(false);
+    expect((await docxHandler.verify(new Uint8Array([1, 2, 3]), ctx)).ok).toBe(false);
+  });
+});

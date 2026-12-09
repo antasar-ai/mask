@@ -1,0 +1,136 @@
+// Choose a generated project folder, mask it without the model, download the ZIP and the restore
+// file, check the ZIP with the independent leak checker, then put names back in pasted text.
+// Headless Chromium has no graphics card, so the name model is not part of this test.
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { basename, join, relative, resolve } from 'node:path';
+import { expect, test } from '@playwright/test';
+
+const ROOT = resolve(import.meta.dirname, '..');
+const CORPUS = join(ROOT, 'fixtures-out/e2e-s7');
+const WORK = join(ROOT, 'fixtures-out/e2e-run');
+
+function node(...args: string[]) {
+  return execFileSync('node', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function files(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const n of readdirSync(d)) {
+      const p = join(d, n);
+      if (statSync(p).isDirectory()) walk(p);
+      else out.push(relative(dir, p));
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+test.beforeAll(() => {
+  if (!existsSync(join(CORPUS, 'ground-truth.json'))) node('tools/fixtures/src/generate.ts', '--seed', '7', '--out', CORPUS);
+});
+
+test('mask a folder, check the copy, put names back', async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  const foreign: string[] = [];
+  page.on('request', (r) => {
+    const u = r.url();
+    if (!u.startsWith(origin) && !u.startsWith('blob:') && !u.startsWith('data:')) foreign.push(u);
+  });
+
+  rmSync(WORK, { recursive: true, force: true });
+  mkdirSync(WORK, { recursive: true });
+  const truth = JSON.parse(readFileSync(join(CORPUS, 'ground-truth.json'), 'utf8')) as { codenames: string[] };
+  const input = join(WORK, 'input');
+  // the generator writes ground-truth.json into the corpus; the user's folder would not contain it
+  execFileSync('rsync', ['-a', '--exclude', 'ground-truth.json', `${CORPUS}/`, `${input}/`]);
+
+  await page.goto('/');
+  await page.getByLabel(/Thorough/).uncheck();
+  await page.getByPlaceholder('Phoenix, Atlas').fill(truth.codenames.join(', '));
+  await page.getByTestId('folder-input').setInputFiles(input);
+
+  await expect(page.getByRole('heading', { name: /^Found \d+ (people|person)/ })).toBeVisible({ timeout: 180_000 });
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  const zipDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download as ZIP' }).click();
+  const zip = join(WORK, 'masked.zip');
+  await (await zipDownload).saveAs(zip);
+  await expect(page.getByRole('heading', { name: /^Done: \d+ files masked/ })).toBeVisible({ timeout: 180_000 });
+
+  await page.getByPlaceholder('Password (optional)').fill('correct horse battery');
+  const restoreDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download restore file' }).click();
+  const restore = join(WORK, 'restore.json');
+  await (await restoreDownload).saveAs(restore);
+  expect(readFileSync(restore, 'utf8')).not.toContain(truth.codenames[0]!);
+
+  // the independent leak checker reads the ZIP's files the way a recipient would
+  const out = join(WORK, 'masked');
+  // Python's zipfile reads UTF-8 file names (Krauß); macOS unzip does not
+  execFileSync('python3', ['-c', 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])', zip, out]);
+  const top = basename(input); // the browser names files from the chosen folder down
+  expect(existsSync(join(out, top))).toBe(true); // folder structure kept
+  const reportPath = join(WORK, 'leak-report.json');
+  node('tools/fixtures/src/leakcheck.ts', '--truth', join(CORPUS, 'ground-truth.json'), '--out', join(out, top), '--report', reportPath, '--quiet');
+  const report = JSON.parse(readFileSync(reportPath, 'utf8')) as {
+    summary: { planted: number; leaked: number; checkedFiles: number };
+    byType: Record<string, { recall: number; planted: number }>;
+    byWhere: Record<string, { leaked: number }>;
+  };
+  console.log(`checked ${report.summary.checkedFiles} files: ${report.summary.leaked} of ${report.summary.planted} planted values left`);
+  expect(report.summary.checkedFiles).toBeGreaterThan(20);
+  expect(report.byType.person!.recall).toBeGreaterThanOrEqual(0.97);
+  expect(report.byType.email!.recall).toBe(1);
+  expect(report.byWhere['hidden-part']?.leaked ?? 0).toBe(0);
+
+  // put names back: lines without numbers or addresses come back exactly
+  const pairs: { before: string; after: string }[] = [];
+  for (const f of files(join(out, top)).filter((f) => f.endsWith('.txt') || f.endsWith('.md'))) {
+    const src = join(input, f);
+    if (!existsSync(src)) continue;
+    // a text box keeps no carriage returns, so compare lines without them
+    const a = readFileSync(src, 'utf8').replace(/\r/g, '').split('\n');
+    const b = readFileSync(join(out, top, f), 'utf8').replace(/\r/g, '').split('\n');
+    if (a.length !== b.length) continue;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && !/[\d@]/.test(a[i]!)) pairs.push({ before: a[i]!, after: b[i]! });
+    if (pairs.length >= 8) break;
+  }
+  expect(pairs.length).toBeGreaterThan(3);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Put names back' }).click();
+  await page.getByLabel('Restore file').setInputFiles(restore);
+  await page.getByLabel(/^Password/).fill('correct horse battery');
+  await page.getByPlaceholder('Paste the text').fill(pairs.map((p) => p.after).join('\n'));
+  await page.getByRole('button', { name: 'Put names back' }).click();
+  const restored = page.locator('textarea[readonly]');
+  await expect(restored).not.toHaveValue('');
+  const lines = (await restored.inputValue()).split('\n');
+  const exact = pairs.filter((p, i) => lines[i] === p.before).length;
+  console.log(`restored ${exact} of ${pairs.length} lines exactly`);
+  for (let i = 0; i < pairs.length; i++) if (lines[i] !== pairs[i]!.before) console.log(`  want: ${pairs[i]!.before}\n  got:  ${lines[i]}`);
+  expect(exact / pairs.length).toBeGreaterThanOrEqual(0.75);
+
+  expect(foreign, 'requests to other hosts').toEqual([]);
+});
+
+test('the page refuses to load anything from elsewhere', async ({ page }) => {
+  const res = await page.goto('/');
+  const csp = res!.headers()['content-security-policy'] ?? '';
+  expect(csp).toContain("default-src 'self'");
+  expect(csp).toContain("connect-src 'self'");
+  expect(res!.headers()['cross-origin-embedder-policy']).toBe('require-corp');
+  const blocked = await page.evaluate(async () => {
+    try {
+      await fetch('https://example.com/', { mode: 'no-cors' });
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  expect(blocked).toBe(true);
+});

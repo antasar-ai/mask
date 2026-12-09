@@ -26,7 +26,9 @@ export class HandlerRegistry {
         }
         const h = this.find(name, bytes);
         if (!h) return null;
-        return h.process(bytes, this.context(`${path}/${name}`, mode, rewrite, issue, depth + 1));
+        // an embedded file's locations and records start with its name, so they never collide with the outer file's
+        const inner: Rewrite = (s) => rewrite({ ...s, loc: `${name}>${s.loc}`, ctx: s.ctx.record ? { ...s.ctx, record: `${name}>${s.ctx.record}` } : s.ctx });
+        return h.process(bytes, this.context(`${path}/${name}`, mode, inner, issue, depth + 1));
       },
     };
   }

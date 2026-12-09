@@ -58,10 +58,9 @@ async function collectHandlers(): Promise<{ handlers: FormatHandler[]; missing: 
     }
   };
   const exported = (m: Record<string, unknown>) => Object.values(m).filter(isHandler);
-  await tryImport('office', join(ROOT, 'packages/core/src/formats/ooxml/handler.ts'), (m) => {
-    const make = m.makeOoxmlHandler as ((f: string) => FormatHandler) | undefined;
-    return make ? (['docx', 'xlsx', 'pptx'] as const).map((f) => make(f)) : exported(m);
-  });
+  await tryImport('docx', join(ROOT, 'packages/core/src/formats/docx.ts'), exported);
+  await tryImport('xlsx', join(ROOT, 'packages/core/src/formats/xlsx.ts'), exported);
+  await tryImport('pptx', join(ROOT, 'packages/core/src/formats/pptx.ts'), exported);
   await tryImport('eml', join(ROOT, 'packages/core/src/formats/eml.ts'), exported);
   await tryImport('msg', join(ROOT, 'packages/core/src/formats/msg/msg.ts'), exported);
   await tryImport('pdf', join(ROOT, 'packages/pdf/src/index.ts'), exported);

@@ -1,0 +1,206 @@
+// The shared skeleton of the Word, Excel and PowerPoint handlers: open the package, refuse macros,
+// apply the part policy (drop, rewrite, recurse, copy, or fail), and write the package back.
+
+import { SkipFileError, UnsupportedPartError, type FormatHandler, type HandlerContext, type VerifyResult } from '../../types.ts';
+import { decodeBytes, extOf } from '../encoding.ts';
+import { checkBalanced } from '../xml.ts';
+import { CONTENT_TYPES, OoxmlPackage, parseRels, relType, sourceOfRels } from './package.ts';
+import { appUnits, chartUnits, coreUnits, drawingUnits, emitUnits, genericUnits, relsUnits, vmlUnits } from './parts.ts';
+import { DROPPED_RELATIONSHIP_TYPES, findRule, isMacroPart, type PartKind, type PartRule } from './policy.ts';
+import type { Unit, XmlPart } from './xmlpart.ts';
+import { isCompoundFile, isZip } from './zip.ts';
+
+export type PartProcessor = (px: XmlPart, pkg: OoxmlPackage, ctx: HandlerContext) => Unit[];
+
+export interface PlannedPart {
+  name: string;
+  rule: PartRule;
+}
+
+export interface OoxmlFormat {
+  id: string;
+  extensions: readonly string[];
+  policy: readonly PartRule[];
+  /** The main part; verify() requires it. */
+  mainPart: string;
+  processors: Partial<Record<PartKind, PartProcessor>>;
+  /** Rewrites all 'rewrite' parts at once, for formats with state across parts (Excel). */
+  rewriteParts?: (pkg: OoxmlPackage, parts: PlannedPart[], ctx: HandlerContext) => void;
+  /** Extra structural checks. */
+  verifyExtra?: (pkg: OoxmlPackage, problems: string[]) => void;
+}
+
+export const SHARED_PROCESSORS: Partial<Record<PartKind, PartProcessor>> = {
+  rels: (px) => relsUnits(px),
+  core: (px) => coreUnits(px),
+  app: (px) => appUnits(px),
+  chart: (px) => chartUnits(px),
+  drawingml: (px) => drawingUnits(px),
+  vml: (px) => vmlUnits(px),
+  generic: (px) => genericUnits(px),
+};
+
+const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'jpe', 'jfif', 'gif', 'bmp', 'dib', 'tif', 'tiff', 'emf', 'wmf', 'emz', 'wmz', 'svg', 'wdp', 'jxr', 'hdp', 'ico', 'pict', 'pct', 'webp']);
+
+export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
+  const exts = new Set(format.extensions);
+  return {
+    id: format.id,
+    accepts(name, head) {
+      if (!exts.has(extOf(name))) return false;
+      return head.length < 8 || isZip(head) || isCompoundFile(head);
+    },
+    async process(input, ctx) {
+      const pkg = openPackage(input);
+      const plan = planParts(pkg, format.policy);
+      applyDrops(pkg, plan);
+      const rewrite = plan.filter((p) => p.rule.policy === 'rewrite' && pkg.has(p.name));
+      if (format.rewriteParts) format.rewriteParts(pkg, rewrite, ctx);
+      else {
+        for (const p of rewrite) {
+          const proc = format.processors[p.rule.as!] ?? SHARED_PROCESSORS[p.rule.as!];
+          if (!proc) throw new UnsupportedPartError(p.name, `no processor for ${p.rule.as}`);
+          const px = pkg.xml(p.name);
+          emitUnits(px, proc(px, pkg, ctx), ctx);
+        }
+      }
+      await recurseParts(pkg, plan, ctx);
+      if (ctx.mode === 'scan') return input;
+      return pkg.toBytes();
+    },
+    async verify(output) {
+      return verifyPackage(output, format);
+    },
+  };
+}
+
+export function openPackage(input: Uint8Array): OoxmlPackage {
+  if (isCompoundFile(input)) {
+    const encrypted = containsUtf16(input, 'EncryptedPackage');
+    throw new SkipFileError(
+      encrypted ? 'encrypted' : 'unsupported',
+      encrypted ? 'The file is password-protected' : 'The file is an older binary Office file with an Open XML extension',
+    );
+  }
+  return new OoxmlPackage(input);
+}
+
+function containsUtf16(bytes: Uint8Array, s: string): boolean {
+  const pat = new Uint8Array(s.length * 2);
+  for (let i = 0; i < s.length; i++) pat[i * 2] = s.charCodeAt(i);
+  outer: for (let i = 0; i + pat.length <= bytes.length; i++) {
+    if (bytes[i] !== pat[0]) continue;
+    for (let k = 1; k < pat.length; k++) if (bytes[i + k] !== pat[k]) continue outer;
+    return true;
+  }
+  return false;
+}
+
+/** Every part gets a rule, or the file fails. Macro parts skip the file. */
+export function planParts(pkg: OoxmlPackage, policy: readonly PartRule[]): PlannedPart[] {
+  const plan: PlannedPart[] = [];
+  for (const name of pkg.parts()) {
+    if (isMacroPart(name)) throw new SkipFileError('macros', `The file contains macros (${name})`);
+    const rule = findRule(policy, name);
+    if (!rule) throw new UnsupportedPartError(name);
+    plan.push({ name, rule });
+  }
+  return plan;
+}
+
+export function applyDrops(pkg: OoxmlPackage, plan: readonly PlannedPart[]): void {
+  for (const p of plan) if (p.rule.policy === 'drop' && pkg.has(p.name)) pkg.dropPart(p.name);
+  pkg.removeRelationships((r) => DROPPED_RELATIONSHIP_TYPES.includes(relType(r.type)));
+}
+
+async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx: HandlerContext): Promise<void> {
+  for (const p of plan) {
+    if (p.rule.policy !== 'recurse' || !pkg.has(p.name)) continue;
+    const bytes = pkg.bytes(p.name);
+    const out = await ctx.recurse(p.name, bytes);
+    if (out === null) {
+      if (IMAGE_EXT.has(extOf(p.name))) continue;
+      throw new UnsupportedPartError(p.name, 'embedded object that no handler can read');
+    }
+    if (ctx.mode === 'write' && !sameBytes(out, bytes)) pkg.setBytes(p.name, out);
+  }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+// --- verify ---------------------------------------------------------------------------------------------
+
+export function verifyPackage(bytes: Uint8Array, format: OoxmlFormat): VerifyResult {
+  const problems: string[] = [];
+  let pkg: OoxmlPackage;
+  try {
+    pkg = new OoxmlPackage(bytes);
+  } catch (e) {
+    return { ok: false, problems: [`package does not open: ${(e as Error).message}`] };
+  }
+  try {
+    const parts = pkg.parts();
+    if (!pkg.has(format.mainPart)) problems.push(`main part ${format.mainPart} is missing`);
+    // Content types
+    const ct = pkg.xml(CONTENT_TYPES);
+    const overrides = new Set<string>();
+    const defaults = new Set<string>();
+    for (let i = 0; i < ct.tokens.length; i++) {
+      const c = ct.canon[i];
+      if (!ct.tokens[i]!.raw) continue;
+      if (c === 'ct:Override') {
+        const pn = ct.attrs(i).find((a) => a.name === 'PartName')?.value;
+        if (pn) overrides.add(safeDecode(pn).replace(/^\//, '').toLowerCase());
+      } else if (c === 'ct:Default') {
+        const ext = ct.attrs(i).find((a) => a.name === 'Extension')?.value;
+        if (ext) defaults.add(ext.toLowerCase());
+      }
+    }
+    for (const p of parts) {
+      if (p === CONTENT_TYPES) continue;
+      if (!overrides.has(p.toLowerCase()) && !defaults.has(extOf(p))) problems.push(`no content type for ${p}`);
+    }
+    // Policy
+    for (const p of parts) {
+      if (isMacroPart(p)) problems.push(`macro part ${p} present`);
+      const rule = findRule(format.policy, p);
+      if (!rule) problems.push(`part without policy ${p}`);
+      else if (rule.policy === 'drop') problems.push(`dropped part ${p} present`);
+    }
+    // XML and relationships
+    for (const p of parts) {
+      if (!/\.(xml|rels|vml)$/i.test(p)) continue;
+      let text = decodeBytes(pkg.bytes(p)).text;
+      // Legacy VML written by Excel uses HTML-style <br> inside text boxes; Office reads it.
+      if (/\.vml$/i.test(p)) text = text.replace(/<br\s*>/gi, '<br/>');
+      const err = checkBalanced(text);
+      if (err) problems.push(`${p}: ${err}`);
+    }
+    for (const relsName of pkg.relsParts()) {
+      const source = sourceOfRels(relsName);
+      if (source && !pkg.has(source)) problems.push(`relationships for missing part ${source}`);
+      for (const r of parseRels(pkg.xml(relsName), source)) {
+        if (DROPPED_RELATIONSHIP_TYPES.includes(relType(r.type))) problems.push(`${relsName}: ${relType(r.type)} relationship present`);
+        if (r.external || !r.resolved) continue;
+        if (!pkg.has(r.resolved)) problems.push(`${relsName}: target ${r.target} does not exist`);
+      }
+    }
+    format.verifyExtra?.(pkg, problems);
+  } catch (e) {
+    problems.push(`verify failed: ${(e as Error).message}`);
+  }
+  return { ok: problems.length === 0, problems };
+}
+
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}

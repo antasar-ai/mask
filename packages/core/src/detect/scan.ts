@@ -85,6 +85,12 @@ const STREET_RE = new RegExp(
   'gu',
 );
 // Würzburger Ufer 15, Lange Straße 3, Alte Landstraße 12
+// Am Graben 16, In der Au 3a: preposition and noun, taken as a street only when a postcode and town follow.
+const STREET3_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])((?:Am|An der|An den|Auf der|Auf dem|Im|In der|In den|Zum|Zur|Unter den|Hinter der|Hinter dem|Vor dem|Bei der|Alte|Alter|Neue|Neuer)\s+\p{Lu}[\p{L}\p{M}-]+)\s+(\d{1,4}\s?[a-zA-Z]?)(?=,?\s+\d{5}\s+\p{Lu})`,
+  'gu',
+);
+
 const STREET2_RE = new RegExp(
   String.raw`(?<![\p{L}\p{M}])(\p{Lu}[\p{L}\p{M}]+(?:er|e|es)\s+(?:Straße|Strasse|Str\.|Weg|Allee|Platz|Ring|Ufer|Damm|Gasse|Markt|Chaussee|Steig|Pfad|Graben|Wall|Promenade|Landstraße|Landstrasse|Tor|Hof|Brücke|Kai))\s+(\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?)(?![\p{L}\p{N}])`,
   'gu',
@@ -271,6 +277,9 @@ export class Scanner {
     this.legalForms(text, ctxAt);
     for (const m of text.matchAll(STREET2_RE)) {
       reg.addLiteral('address', m[0], ctxAt(m.index).path, m[1]!);
+    }
+    for (const m of text.matchAll(STREET3_RE)) {
+      reg.addLiteral('address', `${m[1]} ${m[2]}`, ctxAt(m.index).path, m[1]!);
     }
     for (const m of text.matchAll(STREET_RE)) {
       const street = m[1]!;

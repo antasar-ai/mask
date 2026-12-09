@@ -3,6 +3,7 @@
 // two global maps (first → first, surname → surname) make replacement consistent without merging people.
 
 import type { Lexicon } from './lexicon.ts';
+import { PARTICLES } from './detect/names.ts';
 import { nameKey } from './text/normalize.ts';
 import type { SegmentKind } from './types.ts';
 
@@ -146,7 +147,9 @@ export class Register {
     const t = text.trim().replace(/[.,;:]+$/, '');
     if (t.length < 2 || /\d/.test(t)) return undefined;
     const key = nameKey(t);
-    if (this.kept.has(key) || this.lex.isNeverMask(t) || this.lex.isHonorific(t)) return undefined;
+    if (this.kept.has(key) || this.lex.isNeverMask(t) || this.lex.isHonorific(t) || this.lex.isLegalForm(t)) return undefined;
+    // von, de, van are parts of a surname, never a name of their own (a first name like "Al" stays possible)
+    if (PARTICLES.has(t.toLowerCase()) && !(role === 'first' && /^\p{Lu}/u.test(t) && this.lex.firstGender(t))) return undefined;
     // a city name is a surname only with strong evidence: Herr Eschenbach, Rami von Eschenbach
     if (this.lex.isCity(t) && !(confidence >= 0.9 || (paired && confidence >= 0.8))) return undefined;
     const map = role === 'first' ? this.first : this.last;

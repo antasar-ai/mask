@@ -4,7 +4,7 @@ import { findPatterns, splitEmail } from './detect/patterns.ts';
 import type { Lexicon } from './lexicon.ts';
 import type { Register } from './register.ts';
 import { fold, Matcher, type Hit } from './text/matcher.ts';
-import { foldUmlauts, matchCase, nameKey, spellings, stripDiacritics } from './text/normalize.ts';
+import { dropSpecial, foldUmlauts, matchCase, nameKey, spellings, stripDiacritics } from './text/normalize.ts';
 import type { Edit, MaskGroup, Rewrite } from './types.ts';
 
 export interface MaskOptions {
@@ -16,7 +16,7 @@ export interface MaskOptions {
 }
 
 export interface RestoreEntry {
-  type: 'first' | 'last' | 'org' | 'domain' | 'street' | 'custom' | 'email' | 'name';
+  type: 'first' | 'last' | 'org' | 'domain' | 'street' | 'custom' | 'email' | 'name' | 'initials';
   original: string;
   substitute: string;
 }
@@ -49,6 +49,7 @@ export class Masker {
   /** AK → LT: initials of people, and initials seen in Kürzel or owner columns. */
   readonly initialsMap = new Map<string, string>();
   private matcher: Matcher<Rep>;
+  private readonly protector: Matcher<string>;
   private placeholderOf = new Map<string, string>(); // token key → Person_001
   readonly counts: Record<string, number> = {};
   private seed: number;
@@ -60,6 +61,7 @@ export class Masker {
     this.seed = hash(seed);
     this.assign(previous ?? []);
     this.matcher = new Matcher(this.patterns());
+    this.protector = new Matcher(this.lex.neverPhrases.map((t) => ({ text: t, caseSensitive: false, value: t })));
   }
 
   // ---- substitutes ------------------------------------------------------------------------------------------
@@ -149,7 +151,9 @@ export class Masker {
       }
       for (const ini of new Set([...fromPairs.keys(), ...this.reg.initials])) {
         if (!strictOk(ini)) continue;
-        let to = fromPairs.get(ini);
+        // a follow-up job keeps the substitute of the restore file it was given
+        const before = previous.find((e) => e.type === 'initials' && e.original === ini)?.substitute;
+        let to = before && !taken.has(before) ? before : fromPairs.get(ini);
         // a substitute must not be anyone's real initials, or masking twice would change it again
         if (!to || to === ini || taken.has(to)) {
           const A = 'BDFGHKLMNPRSTVWZ';
@@ -199,8 +203,8 @@ export class Masker {
         const join = (x: string) => x.replace(/[\s'’-]+/g, '');
         const subJoined = asciiName(join(subFull)).toLowerCase();
         const fLower = asciiName(f).toLowerCase();
-        for (const fs of new Set([p.first, asciiName(p.first)])) {
-          for (const ls of new Set([join(p.lastFull), asciiName(join(p.lastFull)), stripDiacritics(join(p.lastFull))])) {
+        for (const fs of new Set([p.first, asciiName(p.first), dropSpecial(p.first)].filter(Boolean))) {
+          for (const ls of new Set([join(p.lastFull), asciiName(join(p.lastFull)), stripDiacritics(join(p.lastFull)), dropSpecial(join(p.lastFull))])) {
             if (ls.length < 3) continue;
             const a = fs.charAt(0).toLowerCase();
             add([`${a}${ls}`.toLowerCase()], { kind: 'name', to: placeholder ? l : `${fLower.charAt(0)}${subJoined}`, ambiguous: false });
@@ -292,12 +296,15 @@ export class Masker {
     }
     if (g.amount) fixed.push(...amountEdits(text));
     const folded = fold(text);
+    const kept = this.protector.size ? this.protector.find(text, folded) : [];
     const hits = this.matcher
       .find(text, folded)
+      // "Live" may be someone's name, but not in "Go-Live"
+      .filter((h) => !kept.some((k) => k.start <= h.start && h.end <= k.end))
       .filter((h) =>
         h.pattern.value.kind === 'initials'
           ? h.pattern.value.strict
-            ? readsAsInitialsStrict(text, h.start, h.end)
+            ? readsAsInitialsStrict(text, h.start, h.end, this.knownInitials)
             : readsAsInitials(text, h.start, h.end)
           : !h.pattern.value.ambiguous || this.readsAsName(text, h),
       );
@@ -335,6 +342,31 @@ export class Masker {
       if (this.firstMap.has(nameKey(base)) || this.lastMap.has(nameKey(base))) to = `${rep.to}s`;
     }
     return matchCase(to, found.replace(/[­​]/g, ''));
+  }
+
+  private subInitials?: Set<string>;
+  /** Initials of a person in this job, or the substitute given for them. */
+  private readonly knownInitials = (s: string): boolean => {
+    this.subInitials ??= new Set(this.initialsMap.values());
+    return this.initialsMap.has(s) || this.subInitials.has(s);
+  };
+
+  private aliasCache?: { first: Map<string, string>; last: Map<string, string> };
+
+  /** Substitutes by the key of every spelling of a name (Øystein, Oystein, ystein), for e-mail local parts. */
+  private aliases(): { first: Map<string, string>; last: Map<string, string> } {
+    if (this.aliasCache) return this.aliasCache;
+    const build = (role: 'first' | 'last', subs: Map<string, string>) => {
+      const m = new Map(subs);
+      for (const t of this.reg.activeTokens(role)) {
+        const to = subs.get(t.key);
+        if (!to) continue;
+        for (const sp of this.spellingsOf(role, t.text)) if (!m.has(nameKey(sp))) m.set(nameKey(sp), to);
+      }
+      return m;
+    };
+    this.aliasCache = { first: build('first', this.firstMap), last: build('last', this.lastMap) };
+    return this.aliasCache;
   }
 
   /** Every spelling seen for a name, plus Ü for UE where a name only came from an address. */
@@ -376,12 +408,14 @@ export class Masker {
     const g = this.opts.groups;
     let newLocal = local;
     if (g.person && !this.lex.isRoleMailbox(local)) {
+      const alias = this.aliases();
       newLocal = local.replace(/[\p{L}]+/gu, (w) => {
         const k = nameKey(w);
-        const to = this.firstMap.get(k) ?? this.lastMap.get(k) ?? this.customMap.get(k);
+        const to = alias.first.get(k) ?? alias.last.get(k) ?? this.customMap.get(k);
         if (to) return matchCase(asciiName(to), w);
         // mmueller: initial + surname
-        if (w.length > 3 && this.lastMap.has(nameKey(w.slice(1)))) return matchCase(`${w.charAt(0)}${asciiName(this.lastMap.get(nameKey(w.slice(1)))!)}`, w);
+        const rest = w.length > 3 ? alias.last.get(nameKey(w.slice(1))) : undefined;
+        if (rest) return matchCase(`${w.charAt(0)}${asciiName(rest)}`, w);
         return w;
       });
       // an unknown local part may still be a name: replace it with a neutral token
@@ -447,13 +481,14 @@ export class Masker {
       const s = this.email(lit.text);
       if (s !== lit.text) out.push({ type: 'email', original: lit.text, substitute: s });
     }
+    for (const [ini, s] of this.initialsMap) if (s !== ini) out.push({ type: 'initials', original: ini, substitute: s });
     return out;
   }
 }
 
 // Two- to four-letter words that are not someone's initials.
 const ABBREVIATIONS = new Set(
-  'AG SE KG UG OG EU UK US USA DE AT CH FR IT NL PL ES BE LU DK NO FI CZ HU PT GR IE HR QA PM PO SM BA BI UI UX DB ID IP OS PC PR IR CR CC BCC VG LG MFG BG KW CW FY OK NA TBD FYI ASAP ETA KPI SLA API SAP ERP CRM CEO CFO CTO CIO COO CISO PMO TPL SPOC RACI MVP POC POV ROI TCO EUR CHF USD GBP AM TV AI ML VM VPN SSO MFA AD AAD DNS SQL CSV PDF XLS PPT DOC IAM OT SOC NOC GO IST SOLL AP UAT SIT PROD DEV TEST STG ZIP PN NR TEL FAX DR PROF FR MR MS MRS GMBH LTD INC LLC IPO ESG HSE GDPR DSGVO TOM AVV NDA SOW RFP RFQ RFI BAU MS1 MS2 PL1 IAAS PAAS SAAS AWS GCP SVP VP EVP GF GL BL TL AL DL HL PL'.split(' '),
+  'AG SE KG UG OG EU UK US USA DE AT CH FR IT NL PL ES BE LU DK NO FI CZ HU PT GR IE HR QA PM PO SM BA BI UI UX DB ID IP OS PC PR IR CR CC BCC VG LG MFG BG KW CW FY OK NA TBD FYI ASAP ETA KPI SLA API SAP ERP CRM CEO CFO CTO CIO COO CISO PMO TPL SPOC RACI MVP POC POV ROI TCO EUR CHF USD GBP AM TV AI ML VM VPN SSO MFA AD AAD DNS SQL CSV PDF XLS PPT DOC IAM OT SOC NOC GO IST SOLL AP UAT SIT PROD DEV TEST STG ZIP PN NR TEL FAX DR PROF FR MR MS MRS GMBH LTD INC LLC IPO ESG HSE GDPR DSGVO TOM AVV NDA SOW RFP RFQ RFI BAU MS1 MS2 PL1 IAAS PAAS SAAS AWS GCP SVP VP EVP GF GL BL TL AL DL HL PL LK JF FB MA BR QS AK HR IT SC WP PSP KVP'.split(' '),
 );
 
 /** Initials stand alone: in brackets, a list, a cell, or a gap of two spaces. */
@@ -464,15 +499,45 @@ function readsAsInitials(text: string, start: number, end: number): boolean {
 }
 
 // Abbreviations that are often someone's initials too; masked in strict contexts only.
-const STRICT_OK = new Set('KG CH ML DL PR MS DR FR AL BL GL TL HL SM BA BG CW KW CC GF AD AM AP OT PO PM QA SE'.split(' '));
+const STRICT_OK = new Set('KG CH ML DL PR MS DR FR AL BL GL TL HL SM BA BG CW KW CC GF AD AM AP OT PO PM QA SE LK JF FB MA BR AK SC'.split(' '));
 
-function readsAsInitialsStrict(text: string, start: number, end: number): boolean {
+/** Exported for tests only. */
+export const readsAsInitialsStrictForTest = (text: string, start: number, end: number, known?: (s: string) => boolean) => readsAsInitialsStrict(text, start, end, known);
+
+function readsAsInitialsStrict(text: string, start: number, end: number, known?: (s: string) => boolean): boolean {
   if (text[start - 1] === '(' && text[end] === ')') return true;
   if (text.trim() === text.slice(start, end)) return true;
   const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-  if (/^\s*$/.test(text.slice(lineStart, start)) && /^\s*:/.test(text.slice(end, end + 3))) return true;
-  // a cell of a Markdown or plain-text table: | KG |
-  return /\|\s*$/.test(text.slice(Math.max(0, start - 3), start)) && /^\s*\|/.test(text.slice(end, end + 3));
+  // "ML: …" or "- OT: Angebot einholen" at the start of a line
+  if (/^\s*(?:[-*•–]\s+)?(?:\[[ xX]?\]\s+)?$/.test(text.slice(lineStart, start)) && /^\s*:/.test(text.slice(end, end + 3))) return true;
+  // one item of a list of people: "KRAUSS, Sieglinde Blum, DL, Marga Röhrig", "ZEITLER/SM"
+  if (inPeopleList(text, start, end, known)) return true;
+  // a cell of a Markdown table: | KG |
+  if (/\|\s*$/.test(text.slice(Math.max(0, start - 3), start)) && /^\s*\|/.test(text.slice(end, end + 3))) return true;
+  // a column of a plain-text table: wide space or a tab before, the line end or wide space after
+  return /(?:\t| {2,})$/.test(text.slice(Math.max(0, start - 4), start)) && /^(?:\s*$|\r?\n|\t| {2,})/.test(text.slice(end, end + 3));
+}
+
+const LIST_SEP = /[,;/]/;
+
+/** The initials are one item of a , ; / list on their line, and a neighbouring item reads as a name (not more codes like DE, AT). */
+function inPeopleList(text: string, start: number, end: number, known?: (s: string) => boolean): boolean {
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  const nl = text.indexOf('\n', end);
+  const line = text.slice(lineStart, nl < 0 ? text.length : nl);
+  const a = start - lineStart;
+  const b = end - lineStart;
+  const before = line.slice(0, a);
+  const after = line.slice(b);
+  const sepBefore = /[,;/]\s*$/.test(before);
+  const sepAfter = /^\s*[,;/]/.test(after);
+  if (!sepBefore && !sepAfter) return false;
+  const items = line.split(LIST_SEP).map((x) => x.trim());
+  const nameLike = (x: string) => /^(?:\p{Lu}[\p{Ll}'’-]+(?:\s+\p{Lu}[\p{Ll}'’-]+){0,2}|\p{Lu}{4,})$/u.test(x.replace(/^.*:\s*/, ''));
+  const prev = sepBefore ? before.replace(/\s*[,;/]\s*$/, '').split(LIST_SEP).pop()?.trim() : undefined;
+  const next = sepAfter ? after.replace(/^\s*[,;/]\s*/, '').split(LIST_SEP)[0]?.trim() : undefined;
+  // a neighbour that is someone's initials, or a substitute for them, counts too: the answer must not change when the text is masked again
+  return items.length >= 2 && [prev, next].some((x) => x !== undefined && (nameLike(x) || !!known?.(x)));
 }
 
 function withGenitive(list: string[]): string[] {

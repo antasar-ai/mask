@@ -64,8 +64,19 @@ function textViews(b: Uint8Array): string[] {
     out.push(cp1252.decode(body));
   }
   const extra: string[] = [];
-  for (const t of out) {
-    if (looksLikeMarkup(t)) extra.push(...markupViews(t));
+  for (let i = 0; i < out.length; i++) {
+    let t = out[i]!;
+    if (looksLikeMarkup(t)) {
+      // font names are not content: Office themes list Euphemia, Shruti and Latha as typefaces
+      t = out[i] = t
+        .replace(/\s(?:typeface|panose|w:ascii|w:hAnsi|w:eastAsia|w:cs)\s*=\s*(?:"[^"]*"|'[^']*')/g, ' ')
+        .replace(/(<(?:w:font|w:altName|(?:\w+:)?name|(?:\w+:)?rFont)\s+(?:w:name|w:val|val)\s*=\s*)(?:"[^"]*"|'[^']*')/g, '$1""')
+        .replace(/font-family\s*:(?:&quot;|&#39;|&apos;|[^;}<>\n])*/gi, 'font-family:');
+      extra.push(...markupViews(t));
+      // the raw view of an XML or HTML file without element and attribute names: anchor="ctr" is not the
+      // codename Anchor (only real markup: a CSV line "Name <name@x.de>" also contains angle brackets)
+      if (/^\s*</.test(t)) out[i] = t.replace(/<\/?[\w:.-]+|\s[\w:.-]+(?=\s*=\s*["'])/g, ' ');
+    }
     if (/\\u[0-9a-fA-F]{4}/.test(t)) extra.push(t.replace(/\\u([0-9a-fA-F]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))));
     if (/=[0-9A-F]{2}/.test(t) && /=\r?\n/.test(t)) extra.push(qpDecodeString(t));
   }

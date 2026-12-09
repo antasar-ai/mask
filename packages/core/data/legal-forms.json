@@ -1,0 +1,897 @@
+[
+{
+"form": "UG (haftungsbeschränkt) & Co. KG",
+"countries": [
+"DE"
+]
+},
+{
+"form": "eingetragene Genossenschaft",
+"countries": [
+"DE"
+]
+},
+{
+"form": "UG (haftungsbeschränkt)",
+"countries": [
+"DE"
+]
+},
+{
+"form": "GmbH & Co. KGaA",
+"countries": [
+"DE"
+]
+},
+{
+"form": "Private Limited",
+"countries": [
+"IN",
+"SG"
+]
+},
+{
+"form": "GmbH & Co. KG",
+"countries": [
+"DE"
+]
+},
+{
+"form": "AG & Co. KGaA",
+"countries": [
+"DE"
+]
+},
+{
+"form": "SE & Co. KGaA",
+"countries": [
+"DE"
+]
+},
+{
+"form": "GmbH & Co KG",
+"countries": [
+"DE"
+]
+},
+{
+"form": "Incorporated",
+"countries": [
+"US"
+]
+},
+{
+"form": "spol. s r.o.",
+"countries": [
+"CZ"
+]
+},
+{
+"form": "S.A. de C.V.",
+"countries": [
+"MX"
+]
+},
+{
+"form": "AG & Co. KG",
+"countries": [
+"DE"
+]
+},
+{
+"form": "SE & Co. KG",
+"countries": [
+"DE"
+]
+},
+{
+"form": "Corporation",
+"countries": [
+"US"
+]
+},
+{
+"form": "Sp. z o.o.",
+"countries": [
+"PL"
+]
+},
+{
+"form": "Ges.m.b.H.",
+"countries": [
+"AT"
+]
+},
+{
+"form": "S. de R.L.",
+"countries": [
+"MX"
+]
+},
+{
+"form": "PartG mbB",
+"countries": [
+"DE"
+]
+},
+{
+"form": "AB (publ)",
+"countries": [
+"SE"
+]
+},
+{
+"form": "Ltd. Şti.",
+"countries": [
+"TR"
+]
+},
+{
+"form": "Pty. Ltd.",
+"countries": [
+"AU"
+]
+},
+{
+"form": "Pvt. Ltd.",
+"countries": [
+"IN"
+]
+},
+{
+"form": "Pte. Ltd.",
+"countries": [
+"SG"
+]
+},
+{
+"form": "Co., Ltd.",
+"countries": [
+"JP",
+"CN",
+"KR"
+]
+},
+{
+"form": "PartGmbB",
+"countries": [
+"DE"
+]
+},
+{
+"form": "Stiftung",
+"countries": [
+"DE"
+]
+},
+{
+"form": "S.à r.l.",
+"countries": [
+"LU"
+]
+},
+{
+"form": "S.à.r.l.",
+"countries": [
+"LU",
+"FR"
+]
+},
+{
+"form": "Limited",
+"countries": [
+"UK",
+"IE"
+]
+},
+{
+"form": "Company",
+"countries": [
+"US",
+"UK"
+]
+},
+{
+"form": "Pty Ltd",
+"countries": [
+"AU"
+]
+},
+{
+"form": "Pvt Ltd",
+"countries": [
+"IN"
+]
+},
+{
+"form": "Pte Ltd",
+"countries": [
+"SG"
+]
+},
+{
+"form": "GesmbH",
+"countries": [
+"AT"
+]
+},
+{
+"form": "e.Kfm.",
+"countries": [
+"DE"
+]
+},
+{
+"form": "e.Kfr.",
+"countries": [
+"DE"
+]
+},
+{
+"form": "S.A.S.",
+"countries": [
+"FR"
+]
+},
+{
+"form": "S.r.l.",
+"countries": [
+"IT"
+]
+},
+{
+"form": "S.p.A.",
+"countries": [
+"IT"
+]
+},
+{
+"form": "S.a.s.",
+"countries": [
+"IT"
+]
+},
+{
+"form": "S.n.c.",
+"countries": [
+"IT"
+]
+},
+{
+"form": "S.L.U.",
+"countries": [
+"ES"
+]
+},
+{
+"form": "S.A.U.",
+"countries": [
+"ES"
+]
+},
+{
+"form": "L.L.C.",
+"countries": [
+"US"
+]
+},
+{
+"form": "s.r.o.",
+"countries": [
+"CZ",
+"SK"
+]
+},
+{
+"form": "Sp. k.",
+"countries": [
+"PL"
+]
+},
+{
+"form": "d.o.o.",
+"countries": [
+"HR",
+"SI",
+"RS",
+"BA"
+]
+},
+{
+"form": "S.R.L.",
+"countries": [
+"RO"
+]
+},
+{
+"form": "FZ-LLC",
+"countries": [
+"AE"
+]
+},
+{
+"form": "gGmbH",
+"countries": [
+"DE"
+]
+},
+{
+"form": "PartG",
+"countries": [
+"DE"
+]
+},
+{
+"form": "Corp.",
+"countries": [
+"US"
+]
+},
+{
+"form": "Sp.j.",
+"countries": [
+"PL"
+]
+},
+{
+"form": "Nyrt.",
+"countries": [
+"HU"
+]
+},
+{
+"form": "Ltda.",
+"countries": [
+"BR"
+]
+},
+{
+"form": "GmbH",
+"countries": [
+"DE",
+"AT",
+"CH"
+]
+},
+{
+"form": "KGaA",
+"countries": [
+"DE"
+]
+},
+{
+"form": "e.G.",
+"countries": [
+"DE"
+]
+},
+{
+"form": "e.V.",
+"countries": [
+"DE"
+]
+},
+{
+"form": "e.K.",
+"countries": [
+"DE"
+]
+},
+{
+"form": "VVaG",
+"countries": [
+"DE"
+]
+},
+{
+"form": "KdöR",
+"countries": [
+"DE"
+]
+},
+{
+"form": "Sàrl",
+"countries": [
+"CH"
+]
+},
+{
+"form": "SARL",
+"countries": [
+"FR"
+]
+},
+{
+"form": "SASU",
+"countries": [
+"FR"
+]
+},
+{
+"form": "S.A.",
+"countries": [
+"FR",
+"ES",
+"CH",
+"BE"
+]
+},
+{
+"form": "EURL",
+"countries": [
+"FR"
+]
+},
+{
+"form": "S.L.",
+"countries": [
+"ES"
+]
+},
+{
+"form": "Lda.",
+"countries": [
+"PT"
+]
+},
+{
+"form": "B.V.",
+"countries": [
+"NL"
+]
+},
+{
+"form": "N.V.",
+"countries": [
+"NL",
+"BE"
+]
+},
+{
+"form": "BVBA",
+"countries": [
+"BE"
+]
+},
+{
+"form": "Ltd.",
+"countries": [
+"UK",
+"IE"
+]
+},
+{
+"form": "Inc.",
+"countries": [
+"US"
+]
+},
+{
+"form": "Corp",
+"countries": [
+"US"
+]
+},
+{
+"form": "PLLC",
+"countries": [
+"US"
+]
+},
+{
+"form": "P.C.",
+"countries": [
+"US"
+]
+},
+{
+"form": "ehf.",
+"countries": [
+"IS"
+]
+},
+{
+"form": "a.s.",
+"countries": [
+"CZ",
+"SK"
+]
+},
+{
+"form": "Kft.",
+"countries": [
+"HU"
+]
+},
+{
+"form": "Zrt.",
+"countries": [
+"HU"
+]
+},
+{
+"form": "d.d.",
+"countries": [
+"HR",
+"SI"
+]
+},
+{
+"form": "a.d.",
+"countries": [
+"RS"
+]
+},
+{
+"form": "EOOD",
+"countries": [
+"BG"
+]
+},
+{
+"form": "A.Ş.",
+"countries": [
+"TR"
+]
+},
+{
+"form": "K.K.",
+"countries": [
+"JP"
+]
+},
+{
+"form": "FZCO",
+"countries": [
+"AE"
+]
+},
+{
+"form": "mbH",
+"countries": [
+"DE"
+]
+},
+{
+"form": "OHG",
+"countries": [
+"DE"
+]
+},
+{
+"form": "oHG",
+"countries": [
+"DE"
+]
+},
+{
+"form": "GbR",
+"countries": [
+"DE"
+]
+},
+{
+"form": "AöR",
+"countries": [
+"DE"
+]
+},
+{
+"form": "SCE",
+"countries": [
+"EU"
+]
+},
+{
+"form": "SAS",
+"countries": [
+"FR"
+]
+},
+{
+"form": "SCA",
+"countries": [
+"FR",
+"LU"
+]
+},
+{
+"form": "SNC",
+"countries": [
+"FR"
+]
+},
+{
+"form": "Srl",
+"countries": [
+"IT"
+]
+},
+{
+"form": "SpA",
+"countries": [
+"IT"
+]
+},
+{
+"form": "Lda",
+"countries": [
+"PT"
+]
+},
+{
+"form": "SRL",
+"countries": [
+"BE",
+"RO"
+]
+},
+{
+"form": "Ltd",
+"countries": [
+"UK",
+"IE"
+]
+},
+{
+"form": "PLC",
+"countries": [
+"UK",
+"IE"
+]
+},
+{
+"form": "plc",
+"countries": [
+"UK",
+"IE"
+]
+},
+{
+"form": "LLP",
+"countries": [
+"UK",
+"US"
+]
+},
+{
+"form": "CIC",
+"countries": [
+"UK"
+]
+},
+{
+"form": "DAC",
+"countries": [
+"IE"
+]
+},
+{
+"form": "LLC",
+"countries": [
+"US"
+]
+},
+{
+"form": "Inc",
+"countries": [
+"US"
+]
+},
+{
+"form": "Co.",
+"countries": [
+"US",
+"UK"
+]
+},
+{
+"form": "ASA",
+"countries": [
+"NO"
+]
+},
+{
+"form": "A/S",
+"countries": [
+"DK",
+"NO"
+]
+},
+{
+"form": "ApS",
+"countries": [
+"DK"
+]
+},
+{
+"form": "I/S",
+"countries": [
+"DK"
+]
+},
+{
+"form": "K/S",
+"countries": [
+"DK"
+]
+},
+{
+"form": "Oyj",
+"countries": [
+"FI"
+]
+},
+{
+"form": "hf.",
+"countries": [
+"IS"
+]
+},
+{
+"form": "Bt.",
+"countries": [
+"HU"
+]
+},
+{
+"form": "OOD",
+"countries": [
+"BG"
+]
+},
+{
+"form": "OOO",
+"countries": [
+"RU"
+]
+},
+{
+"form": "PAO",
+"countries": [
+"RU"
+]
+},
+{
+"form": "TOV",
+"countries": [
+"UA"
+]
+},
+{
+"form": "FZE",
+"countries": [
+"AE"
+]
+},
+{
+"form": "eG",
+"countries": [
+"DE"
+]
+},
+{
+"form": "KG",
+"countries": [
+"DE",
+"AT"
+]
+},
+{
+"form": "OG",
+"countries": [
+"AT"
+]
+},
+{
+"form": "AG",
+"countries": [
+"DE",
+"AT",
+"CH"
+]
+},
+{
+"form": "SE",
+"countries": [
+"EU"
+]
+},
+{
+"form": "UG",
+"countries": [
+"DE"
+]
+},
+{
+"form": "SA",
+"countries": [
+"FR",
+"ES",
+"CH",
+"BE"
+]
+},
+{
+"form": "SL",
+"countries": [
+"ES"
+]
+},
+{
+"form": "BV",
+"countries": [
+"NL"
+]
+},
+{
+"form": "NV",
+"countries": [
+"NL",
+"BE"
+]
+},
+{
+"form": "CV",
+"countries": [
+"NL",
+"BE"
+]
+},
+{
+"form": "LP",
+"countries": [
+"UK",
+"US"
+]
+},
+{
+"form": "UC",
+"countries": [
+"IE"
+]
+},
+{
+"form": "PC",
+"countries": [
+"US"
+]
+},
+{
+"form": "AB",
+"countries": [
+"SE"
+]
+},
+{
+"form": "AS",
+"countries": [
+"NO",
+"DK"
+]
+},
+{
+"form": "Oy",
+"countries": [
+"FI"
+]
+},
+{
+"form": "AD",
+"countries": [
+"BG"
+]
+},
+{
+"form": "AO",
+"countries": [
+"RU"
+]
+},
+{
+"form": "GK",
+"countries": [
+"JP"
+]
+}
+]

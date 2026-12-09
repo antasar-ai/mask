@@ -44,11 +44,19 @@ export class Lexicon {
   private common = new Set<string>();
   private cities = new Set<string>();
   private never = new Set<string>();
+  /** Never-mask terms of several parts (Go-Live, Microsoft Teams, SAP R/3): no part of them is a name. */
+  readonly neverPhrases: string[];
   private industry = new Set<string>();
   private freemail = new Set<string>();
   private roles = new Set<string>();
   readonly legalForms: string[];
   readonly legalFormRe: RegExp;
+  private readonly legalFormSet: Set<string>;
+
+  /** GmbH, Ltd., AG, S.A.: a legal form on its own. */
+  isLegalForm(s: string): boolean {
+    return this.legalFormSet.has(s.toLowerCase().replace(/\.$/, ''));
+  }
 
   constructor(data: LexiconData) {
     this.data = data;
@@ -65,6 +73,7 @@ export class Lexicon {
     for (const w of data.common ?? []) this.common.add(w.toLowerCase());
     for (const c of data.cities) this.cities.add(nameKey(c));
     for (const n of data.neverMask) this.never.add(n.trim().toLowerCase());
+    this.neverPhrases = data.neverMask.map((n) => n.trim()).filter((n) => /[^\p{L}\p{N}]/u.test(n));
     for (const w of data.industryWords) this.industry.add(w.toLowerCase());
     for (const d of data.freemail) this.freemail.add(d.toLowerCase());
     for (const r of data.roleMailboxes) this.roles.add(r.toLowerCase());
@@ -72,6 +81,7 @@ export class Lexicon {
     const alt = this.legalForms.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')).join('|');
     // A legal form ends at a non-letter; "AG" must not match inside "AGB".
     this.legalFormRe = new RegExp(`(?<![\\p{L}])(?:${alt})(?![\\p{L}])`, 'gu');
+    this.legalFormSet = new Set(this.legalForms.map((f) => f.toLowerCase().replace(/\.$/, '')));
   }
 
   firstGender(token: string): Gender | undefined {

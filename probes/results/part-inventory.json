@@ -1,0 +1,1690 @@
+{
+  "label": "apache-poi-test-data",
+  "files": {
+    "docx": 138,
+    "pptx": 99,
+    "xlsx": 368
+  },
+  "problems": {
+    "encrypted-or-binary": 6,
+    "corrupt": 38
+  },
+  "patterns": 224,
+  "uncovered": 10,
+  "parts": [
+    {
+      "format": "docx",
+      "pattern": "_rels/.rels",
+      "files": 122,
+      "parts": 122,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "docx",
+      "pattern": "[Content_Types].xml",
+      "files": 122,
+      "parts": 122,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/document.xml",
+      "files": 122,
+      "parts": 122,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/_rels/document.xml.rels",
+      "files": 121,
+      "parts": 121,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/settings.xml",
+      "files": 119,
+      "parts": 119,
+      "policy": "rewrite",
+      "as": "wml-settings"
+    },
+    {
+      "format": "docx",
+      "pattern": "docProps/app.xml",
+      "files": 117,
+      "parts": 117,
+      "policy": "rewrite",
+      "as": "app"
+    },
+    {
+      "format": "docx",
+      "pattern": "docProps/core.xml",
+      "files": 117,
+      "parts": 117,
+      "policy": "rewrite",
+      "as": "core"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/fontTable.xml",
+      "files": 117,
+      "parts": 117,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/styles.xml",
+      "files": 117,
+      "parts": 117,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/theme/theme#.xml",
+      "files": 112,
+      "parts": 112,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/webSettings.xml",
+      "files": 106,
+      "parts": 106,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/endnotes.xml",
+      "files": 40,
+      "parts": 40,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/footnotes.xml",
+      "files": 40,
+      "parts": 40,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/header#.xml",
+      "files": 33,
+      "parts": 68,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/footer#.xml",
+      "files": 29,
+      "parts": 56,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/numbering.xml",
+      "files": 26,
+      "parts": 26,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/stylesWithEffects.xml",
+      "files": 23,
+      "parts": 23,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "customXml/_rels/item#.xml.rels",
+      "files": 20,
+      "parts": 23,
+      "policy": "drop"
+    },
+    {
+      "format": "docx",
+      "pattern": "customXml/item#.xml",
+      "files": 20,
+      "parts": 23,
+      "policy": "drop"
+    },
+    {
+      "format": "docx",
+      "pattern": "customXml/itemProps#.xml",
+      "files": 20,
+      "parts": 23,
+      "policy": "drop"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/glossary/_rels/document.xml.rels",
+      "files": 14,
+      "parts": 14,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/glossary/document.xml",
+      "files": 14,
+      "parts": 14,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/glossary/fontTable.xml",
+      "files": 14,
+      "parts": 14,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/glossary/settings.xml",
+      "files": 14,
+      "parts": 14,
+      "policy": "rewrite",
+      "as": "wml-settings"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/glossary/styles.xml",
+      "files": 14,
+      "parts": 14,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/glossary/webSettings.xml",
+      "files": 14,
+      "parts": 14,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/media/image#.png",
+      "files": 11,
+      "parts": 19,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "docProps/thumbnail.jpeg",
+      "files": 7,
+      "parts": 7,
+      "policy": "drop"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/_rels/header#.xml.rels",
+      "files": 6,
+      "parts": 9,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/glossary/stylesWithEffects.xml",
+      "files": 6,
+      "parts": 6,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/media/image#.jpeg",
+      "files": 6,
+      "parts": 17,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/_rels/settings.xml.rels",
+      "files": 5,
+      "parts": 5,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/media/image#.gif",
+      "files": 5,
+      "parts": 8,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "docProps/custom.xml",
+      "files": 4,
+      "parts": 4,
+      "policy": "drop"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/media/image#.emf",
+      "files": 4,
+      "parts": 8,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/_rels/vbaProject.bin.rels",
+      "files": 3,
+      "parts": 3,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/comments.xml",
+      "files": 3,
+      "parts": 3,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/embeddings/*.bin",
+      "files": 3,
+      "parts": 3,
+      "policy": "recurse"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/embeddings/*.xlsx",
+      "files": 3,
+      "parts": 9,
+      "policy": "recurse"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/glossary/numbering.xml",
+      "files": 3,
+      "parts": 3,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/media/image#.wmf",
+      "files": 3,
+      "parts": 3,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/vbaData.xml",
+      "files": 3,
+      "parts": 3,
+      "policy": "skip-file (macros)"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/vbaProject.bin",
+      "files": 3,
+      "parts": 3,
+      "policy": "skip-file (macros)"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/_rels/footer#.xml.rels",
+      "files": 2,
+      "parts": 2,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/charts/_rels/chart#.xml.rels",
+      "files": 2,
+      "parts": 8,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/charts/chart#.xml",
+      "files": 2,
+      "parts": 8,
+      "policy": "rewrite",
+      "as": "chart"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/charts/colors#.xml",
+      "files": 2,
+      "parts": 8,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/charts/style#.xml",
+      "files": 2,
+      "parts": 8,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/embeddings/*.xls",
+      "files": 2,
+      "parts": 2,
+      "policy": "recurse"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/glossary/endnotes.xml",
+      "files": 2,
+      "parts": 2,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/glossary/footnotes.xml",
+      "files": 2,
+      "parts": 2,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/glossary/header#.xml",
+      "files": 2,
+      "parts": 4,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "docProps/core#.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "none"
+    },
+    {
+      "format": "docx",
+      "pattern": "docProps/thumbnail.emf",
+      "files": 1,
+      "parts": 1,
+      "policy": "drop"
+    },
+    {
+      "format": "docx",
+      "pattern": "media/image.jpg",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/_rels/comments.xml.rels",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/_rels/fontTable.xml.rels",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/_rels/numbering.xml.rels",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/commentsExtended.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/commentsExtensible.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/commentsIds.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/customizations.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/embeddings/*.doc",
+      "files": 1,
+      "parts": 2,
+      "policy": "recurse"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/fonts/font#.odttf",
+      "files": 1,
+      "parts": 16,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/footer.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "wml"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/media/image#.jpg",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "word/media/image#.pdf",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "docx",
+      "pattern": "zip-test-additional-file",
+      "files": 1,
+      "parts": 1,
+      "policy": "none"
+    },
+    {
+      "format": "pptx",
+      "pattern": "_rels/.rels",
+      "files": 88,
+      "parts": 88,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "[Content_Types].xml",
+      "files": 88,
+      "parts": 88,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/_rels/presentation.xml.rels",
+      "files": 88,
+      "parts": 88,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/presentation.xml",
+      "files": 88,
+      "parts": 88,
+      "policy": "rewrite",
+      "as": "pml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/slideLayouts/_rels/slideLayout#.xml.rels",
+      "files": 88,
+      "parts": 1143,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/slideLayouts/slideLayout#.xml",
+      "files": 88,
+      "parts": 1143,
+      "policy": "rewrite",
+      "as": "pml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/slideMasters/_rels/slideMaster#.xml.rels",
+      "files": 88,
+      "parts": 114,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/slideMasters/slideMaster#.xml",
+      "files": 88,
+      "parts": 114,
+      "policy": "rewrite",
+      "as": "pml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/slides/_rels/slide#.xml.rels",
+      "files": 88,
+      "parts": 559,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/slides/slide#.xml",
+      "files": 88,
+      "parts": 559,
+      "policy": "rewrite",
+      "as": "pml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/theme/theme#.xml",
+      "files": 88,
+      "parts": 167,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "docProps/app.xml",
+      "files": 87,
+      "parts": 87,
+      "policy": "rewrite",
+      "as": "app"
+    },
+    {
+      "format": "pptx",
+      "pattern": "docProps/core.xml",
+      "files": 87,
+      "parts": 87,
+      "policy": "rewrite",
+      "as": "core"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/presProps.xml",
+      "files": 85,
+      "parts": 85,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/tableStyles.xml",
+      "files": 83,
+      "parts": 83,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/viewProps.xml",
+      "files": 83,
+      "parts": 83,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "docProps/thumbnail.jpeg",
+      "files": 76,
+      "parts": 76,
+      "policy": "drop"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/media/image#.png",
+      "files": 36,
+      "parts": 112,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/notesMasters/_rels/notesMaster#.xml.rels",
+      "files": 35,
+      "parts": 35,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/notesMasters/notesMaster#.xml",
+      "files": 35,
+      "parts": 35,
+      "policy": "rewrite",
+      "as": "pml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/notesSlides/_rels/notesSlide#.xml.rels",
+      "files": 29,
+      "parts": 259,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/notesSlides/notesSlide#.xml",
+      "files": 29,
+      "parts": 259,
+      "policy": "rewrite",
+      "as": "pml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/media/image#.jpeg",
+      "files": 23,
+      "parts": 83,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/handoutMasters/_rels/handoutMaster#.xml.rels",
+      "files": 18,
+      "parts": 18,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/handoutMasters/handoutMaster#.xml",
+      "files": 18,
+      "parts": 18,
+      "policy": "rewrite",
+      "as": "pml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "docProps/custom.xml",
+      "files": 16,
+      "parts": 16,
+      "policy": "drop"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/drawings/_rels/vmlDrawing#.vml.rels",
+      "files": 13,
+      "parts": 29,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/drawings/vmlDrawing#.vml",
+      "files": 13,
+      "parts": 29,
+      "policy": "rewrite",
+      "as": "vml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/charts/chart#.xml",
+      "files": 11,
+      "parts": 28,
+      "policy": "rewrite",
+      "as": "chart"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/embeddings/*.bin",
+      "files": 11,
+      "parts": 20,
+      "policy": "recurse"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/embeddings/*.xlsx",
+      "files": 11,
+      "parts": 13,
+      "policy": "recurse"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/charts/_rels/chart#.xml.rels",
+      "files": 10,
+      "parts": 18,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/media/image#.wmf",
+      "files": 10,
+      "parts": 18,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/commentAuthors.xml",
+      "files": 8,
+      "parts": 8,
+      "policy": "rewrite",
+      "as": "pml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/media/image#.emf",
+      "files": 7,
+      "parts": 11,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "customXml/_rels/item#.xml.rels",
+      "files": 6,
+      "parts": 18,
+      "policy": "drop"
+    },
+    {
+      "format": "pptx",
+      "pattern": "customXml/item#.xml",
+      "files": 6,
+      "parts": 18,
+      "policy": "drop"
+    },
+    {
+      "format": "pptx",
+      "pattern": "customXml/itemProps#.xml",
+      "files": 6,
+      "parts": 18,
+      "policy": "drop"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/diagrams/colors#.xml",
+      "files": 6,
+      "parts": 18,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/diagrams/data#.xml",
+      "files": 6,
+      "parts": 18,
+      "policy": "rewrite",
+      "as": "drawingml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/diagrams/drawing#.xml",
+      "files": 6,
+      "parts": 18,
+      "policy": "rewrite",
+      "as": "drawingml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/diagrams/layout#.xml",
+      "files": 6,
+      "parts": 18,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/diagrams/quickStyle#.xml",
+      "files": 6,
+      "parts": 18,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/media/image#.jpg",
+      "files": 6,
+      "parts": 9,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/printerSettings/printerSettings#.bin",
+      "files": 4,
+      "parts": 4,
+      "policy": "drop"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/theme/_rels/theme#.xml.rels",
+      "files": 4,
+      "parts": 6,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/charts/colors#.xml",
+      "files": 3,
+      "parts": 3,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/charts/style#.xml",
+      "files": 3,
+      "parts": 3,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/revisionInfo.xml",
+      "files": 3,
+      "parts": 3,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/tags/tag#.xml",
+      "files": 3,
+      "parts": 6,
+      "policy": "rewrite",
+      "as": "pml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/vbaProject.bin",
+      "files": 3,
+      "parts": 3,
+      "policy": "skip-file (macros)"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/changesInfos/changesInfo#.xml",
+      "files": 2,
+      "parts": 2,
+      "policy": "drop"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/embeddings/*.doc",
+      "files": 2,
+      "parts": 4,
+      "policy": "recurse"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/embeddings/*.xls",
+      "files": 2,
+      "parts": 2,
+      "policy": "recurse"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/media/image#.gif",
+      "files": 2,
+      "parts": 5,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/media/image#.tiff",
+      "files": 2,
+      "parts": 2,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/media/media#.mp#",
+      "files": 2,
+      "parts": 2,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/theme/themeOverride#.xml",
+      "files": 2,
+      "parts": 2,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "docProps/thumbnail.wmf",
+      "files": 1,
+      "parts": 1,
+      "policy": "drop"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/activeX/activeX#.xml",
+      "files": 1,
+      "parts": 2,
+      "policy": "rewrite",
+      "as": "generic"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/comments/comment#.xml",
+      "files": 1,
+      "parts": 2,
+      "policy": "rewrite",
+      "as": "pml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/diagrams/_rels/data#.xml.rels",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/diagrams/_rels/drawing#.xml.rels",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/drawings/drawing#.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "drawingml"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/drawings/legacyDiagramText#.bin",
+      "files": 1,
+      "parts": 1,
+      "policy": "none"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/embeddings/*.docx",
+      "files": 1,
+      "parts": 5,
+      "policy": "recurse"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/fonts/font#.fntdata",
+      "files": 1,
+      "parts": 6,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/legacyDocTextInfo.bin",
+      "files": 1,
+      "parts": 1,
+      "policy": "none"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/media/hdphoto#.wdp",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/media/image#.pdf",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "pptx",
+      "pattern": "ppt/media/image#.PNG",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "_rels/.rels",
+      "files": 350,
+      "parts": 350,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "[Content_Types].xml",
+      "files": 350,
+      "parts": 350,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/_rels/workbook.xml.rels",
+      "files": 350,
+      "parts": 350,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/workbook.xml",
+      "files": 350,
+      "parts": 350,
+      "policy": "rewrite",
+      "as": "workbook"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/styles.xml",
+      "files": 348,
+      "parts": 348,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/worksheets/sheet#.xml",
+      "files": 347,
+      "parts": 837,
+      "policy": "rewrite",
+      "as": "sheet"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "docProps/core.xml",
+      "files": 342,
+      "parts": 342,
+      "policy": "rewrite",
+      "as": "core"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "docProps/app.xml",
+      "files": 339,
+      "parts": 339,
+      "policy": "rewrite",
+      "as": "app"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/theme/theme#.xml",
+      "files": 313,
+      "parts": 313,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/sharedStrings.xml",
+      "files": 260,
+      "parts": 260,
+      "policy": "rewrite",
+      "as": "sst"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/worksheets/_rels/sheet#.xml.rels",
+      "files": 186,
+      "parts": 331,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/calcChain.xml",
+      "files": 120,
+      "parts": 120,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/printerSettings/printerSettings#.bin",
+      "files": 111,
+      "parts": 224,
+      "policy": "drop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/drawings/drawing#.xml",
+      "files": 63,
+      "parts": 103,
+      "policy": "rewrite",
+      "as": "drawingml"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/drawings/_rels/drawing#.xml.rels",
+      "files": 49,
+      "parts": 79,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/drawings/vmlDrawing#.vml",
+      "files": 37,
+      "parts": 42,
+      "policy": "rewrite",
+      "as": "vml"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "docProps/custom.xml",
+      "files": 29,
+      "parts": 29,
+      "policy": "drop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/tables/table#.xml",
+      "files": 29,
+      "parts": 61,
+      "policy": "rewrite",
+      "as": "table"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/charts/chart#.xml",
+      "files": 28,
+      "parts": 41,
+      "policy": "rewrite",
+      "as": "chart"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/comments#.xml",
+      "files": 27,
+      "parts": 31,
+      "policy": "rewrite",
+      "as": "comments"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "docProps/thumbnail.jpeg",
+      "files": 19,
+      "parts": 19,
+      "policy": "drop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/xmlMaps.xml",
+      "files": 16,
+      "parts": 16,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/tables/tableSingleCells#.xml",
+      "files": 14,
+      "parts": 14,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "customXml/_rels/item#.xml.rels",
+      "files": 11,
+      "parts": 29,
+      "policy": "drop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "customXml/item#.xml",
+      "files": 11,
+      "parts": 29,
+      "policy": "drop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "customXml/itemProps#.xml",
+      "files": 11,
+      "parts": 29,
+      "policy": "drop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/charts/_rels/chart#.xml.rels",
+      "files": 11,
+      "parts": 13,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/media/image#.png",
+      "files": 11,
+      "parts": 29,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/externalLinks/_rels/externalLink#.xml.rels",
+      "files": 10,
+      "parts": 14,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/externalLinks/externalLink#.xml",
+      "files": 10,
+      "parts": 14,
+      "policy": "rewrite",
+      "as": "external-link"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/charts/colors#.xml",
+      "files": 9,
+      "parts": 10,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/charts/style#.xml",
+      "files": 9,
+      "parts": 10,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/vbaProject.bin",
+      "files": 9,
+      "parts": 9,
+      "policy": "skip-file (macros)"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/chartsheets/_rels/sheet#.xml.rels",
+      "files": 8,
+      "parts": 9,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/chartsheets/sheet#.xml",
+      "files": 8,
+      "parts": 9,
+      "policy": "rewrite",
+      "as": "sheet"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/media/image#.emf",
+      "files": 8,
+      "parts": 18,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/media/image#.jpeg",
+      "files": 8,
+      "parts": 9,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/drawings/_rels/vmlDrawing#.vml.rels",
+      "files": 7,
+      "parts": 8,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/pivotCache/_rels/pivotCacheDefinition#.xml.rels",
+      "files": 7,
+      "parts": 10,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/pivotCache/pivotCacheDefinition#.xml",
+      "files": 7,
+      "parts": 10,
+      "policy": "rewrite",
+      "as": "pivot-cache-definition"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/pivotTables/_rels/pivotTable#.xml.rels",
+      "files": 7,
+      "parts": 12,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/pivotTables/pivotTable#.xml",
+      "files": 7,
+      "parts": 12,
+      "policy": "rewrite",
+      "as": "pivot-table"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/connections.xml",
+      "files": 5,
+      "parts": 5,
+      "policy": "rewrite",
+      "as": "connections"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/customProperty#.bin",
+      "files": 5,
+      "parts": 31,
+      "policy": "drop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/pivotCache/pivotCacheRecords#.xml",
+      "files": 5,
+      "parts": 8,
+      "policy": "rewrite",
+      "as": "pivot-cache-records"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/embeddings/*.bin",
+      "files": 4,
+      "parts": 7,
+      "policy": "recurse"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "docProps/thumbnail.wmf",
+      "files": 3,
+      "parts": 3,
+      "policy": "drop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/media/image#.jpg",
+      "files": 3,
+      "parts": 5,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/persons/person.xml",
+      "files": 3,
+      "parts": 3,
+      "policy": "rewrite",
+      "as": "persons"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/threadedComments/threadedComment#.xml",
+      "files": 3,
+      "parts": 4,
+      "policy": "rewrite",
+      "as": "threaded-comments"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/worksheets/sheet.xml",
+      "files": 3,
+      "parts": 3,
+      "policy": "rewrite",
+      "as": "sheet"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/activeX/activeX#.xml",
+      "files": 2,
+      "parts": 80,
+      "policy": "rewrite",
+      "as": "generic"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/ctrlProps/ctrlProp#.xml",
+      "files": 2,
+      "parts": 164,
+      "policy": "rewrite",
+      "as": "ctrl-prop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/macrosheets/sheet#.xml",
+      "files": 2,
+      "parts": 2,
+      "policy": "skip-file (macros)"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/media/image#.wmf",
+      "files": 2,
+      "parts": 2,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/queryTables/queryTable#.xml",
+      "files": 2,
+      "parts": 13,
+      "policy": "rewrite",
+      "as": "query-table"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/tables/_rels/table#.xml.rels",
+      "files": 2,
+      "parts": 13,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/worksheets/Sheet#.xml",
+      "files": 2,
+      "parts": 6,
+      "policy": "rewrite",
+      "as": "sheet"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "_rels\\.rels",
+      "files": 1,
+      "parts": 1,
+      "policy": "none"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "[content_types].xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "[trash]/#.dat",
+      "files": 1,
+      "parts": 1,
+      "policy": "drop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "docMetadata/LabelInfo.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "drop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "package/services/metadata/core-properties/#.psmdcp",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "core"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/embeddings/*.cbn",
+      "files": 1,
+      "parts": 1,
+      "policy": "recurse"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/embeddings/*.doc",
+      "files": 1,
+      "parts": 2,
+      "policy": "recurse"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/embeddings/*.pptx",
+      "files": 1,
+      "parts": 1,
+      "policy": "recurse"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/embeddings/*.xls",
+      "files": 1,
+      "parts": 1,
+      "policy": "recurse"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/embeddings/*.xlsx",
+      "files": 1,
+      "parts": 1,
+      "policy": "recurse"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/media/#.jpg",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/media/image#.PNG",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/metadata",
+      "files": 1,
+      "parts": 1,
+      "policy": "drop"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/metadata.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "generic"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/pivotCache/pivotCache/pivotCacheRecords#.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "pivot-cache-records"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/revisions/_rels/revisionHeaders.xml.rels",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/revisions/revisionHeaders.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "generic"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/revisions/revisionLog#.xml",
+      "files": 1,
+      "parts": 3,
+      "policy": "rewrite",
+      "as": "generic"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/revisions/userNames.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "generic"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/theme/_rels/theme#.xml.rels",
+      "files": 1,
+      "parts": 1,
+      "policy": "rewrite",
+      "as": "rels"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/theme/theme.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl/theme/themeOverride#.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "copy"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl\\_rels\\workbook.xml.rels",
+      "files": 1,
+      "parts": 1,
+      "policy": "none"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl\\sharedstrings.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "none"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl\\styles.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "none"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl\\workbook.xml",
+      "files": 1,
+      "parts": 1,
+      "policy": "none"
+    },
+    {
+      "format": "xlsx",
+      "pattern": "xl\\worksheets\\sheet#.xml",
+      "files": 1,
+      "parts": 2,
+      "policy": "none"
+    }
+  ]
+}

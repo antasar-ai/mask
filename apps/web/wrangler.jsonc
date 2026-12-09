@@ -1,0 +1,16 @@
+// Cloudflare: the built app as static assets, large files from R2 through worker/index.ts.
+// Deploy only after `pnpm build`, and upload the large files first (scripts/upload-large.sh).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "antasar-mask",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "single-page-application"
+  },
+  "r2_buckets": [{ "binding": "LARGE", "bucket_name": "antasar-mask-large" }],
+  "observability": { "enabled": false }
+}

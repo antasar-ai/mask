@@ -217,7 +217,7 @@ export interface PdfSpec {
 
 /** WinAnsi cannot encode everything; replace what Helvetica cannot draw. */
 function winAnsiSafe(s: string): string {
-  return s.replace(/[„“]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—]/g, '-').replace(/→/g, '->').replace(/[^\x20-\x7e -ÿ€]/g, '?');
+  return s.replace(/[„“]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—]/g, '-').replace(/→/g, '->').replace(/[^\x20-\x7e -ÿ€ŠšŽžŒœŸƒ…†‡ˆ‰‹›•˜™]/g, '?'); // WinAnsi has Š Ž Œ too
 }
 
 export async function writePdf(spec: PdfSpec): Promise<Uint8Array> {

@@ -28,6 +28,8 @@ export function parsePersonName(raw: string, lex: Lexicon): ParsedName | undefin
     .trim();
   if (!s || s.length > 80 || /\d/.test(s) || GENERIC.has(s.toLowerCase())) return undefined;
   if (s.includes('@')) return undefined;
+  // "Pfeiler Handel Ltd." is a company, not a person
+  if (s.search(lex.legalFormRe) >= 0) return undefined;
   // usernames: max.mueller, max_mueller
   if (!s.includes(' ') && /^[a-zäöüß]+[._][a-zäöüß]+$/i.test(s)) return parseUsername(s, lex);
 
@@ -65,12 +67,13 @@ export function parsePersonName(raw: string, lex: Lexicon): ParsedName | undefin
     if (lex.firstGender(t) && !lex.isSurname(t)) first = t;
     else last = t;
   } else {
-    // first name(s), then particles and surname: "Jan van der Berg" → Jan / van der Berg
-    let i = rest.findIndex((t, k) => k > 0 && PARTICLES.has(t.toLowerCase()));
+    // first name(s), then particles and surname: "Jan van der Berg" → Jan / van der Berg.
+    // A lowercase particle first means a surname alone: "de Bruijn", "van Loon".
+    let i = rest.findIndex((t, k) => PARTICLES.has(t.toLowerCase()) && (k > 0 || t === t.toLowerCase()));
     if (i < 0) i = rest.length - 1;
-    first = rest.slice(0, i).join(' ');
+    first = rest.slice(0, i).join(' ') || undefined;
     last = rest.slice(i).join(' ');
-    if (/^\p{L}\.?$/u.test(first)) first = undefined; // "M. Müller": initial only
+    if (first && /^\p{L}\.?$/u.test(first)) first = undefined; // "M. Müller": initial only
   }
   return { first, last, title: titles.length ? titles.join(' ') : undefined };
 }

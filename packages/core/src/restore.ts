@@ -75,7 +75,8 @@ export class Restorer {
   constructor(entries: RestoreEntry[]) {
     this.matcher = new Matcher(
       entries.flatMap((e) => {
-        const list = [{ text: e.substitute, caseSensitive: false, value: e }];
+        // initials only as written (JT, not "jt" inside a word or sentence)
+        const list = [{ text: e.substitute, caseSensitive: e.type === 'initials', value: e }];
         // "Beckers" → "Müllers"
         if (e.type === 'first' || e.type === 'last') list.push({ text: `${e.substitute}s`, caseSensitive: false, value: { ...e, original: `${e.original}s`, substitute: `${e.substitute}s` } });
         return list;

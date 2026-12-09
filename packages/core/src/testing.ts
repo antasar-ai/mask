@@ -21,7 +21,7 @@ export const TEST_LEXICON: LexiconData = {
     'neuer', 'alte', 'heute', 'morgen', 'gestern', 'einführung', 'leitung', 'gruppe', 'service', 'services', 'portal', 'systems',
   ],
   cities: ['Berlin', 'München', 'Hamburg', 'Wien', 'Zürich', 'Frankfurt', 'Köln', 'Stuttgart'],
-  neverMask: ['Microsoft', 'SharePoint', 'Teams', 'Jira', 'Azure', 'Outlook', 'Excel', 'SAP', 'Confluence', 'Windows'],
+  neverMask: ['Microsoft', 'SharePoint', 'Teams', 'Jira', 'Azure', 'Outlook', 'Excel', 'SAP', 'Confluence', 'Windows', 'Go-Live'],
   legalForms: ['GmbH', 'AG', 'SE', 'KG', 'GmbH & Co. KG', 'e.V.', 'Ltd.', 'Inc.', 'LLC', 'mbH'],
   industryWords: ['Logistik', 'Systems', 'Consulting', 'Software', 'Bau', 'Holding', 'Group', 'Services', 'Technik', 'Versicherung', 'Bank', 'Energie', 'IT', 'Solutions'],
   freemail: ['gmail.com', 'gmx.de', 'web.de', 'outlook.com', 'hotmail.com', 'yahoo.com', 't-online.de'],

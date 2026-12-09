@@ -21,6 +21,10 @@ export interface PrivacyFilterOptions {
   biases?: Biases;
   /** Off-path tokens with 1 − P(O) at least this become soft spans. */
   minSoft?: number;
+  /** Browser: where the ONNX Runtime .wasm and .mjs files are served. Without it transformers.js uses a CDN. */
+  wasmPaths?: { mjs: string; wasm: string };
+  /** Browser: ONNX Runtime threads for the processor path. */
+  numThreads?: number;
   onLoad?: (p: { file?: string; progress?: number; status: string }) => void;
 }
 
@@ -62,6 +66,16 @@ export class PrivacyFilter implements NerModel {
     env.allowRemoteModels = false;
     env.allowLocalModels = true;
     env.localModelPath = o.localModelPath;
+    const onnx = (env.backends as { onnx?: { wasm?: { wasmPaths?: unknown; numThreads?: number } } }).onnx;
+    if (o.wasmPaths && onnx?.wasm) {
+      onnx.wasm.wasmPaths = o.wasmPaths;
+      // the cache path imports the runtime from a blob: URL, which the app's CSP does not allow
+      (env as { useWasmCache?: boolean }).useWasmCache = false;
+    }
+    if (o.numThreads && onnx?.wasm) onnx.wasm.numThreads = o.numThreads;
+    else if (onnx?.wasm && typeof onnx.wasm.wasmPaths === 'object' && String((onnx.wasm.wasmPaths as { mjs?: string }).mjs).startsWith('https://')) {
+      throw new Error('ONNX Runtime would load from a CDN: pass wasmPaths');
+    }
     const device = o.device ?? 'cpu';
     const dtype = o.dtype ?? (device === 'webgpu' ? 'q4f16' : 'q4');
     const progress_callback = o.onLoad as never;

@@ -29,6 +29,8 @@ export interface JobOptions {
   minMentions: number;
   /** Mask when the model is at least this sure, 0..1. */
   threshold: number;
+  /** Thorough mode: capitalised words in no list and no dictionary, with no model score. */
+  unknownWords: 'keep' | 'uncertain';
   seed: string;
   /** Files above this size are skipped and reported. */
   maxFileSize: number;
@@ -48,6 +50,7 @@ export const DEFAULT_OPTIONS: JobOptions = {
   maxQuestions: 20,
   minMentions: 3,
   threshold: 0.3,
+  unknownWords: 'uncertain',
   seed: 'antasar',
   maxFileSize: 512 * 1024 * 1024,
   fullTextBudget: 2_000_000,
@@ -155,6 +158,7 @@ export class MaskJob {
       low: 0.1,
       minMentions: this.options.minMentions,
       maxQuestions: this.options.maxQuestions,
+      unknownWords: this.options.unknownWords,
     });
   }
 
@@ -212,6 +216,22 @@ export class MaskJob {
       .join('/');
   }
 
+  private readonly outPaths = new Map<string, string>();
+
+  /** Two files must never be written to the same place: "LK_03.pptx" and "LK_09.pptx" can both become "WG_x.pptx". */
+  private uniqueOutPath(path: string): string {
+    const want = this.outPath(path);
+    let out = want;
+    const key = (p: string) => p.toLowerCase(); // Windows and macOS file systems ignore case
+    for (let n = 2; this.outPaths.has(key(out)) && this.outPaths.get(key(out)) !== path; n++) {
+      const slash = want.lastIndexOf('/');
+      const dot = want.lastIndexOf('.');
+      out = dot > slash + 1 ? `${want.slice(0, dot)} (${n})${want.slice(dot)}` : `${want} (${n})`;
+    }
+    this.outPaths.set(key(out), path);
+    return out;
+  }
+
   /** Writes one file. Returns null when the file is skipped; the reason is in files.get(path). */
   async writeFile(file: JobFile): Promise<{ path: string; bytes: Uint8Array } | null> {
     const prev = this.files.get(file.path);
@@ -249,12 +269,12 @@ export class MaskJob {
       }, () => {}));
       if (left) throw new SkipFileError('unsafe', `${left} replacements did not reach the file (${where.join(', ')})`);
       const leaks = rawSweep(out, this.reg, this.options.groups);
-      if (leaks.length) throw new SkipFileError('unsafe', `found again in the written file: ${leaks.length} names (${leaks.slice(0, 2).map((l) => l.part).join(', ')})`);
+      if (leaks.length) throw new SkipFileError('unsafe', `found again in the written file: ${leaks.length} names (${leaks.slice(0, 3).map((l) => `${l.text} in ${l.part}`).join(', ')})`);
     } catch (e) {
       this.skip(file.path, ...this.reasonOf(e), issues);
       return null;
     }
-    const outPath = this.outPath(file.path);
+    const outPath = this.uniqueOutPath(file.path);
     this.files.set(file.path, { path: file.path, outPath, status: 'written', handler: h.id, issues, replacements });
     return { path: outPath, bytes: out };
   }
