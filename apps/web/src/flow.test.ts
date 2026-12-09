@@ -39,8 +39,9 @@ describe('flow', () => {
   });
 
   it('busy steps can be cancelled and recover from errors', () => {
+    expect(next({ step: 'scan' }, { type: 'cancel' }).step).toBe('setup');
+    expect(next({ step: 'saving' }, { type: 'cancel' }).step).toBe('save'); // the scan stays
     for (const step of ['scan', 'saving'] as const) {
-      expect(next({ step }, { type: 'cancel' }).step).toBe('setup');
       expect(next({ step }, { type: 'back' }).step).toBe(step); // while it runs, only cancel leaves
       const failed = next({ step }, { type: 'fail', message: 'x' });
       expect(failed).toEqual({ step, error: 'x' });

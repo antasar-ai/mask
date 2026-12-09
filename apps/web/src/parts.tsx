@@ -1,18 +1,21 @@
-// Small building blocks of the screens: icons, controls, the file tree, the file picker and the previews.
+// Small building blocks of the screens: icons, controls, notes, the folder summary, the file picker and choosing files.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Edit, FileResult, PreviewSegment } from '@antasar/mask-core';
+import type { Edit, FileResult } from '@antasar/mask-core';
 import type { InputFile } from './protocol.ts';
 
 export const en = (n: number) => Math.round(n).toLocaleString('en-US');
-export const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${en(n / 1e6)} MB`);
+export const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${en(Math.max(1, n / 1e6))} MB`);
 export const plural = (n: number, one: string, many: string) => `${en(n)} ${n === 1 ? one : many}`;
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => new Date().toLocaleDateString('sv');
 export const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 export const folderOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
-const extOf = (p: string) => (/\.([^./]+)$/.exec(p)?.[1] ?? '').toLowerCase();
+export const extOf = (p: string) => (/\.([^./]+)$/.exec(p)?.[1] ?? '').toLowerCase();
 
-export const MEDIA = /\.(png|jpe?g|gif|bmp|tiff?|webp|heic|ico|emf|wmf|svg|mp4|mov|avi|mkv|wmv|mp3|wav|m4a|webm)$/i;
+export const MEDIA = /\.(png|jpe?g|gif|bmp|tiff?|webp|heic|ico|emf|wmf|mp4|mov|avi|mkv|wmv|mp3|wav|m4a|webm)$/i;
+/** Files the operating system leaves in folders and Office lock files: never content, never counted. */
+export const SYSTEM_FILE = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini|~\$[^/]*|\._[^/]*)$|(^|\/)__MACOSX\//i;
+export const MAX_SIZE = 512 * 1024 * 1024;
 
 // ---- icons: Lucide shapes, 16 or 14 px, drawn in the text colour ------------------------------------------------
 
@@ -41,10 +44,10 @@ const ICONS = {
     </>
   ),
   archive: <path d="M3 3h18v5H3zM4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4" />,
-  lock: (
+  key: (
     <>
-      <rect width="18" height="11" x="3" y="11" rx="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      <circle cx="7.5" cy="15.5" r="5.5" />
+      <path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3" />
     </>
   ),
   shield: <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM9 12l2 2 4-4" />,
@@ -151,7 +154,51 @@ export function applied(text: string, edits: Edit[]): string {
   return out + text.slice(at);
 }
 
+/** Before → after, as the set up, the overview and the start page show an example. */
+export const Example = ({ was, now }: { was: string; now: ReactNode }) => (
+  <span className="ex">
+    <span className="was">{was}</span>
+    <Icon name="arrow" size={14} />
+    {typeof now === 'string' ? <StandIn text={now} /> : now}
+  </span>
+);
+
+/** Masked or restored text in a box: Before and After where both exist, and Copy. */
+export function Result({ title, text, edits, mode = 'after', onMode, onCopy, children }: { title: ReactNode; text: string; edits: Edit[]; mode?: 'before' | 'after'; onMode?: (m: 'before' | 'after') => void; onCopy: () => void; children?: ReactNode }) {
+  return (
+    <section className="result">
+      <header>
+        <strong>{title}</strong>
+        <div className="row tight">
+          {onMode && <Segmented label="Show" value={mode} options={BEFORE_AFTER} onChange={onMode} />}
+          <button className="btn outline sm" onClick={onCopy}>
+            <Icon name="copy" size={14} />
+            Copy
+          </button>
+        </div>
+      </header>
+      <div className="result-text">
+        <Marked text={text} edits={edits} mode={mode} />
+      </div>
+      {children}
+    </section>
+  );
+}
+
 // ---- controls ---------------------------------------------------------------------------------------------------
+
+/** The step's title. It takes the focus when the step opens, so keyboard and screen reader users start there. */
+export function Head({ title, lead, children }: { title: string; lead?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="head">
+      <div>
+        <h1 tabIndex={-1}>{title}</h1>
+        {lead && <p className="lead">{lead}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
@@ -165,10 +212,15 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   );
 }
 
-export function Bar({ done, total }: { done: number; total: number }) {
+export const BEFORE_AFTER: ['before' | 'after', string][] = [
+  ['before', 'Before'],
+  ['after', 'After'],
+];
+
+export function Bar({ done, total, label }: { done: number; total: number; label: string }) {
   const pct = total ? Math.min(100, (100 * done) / total) : 0;
   return (
-    <div className="prog" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+    <div className="prog" role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
       <i style={{ width: `${pct}%` }} />
     </div>
   );
@@ -181,19 +233,27 @@ export function useTimeLeft(phase: string | undefined, done: number, total: numb
   const secs = (Date.now() - start.current.t) / 1000;
   const rate = secs > 3 ? (done - start.current.done) / secs : 0;
   if (!(rate > 0) || done >= total) return '';
-  const left = (total - done) / rate;
-  return left < 60 ? `about ${Math.max(5, Math.round(left / 5) * 5)} s left` : left < 5400 ? `about ${Math.round(left / 60)} min left` : `about ${Math.round(left / 3600)} h left`;
+  return about((total - done) / rate, 'left');
 }
 
+/** about 20 s, about 3 min: rounded, never less than 5 s. */
+export const about = (secs: number, after = '') =>
+  `about ${secs < 60 ? `${Math.max(5, Math.round(secs / 5) * 5)} s` : secs < 5400 ? `${Math.round(secs / 60)} min` : `${Math.round(secs / 3600)} h`}${after ? ` ${after}` : ''}`;
+
 /** A warning or an error: glyph and words, a way out where there is one. */
-export function Note({ tone, children, actions }: { tone: 'watch' | 'risk' | 'info'; children: ReactNode; actions?: ReactNode }) {
+export function Note({ tone, children, actions, onClose }: { tone: 'watch' | 'risk'; children: ReactNode; actions?: ReactNode; onClose?: () => void }) {
   return (
     <div className={`note ${tone}`} role={tone === 'risk' ? 'alert' : undefined}>
-      <Icon name={tone === 'risk' ? 'alert' : tone === 'watch' ? 'warn' : 'lock'} />
-      <div className="note-body">
+      <Icon name={tone === 'risk' ? 'alert' : 'warn'} />
+      <div className="note-body grow">
         <div>{children}</div>
         {actions && <div className="row">{actions}</div>}
       </div>
+      {onClose && (
+        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+          <Icon name="x" size={14} />
+        </button>
+      )}
     </div>
   );
 }
@@ -204,18 +264,17 @@ export function explain(raw: string): { text: string; raw?: string } {
   if (/quota|no space|not enough space|disk.*full/i.test(raw)) return say('The browser has no space left to store this. Free some disk space, then try again.');
   if (/NotAllowedError|permission|not allowed|SecurityError/i.test(raw)) return say('The browser was not allowed to use that folder. Pick another folder, or download a ZIP instead.');
   if (/Failed to fetch|NetworkError|network|load failed|ERR_/i.test(raw)) return say('The download stopped. Check the network, then try again.');
-  if (/Wrong password/i.test(raw)) return say('That password does not open this restore file.');
-  if (/needs its password/i.test(raw)) return say('This restore file is locked. Type its password.');
-  if (/Not a restore file/i.test(raw)) return say('This is not a restore file from antasar Mask.');
+  if (/Wrong password/i.test(raw)) return say('That password is wrong. Check for typos and try again.');
+  if (/needs its password/i.test(raw)) return say('This key file is locked. Type the password you saw when you saved the copy.');
+  if (/Not a restore file/i.test(raw)) return say('This is not a key file. Key files end in .antasar.');
   if (/out of memory|allocation failed|Array buffer allocation/i.test(raw)) return say('The browser ran out of memory. Close other tabs, or mask fewer files at a time.');
-  if (/webgpu|gpu|device (was )?lost/i.test(raw)) return say('The graphics card stopped the AI model. Try again, or scan without it.');
   return { text: raw };
 }
 
-export function Problem({ message, actions }: { message: string; actions?: ReactNode }) {
+export function Problem({ message, actions, onClose }: { message: string; actions?: ReactNode; onClose?: () => void }) {
   const e = explain(message);
   return (
-    <Note tone="risk" actions={actions}>
+    <Note tone="risk" actions={actions} onClose={onClose}>
       {e.text}
       {e.raw && <span className="meta block">{e.raw}</span>}
     </Note>
@@ -238,50 +297,43 @@ export function Secret({ value, onCopy }: { value: string; onCopy: () => void })
   );
 }
 
-// ---- files not copied -------------------------------------------------------------------------------------------
+// ---- files left out ---------------------------------------------------------------------------------------------
 
-/** Why a file is not copied, as a short group name and as one line for its preview. */
+/** Why a file is left out, as a short group name and as one line for its preview. */
 export const REASON: Record<string, [string, string]> = {
-  image: ['Pictures', 'Pictures are not copied: what they show cannot be checked.'],
-  video: ['Audio and video', 'Audio and video are not copied.'],
-  unsupported: ['File types it cannot read', 'The app cannot read this type of file, so it is not copied.'],
-  'too-large': ['Larger than 512 MB', 'Larger than 512 MB, so it is not copied.'],
-  encrypted: ['Password protected', 'It is protected by a password, so it is not copied.'],
-  macros: ['Office files with macros', 'Office files with macros are not copied.'],
-  scanned: ['Scanned pages', 'Its text is inside pictures of pages and cannot be checked, so it is not copied.'],
-  'zip-password': ['ZIP files with a password', 'A ZIP file with a password is not copied.'],
-  unsafe: ['Could not be masked safely', 'It could not be masked safely, so it is not copied.'],
-  error: ['Could not be read', 'It could not be read, so it is not copied.'],
-  system: ['System files', 'A system file, not copied.'],
+  image: ['Pictures', 'What a picture shows cannot be checked, so it is left out.'],
+  video: ['Audio and video', 'Audio and video are left out.'],
+  unsupported: ['Types the app cannot read', 'The app cannot read this type of file, so it is left out.'],
+  'too-large': ['Larger than 512 MB', 'It is larger than 512 MB, so it is left out.'],
+  encrypted: ['Locked with a password', 'It is locked with a password, so it is left out.'],
+  macros: ['Office files with macros', 'Office files with macros are left out.'],
+  scanned: ['Scanned pages', 'Its text is a picture of a page, which the app cannot read, so it is left out.'],
+  'zip-password': ['ZIP files with a password', 'A ZIP file with a password is left out.'],
+  corrupt: ['Damaged files', 'The file is damaged, so it is left out.'],
+  unsafe: ['Could not be masked safely', 'It could not be masked safely, so it is left out.'],
+  error: ['Could not be read', 'It could not be read, so it is left out.'],
 };
 
 /** The files left out, grouped by why, behind one line that says how many. */
-export function NotCopied({ list, open }: { list: FileResult[]; open?: boolean }) {
+export function LeftOut({ list }: { list: FileResult[] }) {
   if (!list.length) return null;
   const by = new Map<string, FileResult[]>();
   for (const f of list) by.set(f.reason ?? 'error', [...(by.get(f.reason ?? 'error') ?? []), f]);
   return (
-    <details className="fold" open={open}>
+    <details className="fold">
       <summary>
         <Icon name="ban" size={14} />
-        <span>{plural(list.length, 'file is', 'files are')} not copied</span>
+        <span>{plural(list.length, 'file', 'files')} left out</span>
         <Icon name="chevron" size={14} className="caret" />
       </summary>
       <div className="fold-body">
         {[...by].map(([reason, fs]) => (
-          <div key={reason} className="reason">
+          <div key={reason}>
             <div className="row between">
               <span>{REASON[reason]?.[0] ?? reason}</span>
               <span className="meta num">{en(fs.length)}</span>
             </div>
-            <ul>
-              {fs.slice(0, 50).map((f) => (
-                <li key={f.path} title={f.detail}>
-                  {f.path}
-                </li>
-              ))}
-              {fs.length > 50 && <li>and {en(fs.length - 50)} more, all in the report</li>}
-            </ul>
+            <Paths list={fs.map((f) => f.path)} />
           </div>
         ))}
       </div>
@@ -289,9 +341,18 @@ export function NotCopied({ list, open }: { list: FileResult[]; open?: boolean }
   );
 }
 
+export const Paths = ({ list }: { list: string[] }) => (
+  <ul className="paths">
+    {list.slice(0, 50).map((p) => (
+      <li key={p}>{p}</li>
+    ))}
+    {list.length > 50 && <li>and {en(list.length - 50)} more, all in the list of changes</li>}
+  </ul>
+);
+
 // ---- the chosen folder ------------------------------------------------------------------------------------------
 
-/** The chosen folder as a short tree: top folders with their file counts; pictures and videos are listed, not read. */
+/** The chosen folder as a short tree: top folders with their file counts; folders of pictures and videos are left out. */
 export function Tree({ files }: { files: InputFile[] }) {
   const root = files[0]?.path.includes('/') ? files[0].path.split('/')[0]! : '';
   const folders = new Map<string, { n: number; media: number }>();
@@ -303,34 +364,17 @@ export function Tree({ files }: { files: InputFile[] }) {
     if (MEDIA.test(f.path)) e.media++;
     folders.set(key, e);
   }
-  const media = files.filter((f) => MEDIA.test(f.path)).length;
-  const bytes = files.reduce((n, f) => n + f.file.size, 0);
   const rows = [...folders].sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
   return (
     <div className="tree">
-      {root && (
-        <div className="node root">
-          <Icon name="folder" />
-          <strong className="clip">{root}</strong>
+      {rows.slice(0, 40).map(([name, e]) => (
+        <div key={name} className={`node ${e.media === e.n ? 'off' : ''}`}>
+          {name !== '' && (!!root || e.n > 1) ? <Icon name="folder" /> : <FileIcon path={name} />}
+          <span className="clip grow">{name || 'Files in the top folder'}</span>
+          <span className="meta num">{e.media === e.n ? 'left out' : en(e.n)}</span>
         </div>
-      )}
-      {rows.slice(0, 40).map(([name, e]) => {
-        const isFolder = name !== '' && (!!root || e.n > 1);
-        return (
-          <div key={name} className={`node ${root ? 'child' : ''} ${e.media === e.n ? 'off' : ''}`}>
-            {isFolder ? <Icon name="folder" /> : <FileIcon path={name} />}
-            <span className="clip">{name || 'Files in the top folder'}</span>
-            <span className="meta num">{e.media === e.n ? 'not copied' : en(e.n)}</span>
-          </div>
-        );
-      })}
-      {rows.length > 40 && <div className="node child meta">and {rows.length - 40} more folders</div>}
-      <div className="tree-sum">
-        <span>
-          <strong>{plural(files.length - media, 'file', 'files')}</strong> to read, {mb(bytes)}
-        </span>
-        {media > 0 && <span className="meta">{plural(media, 'picture or video is', 'pictures and videos are')} not copied</span>}
-      </div>
+      ))}
+      {rows.length > 40 && <div className="node meta">and {rows.length - 40} more folders</div>}
     </div>
   );
 }
@@ -360,11 +404,11 @@ export function FilePicker({ files, value, onPick, skipped, pictures }: { files:
   let lastFolder: string | undefined;
   return (
     <div className="picker" ref={box} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
-      <button type="button" className="picker-btn" aria-haspopup="listbox" aria-expanded={open} aria-label="File to preview" onClick={() => setOpen(!open)}>
+      <button type="button" className="picker-btn" aria-haspopup="listbox" aria-expanded={open} title={value} onClick={() => setOpen(!open)}>
         {value ? <FileIcon path={value} /> : <Icon name="file" />}
         <span className="clip">
-          <span>{baseName(value) || 'Choose a file'}</span>
-          {folderOf(value) && <span className="meta"> {folderOf(value)}</span>}
+          {baseName(value) || 'Choose a file'}
+          {folderOf(value) && <span className="meta"> {baseName(folderOf(value))}</span>}
         </span>
         <Icon name="chevron" size={14} />
       </button>
@@ -390,12 +434,12 @@ export function FilePicker({ files, value, onPick, skipped, pictures }: { files:
               const head = folder !== lastFolder ? ((lastFolder = folder), true) : false;
               return (
                 <div key={f}>
-                  {head && folder && <div className="pop-folder meta clip">{folder}</div>}
+                  {head && folder && <div className="pop-folder meta clip">{baseName(folder)}</div>}
                   <button type="button" role="option" aria-selected={f === value} className={`pop-item ${skipped.has(f) ? 'off' : ''}`} onClick={() => pick(f)}>
                     <FileIcon path={f} />
-                    <span className="clip">{baseName(f)}</span>
-                    {pictures.has(f) && <Icon name="image" size={14} className="flag" />}
-                    {skipped.has(f) && <span className="meta">not copied</span>}
+                    <span className="clip grow">{baseName(f)}</span>
+                    {pictures.has(f) && <Icon name="image" size={14} />}
+                    {skipped.has(f) && <span className="meta">left out</span>}
                   </button>
                 </div>
               );
@@ -409,460 +453,6 @@ export function FilePicker({ files, value, onPick, skipped, pictures }: { files:
   );
 }
 
-// ---- previews ---------------------------------------------------------------------------------------------------
-//
-// Limits, so every file type behaves the same way each time:
-// - text, Word, Markdown, PDF text, mails and JSON: the text as a page, the replacements marked
-// - CSV, Excel and the tables inside documents: a small table, the first 50 rows
-// - PowerPoint: one card per slide, its notes folded
-// - PDF pages as pictures: PageImages, once the worker renders them
-// - anything else: no preview, one line on what happened to the file
-
-type Mode = 'before' | 'after';
-type Seg = PreviewSegment;
-const OFF_PAGE = new Set(['metadata', 'author', 'attribute', 'file-name', 'json-key']);
-/** Text the reader does not see on the page: properties, comment authors, link targets, header fields. */
-const offPage = (s: Seg) => OFF_PAGE.has(s.kind) || (s.kind === 'text' && !!s.field && s.field !== 'sheet');
-const isCell = (s: Seg) => s.kind === 'cell' || s.kind === 'header-cell';
-const ROWS = 50;
-
-export function Preview({ path, segments, mode, more }: { path: string; segments: Seg[]; mode: Mode; more: boolean }) {
-  const kind = fileKind(path);
-  const ext = extOf(path);
-  const slides = kind === 'slides' && segments.some((s) => s.loc?.startsWith('ppt/slides/'));
-  const visible = (s: Seg) => !offPage(s) && (!slides || /^ppt\/(slides|notesSlides)\//.test(s.loc ?? ''));
-  const hidden = segments.filter((s) => !visible(s) && s.edits.length && !(kind === 'sheet' && s.field === 'sheet'));
-  const shown = segments.filter(visible);
-  let body: ReactNode;
-  if (!shown.length) body = <Empty line={hidden.length ? 'This file has no text on its pages. The changes below are all there is.' : 'No text in this file. It is copied as it is.'} />;
-  else if (slides) body = <Slides segments={shown} mode={mode} />;
-  else if (kind === 'sheet') body = <Sheets segments={segments} mode={mode} />;
-  else if (kind === 'mail') body = <MailPage segments={shown} mode={mode} />;
-  else if (ext === 'json') body = <Records segments={shown} mode={mode} />;
-  else body = <TextPages segments={shown} mode={mode} markdown={ext === 'md'} />;
-  return (
-    <>
-      {body}
-      {more && <p className="meta center">The preview shows the start of the file.</p>}
-      {hidden.length > 0 && (
-        <details className="fold off-page">
-          <summary>
-            <span>
-              {plural(hidden.length, 'more change', 'more changes')} in document properties, comments and links
-            </span>
-            <Icon name="chevron" size={14} className="caret" />
-          </summary>
-          <div className="fold-body">
-            {hidden.slice(0, 100).map((s, i) => (
-              <p key={i}>
-                <span className="meta">{label(s.field ?? s.kind)} </span>
-                <Marked text={s.text} edits={s.edits} mode={mode} />
-              </p>
-            ))}
-          </div>
-        </details>
-      )}
-    </>
-  );
-}
-
-const label = (field: string) => field.replace(/^.*[.:]/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
-
-export function Empty({ line, icon = 'file' }: { line: string; icon?: IconName }) {
-  return (
-    <div className="empty">
-      <Icon name={icon} size={24} />
-      <p>{line}</p>
-    </div>
-  );
-}
-
-/** A file with no preview: what happened to it instead. */
-export function NoPreview({ reason }: { reason?: string }) {
-  return <Empty icon="ban" line={`No preview for this file. ${REASON[reason ?? 'error']?.[1] ?? 'It is not copied.'}`} />;
-}
-
-type Block = { type: 'p' | 'h'; s: Seg; level?: number } | { type: 'table'; cells: Seg[] };
-
-/** Where a cell's table is: the record or location without its row (and cell) part. */
-const tableOf = (s: Seg) => (s.record ?? s.loc ?? '').replace(/(!r\d+(c\d+)?|\/r\d+|^row\d+|!?[A-Z]{1,3}\d+)$/, '');
-
-function blocks(segs: Seg[], markdown = false): Block[] {
-  const out: Block[] = [];
-  for (const s of segs) {
-    const last = out[out.length - 1];
-    if (isCell(s)) {
-      if (last?.type === 'table' && tableOf(last.cells[0]!) === tableOf(s)) last.cells.push(s);
-      else out.push({ type: 'table', cells: [s] });
-    } else if (s.kind === 'subject') out.push({ type: 'h', s, level: 1 });
-    else if (markdown && /^#{1,6}\s/.test(s.text)) {
-      const n = /^#+\s+/.exec(s.text)![0].length;
-      out.push({ type: 'h', s: { ...s, text: s.text.slice(n), edits: s.edits.map((e) => ({ ...e, start: e.start - n, end: e.end - n })).filter((e) => e.start >= 0) }, level: s.text.startsWith('##') ? 2 : 1 });
-    } else out.push({ type: 'p', s });
-  }
-  return out;
-}
-
-function Flow({ segs, mode, markdown }: { segs: Seg[]; mode: Mode; markdown?: boolean }) {
-  return (
-    <>
-      {blocks(segs, markdown).map((b, i) =>
-        b.type === 'table' ? (
-          <MiniTable key={i} cells={b.cells} mode={mode} />
-        ) : b.type === 'h' ? (
-          <h3 key={i} className={b.level === 1 ? 'doc-h1' : 'doc-h2'}>
-            <Marked text={b.s.text} edits={b.s.edits} mode={mode} />
-          </h3>
-        ) : (
-          <p key={i}>
-            <Marked text={b.s.text} edits={b.s.edits} mode={mode} />
-          </p>
-        ),
-      )}
-    </>
-  );
-}
-
-/** Embedded files (mail attachments, ZIP entries) carry "name>" in front of their location. */
-function byPart(segs: Seg[]): { main: Seg[]; parts: [string, Seg[]][] } {
-  const main: Seg[] = [];
-  const parts = new Map<string, Seg[]>();
-  for (const s of segs) {
-    const at = s.loc?.indexOf('>') ?? -1;
-    if (at < 0) main.push(s);
-    else {
-      const k = s.loc!.slice(0, at);
-      parts.set(k, [...(parts.get(k) ?? []), s]);
-    }
-  }
-  return { main, parts: [...parts] };
-}
-
-function Parts({ parts, mode, inMail }: { parts: [string, Seg[]][]; mode: Mode; inMail: boolean }) {
-  // the name of an embedded file can hold a real name: show its type only
-  return (
-    <>
-      {parts.map(([name, segs], i) => (
-        <section key={name} className="paper part">
-          <h4 className="part-h meta">
-            <Icon name={inMail ? 'clip' : 'archive'} size={14} />
-            {inMail ? `Attachment ${i + 1}` : `File ${i + 1} in the archive`}, .{extOf(name)}
-          </h4>
-          <Flow segs={segs} mode={mode} />
-        </section>
-      ))}
-    </>
-  );
-}
-
-function TextPages({ segments, mode, markdown }: { segments: Seg[]; mode: Mode; markdown: boolean }) {
-  const { main, parts } = byPart(segments);
-  // PDF text comes per page (p3#b0): one sheet per page
-  const pages = new Map<string, Seg[]>();
-  for (const s of main) {
-    const k = /^p(\d+)#/.exec(s.loc ?? '')?.[1] ?? '';
-    pages.set(k, [...(pages.get(k) ?? []), s]);
-  }
-  return (
-    <div className="papers">
-      {[...pages].map(([page, segs]) => (
-        <article key={page} className="paper">
-          <Flow segs={segs} mode={mode} markdown={markdown} />
-          {page && <span className="page-no meta">{page}</span>}
-        </article>
-      ))}
-      <Parts parts={parts} mode={mode} inMail={false} />
-    </div>
-  );
-}
-
-type Person = { name?: Seg; addr?: Seg; rec?: string };
-const isAddr = (t: string) => /^[^\s@]+@[^\s@]+$/.test(t.trim());
-const same = (a?: Seg, b?: Seg) => !!a && !!b && a.text.trim().toLowerCase() === b.text.trim().toLowerCase();
-
-/** A mail as Outlook shows it: From, To and Cc once each, the subject, the body once (not plain, HTML and RTF). */
-function MailPage({ segments, mode }: { segments: Seg[]; mode: Mode }) {
-  const { main, parts } = byPart(segments);
-  const fields = new Map<string, Person[]>();
-  let cur: Person | undefined;
-  for (const s of main.filter((s) => s.kind === 'mail-header')) {
-    const f = s.field ?? 'From';
-    const list = fields.get(f) ?? [];
-    fields.set(f, list);
-    if (!cur || cur.rec === undefined || cur.rec !== s.record || !list.includes(cur)) list.push((cur = { rec: s.record }));
-    const slot = isAddr(s.text) ? 'addr' : 'name';
-    if (!cur[slot]) cur[slot] = s;
-  }
-  for (const [f, list] of fields) {
-    const merged: Person[] = [];
-    for (const p of list) {
-      const twin = merged.find((m) => same(m.name, p.name) || same(m.addr, p.addr));
-      if (twin) (twin.name ??= p.name), (twin.addr ??= p.addr);
-      else if (p.name || p.addr) merged.push(p);
-    }
-    fields.set(f, merged);
-  }
-  const order = ['From', 'To', 'Cc', 'Bcc'];
-  const heads = [...fields].sort(([a], [b]) => (order.indexOf(a) + 1 || 9) - (order.indexOf(b) + 1 || 9));
-  const subject = main.find((s) => s.kind === 'subject');
-  // plain, HTML and RTF bodies say the same: keep each paragraph once
-  const seen = new Set<string>();
-  const body = main.filter((s) => {
-    if (s.kind === 'mail-header' || s.kind === 'subject' || seen.has(s.text.trim())) return false;
-    seen.add(s.text.trim());
-    return true;
-  });
-  const m = (s?: Seg) => s && <Marked text={s.text} edits={s.edits} mode={mode} />;
-  return (
-    <div className="papers">
-      <article className="paper mail">
-        {subject && <h3 className="doc-h1">{m(subject)}</h3>}
-        <dl className="mail-head">
-          {heads.map(([f, people]) => (
-            <div key={f}>
-              <dt className="meta">{f}</dt>
-              <dd>
-                {people.map((p, i) => (
-                  <span key={i}>
-                    {i > 0 && ', '}
-                    {m(p.name)}
-                    {p.name && p.addr && ' '}
-                    {p.addr && (p.name ? <span className="meta">&lt;{m(p.addr)}&gt;</span> : m(p.addr))}
-                  </span>
-                ))}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <Flow segs={body} mode={mode} />
-      </article>
-      <Parts parts={parts} mode={mode} inMail />
-    </div>
-  );
-}
-
-/** Jira and Azure DevOps JSON: each record (an issue, a work item) as a short list of its fields. */
-function Records({ segments, mode }: { segments: Seg[]; mode: Mode }) {
-  const recs = new Map<string, Seg[]>();
-  for (const s of segments) {
-    const k = /^[^.[]*(\[\d+\])?/.exec(s.loc ?? s.record ?? '')?.[0] ?? '';
-    recs.set(k, [...(recs.get(k) ?? []), s]);
-  }
-  const list = [...recs];
-  return (
-    <div className="papers">
-      {list.slice(0, 20).map(([k, segs]) => (
-        <article key={k} className="paper">
-          <dl className="fields">
-            {segs.slice(0, 40).map((s, i) => (
-              <div key={i}>
-                <dt className="meta clip" title={s.field}>
-                  {(s.field ?? k).replace(/\[\d*\]/g, '').split('.').slice(-2).join(' ')}
-                </dt>
-                <dd>
-                  <Marked text={s.text} edits={s.edits} mode={mode} />
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </article>
-      ))}
-      {list.length > 20 && <p className="meta center">The preview shows the first 20 of {en(list.length)} records.</p>}
-    </div>
-  );
-}
-
-/** Row and column of a cell from its location: Excel and CSV give A1-style references, Markdown r2c3. */
-function cellPos(s: Seg): { row?: number; col?: number } {
-  const loc = s.loc ?? '';
-  const a1 = /(?:^|!)([A-Z]{1,3})(\d+)$/.exec(loc);
-  if (a1) return { row: Number(a1[2]), col: [...a1[1]!].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) };
-  const rc = /r(\d+)c(\d+)$/.exec(loc);
-  if (rc) return { row: Number(rc[1]), col: Number(rc[2]) };
-  const r = /(?:\/r|!r|^row)(\d+)$/.exec(s.record ?? '');
-  return { row: r ? Number(r[1]) : undefined };
-}
-
-/** A table without editing: the header row stays in view, columns fit their content up to a width, full text on hover. */
-export function MiniTable({ cells, mode, numbers }: { cells: Seg[]; mode: Mode; numbers?: boolean }) {
-  const rows = new Map<string, { n?: number; head: boolean; cells: Map<number, Seg> }>();
-  let order = 0;
-  for (const s of cells) {
-    const { row, col } = cellPos(s);
-    const key = row !== undefined ? `n${row}` : (s.record ?? `o${order++}`);
-    const r = rows.get(key) ?? { n: row, head: s.kind === 'header-cell', cells: new Map() };
-    rows.set(key, r);
-    r.cells.set(col ?? r.cells.size + 1, s);
-  }
-  const all = [...rows.values()];
-  const head = all[0]?.head ? all[0] : undefined;
-  const body = all.filter((r) => r !== head);
-  const cols = [...new Set(all.flatMap((r) => [...r.cells.keys()]))].sort((a, b) => a - b);
-  const td = (s: Seg | undefined, k: number, th?: boolean) => {
-    const Tag = th ? 'th' : 'td';
-    return (
-      <Tag key={k} tabIndex={s && !th ? 0 : undefined} title={s && (mode === 'before' ? s.text : applied(s.text, s.edits))}>
-        {s && <Marked text={s.text} edits={s.edits} mode={mode} />}
-      </Tag>
-    );
-  };
-  return (
-    <div className="grid">
-      <table>
-        {head && (
-          <thead>
-            <tr>
-              {numbers && <th className="rn" />}
-              {cols.map((c) => td(head.cells.get(c), c, true))}
-            </tr>
-          </thead>
-        )}
-        <tbody>
-          {body.slice(0, ROWS).map((r, i) => (
-            <tr key={i}>
-              {numbers && <td className="rn">{r.n ?? i + 1}</td>}
-              {cols.map((c) => td(r.cells.get(c), c))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {body.length > ROWS && <p className="meta grid-more">The preview shows the first {ROWS} of {en(body.length)} rows.</p>}
-    </div>
-  );
-}
-
-/** Excel and CSV: one table per sheet, sheet names as tabs. */
-function Sheets({ segments, mode }: { segments: Seg[]; mode: Mode }) {
-  const names = segments.filter((s) => s.kind === 'subject' && s.field === 'sheet');
-  const sheets = new Map<string, Seg[]>();
-  for (const s of segments.filter(isCell)) sheets.set(tableOf(s), [...(sheets.get(tableOf(s)) ?? []), s]);
-  const keys = [...sheets.keys()];
-  const [at, setAt] = useState(0);
-  const key = keys[Math.min(at, keys.length - 1)];
-  if (key === undefined) return <TextPages segments={segments.filter((s) => !offPage(s))} mode={mode} markdown={false} />;
-  return (
-    <div className="papers">
-      {keys.length > 1 && (
-        <div className="tabs" role="tablist" aria-label="Sheets">
-          {keys.map((k, i) => {
-            const n = names.find((s) => s.text === k);
-            return (
-              <button key={k} type="button" role="tab" aria-selected={k === key} className={k === key ? 'on' : ''} onClick={() => setAt(i)}>
-                {n ? <Marked text={n.text} edits={n.edits} mode={mode} /> : k || `Sheet ${i + 1}`}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <div className="paper flush">
-        <MiniTable cells={sheets.get(key)!} mode={mode} numbers />
-      </div>
-    </div>
-  );
-}
-
-/** PowerPoint: one 16:9 card per slide, the first line as its title, the speaker notes folded. */
-function Slides({ segments, mode }: { segments: Seg[]; mode: Mode }) {
-  const slides = new Map<number, { body: Seg[]; notes: Seg[] }>();
-  for (const s of segments) {
-    const m = /^ppt\/(slides\/slide|notesSlides\/notesSlide)(\d+)\.xml/.exec(s.loc ?? '');
-    if (!m) continue;
-    const n = Number(m[2]);
-    const e = slides.get(n) ?? { body: [], notes: [] };
-    slides.set(n, e);
-    if (m[1]!.startsWith('slides')) e.body.push(s);
-    else if (!/^(\d+|‹#›)$/.test(s.text.trim())) e.notes.push(s);
-  }
-  return (
-    <div className="papers">
-      {[...slides].map(([n, { body, notes }]) => {
-        const [title, ...rest] = body;
-        return (
-          <article key={n} className="slide">
-            <div className="slide-frame">
-              {title && !isCell(title) && (
-                <h3 className="slide-title">
-                  <Marked text={title.text} edits={title.edits} mode={mode} />
-                </h3>
-              )}
-              <Flow segs={title && isCell(title) ? body : rest} mode={mode} />
-              <span className="page-no meta">{n}</span>
-            </div>
-            {notes.length > 0 && (
-              <details className="fold notes">
-                <summary>
-                  <span>Notes</span>
-                  <Icon name="chevron" size={14} className="caret" />
-                </summary>
-                <div className="fold-body">
-                  <Flow segs={notes} mode={mode} />
-                </div>
-              </details>
-            )}
-          </article>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * PDF pages as pictures, before and after, stacked like the PDF.
- * TODO(worker): the worker will render the original and the masked PDF with MuPDF and send
- *   { type: 'pages'; path: string; before: ArrayBuffer[]; after: ArrayBuffer[] }   // PNG bytes, one per page
- * The page then makes object URLs (URL.createObjectURL(new Blob([b], { type: 'image/png' }))), passes them here and
- * revokes them when another file is chosen. Until that message exists, PDFs show the text page.
- */
-export function PageImages({ before, after, mode }: { before?: string[]; after?: string[]; mode: Mode }) {
-  const pages = (mode === 'before' ? before : after) ?? [];
-  return (
-    <div className="papers">
-      {pages.map((src, i) => (
-        <img key={i} className="paper page-img" src={src} alt={`Page ${i + 1}`} loading="lazy" />
-      ))}
-    </div>
-  );
-}
-
-// ---- pictures inside documents --------------------------------------------------------------------------------
-
-const enc = new TextEncoder();
-const NEEDLES = { office: [enc.encode('/media/')], pdf: [enc.encode('/Subtype/Image'), enc.encode('/Subtype /Image')] };
-const OFFICE = /\.(docx|docm|dotx|xlsx|xlsm|pptx|pptm|ppsx|potx)$/i;
-
-function contains(hay: Uint8Array, needle: Uint8Array): boolean {
-  for (let i = hay.indexOf(needle[0]!); i >= 0 && i <= hay.length - needle.length; i = hay.indexOf(needle[0]!, i + 1)) {
-    let k = 1;
-    while (k < needle.length && hay[i + k] === needle[k]) k++;
-    if (k === needle.length) return true;
-  }
-  return false;
-}
-
-/**
- * Which Office files and PDFs hold pictures, whose content the app does not check. Office files list their
- * pictures under /media/ in the ZIP directory at the end of the file (the last 128 KB are read); a PDF names
- * each picture /Subtype/Image in plain text (PDFs up to 64 MB are read). Mails report their own pictures.
- */
-export async function findPictures(files: InputFile[], stop: () => boolean): Promise<Set<string>> {
-  const out = new Set<string>();
-  let n = 0;
-  for (const f of files) {
-    if (stop()) break;
-    const pdf = /\.pdf$/i.test(f.path);
-    if (!pdf && !OFFICE.test(f.path)) continue;
-    if (pdf && f.file.size > 64e6) continue;
-    try {
-      const bytes = new Uint8Array(await (pdf ? f.file : f.file.slice(-131_072)).arrayBuffer());
-      if (NEEDLES[pdf ? 'pdf' : 'office'].some((x) => contains(bytes, x))) out.add(f.path);
-    } catch {
-      /* a file that cannot be read again is reported by the scan */
-    }
-    if (++n % 20 === 0) await new Promise((r) => setTimeout(r));
-  }
-  return out;
-}
-
 // ---- choosing files ---------------------------------------------------------------------------------------------
 
 /**
@@ -870,7 +460,7 @@ export async function findPictures(files: InputFile[], stop: () => boolean): Pro
  * which asks "let this site view files?" instead of the input's "upload 18,000 files to this site?".
  * Other browsers use the input (webkitdirectory works in Chrome, Edge, Firefox and Safari).
  */
-export function PickButton({ folder, primary, label, onFiles, accept }: { folder?: boolean; primary?: boolean; label: string; onFiles: (f: InputFile[]) => void; accept?: string }) {
+export function PickButton({ folder, primary, label, onFiles }: { folder?: boolean; primary?: boolean; label: string; onFiles: (f: Promise<InputFile[]>) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (folder) ref.current?.setAttribute('webkitdirectory', '');
@@ -884,7 +474,7 @@ export function PickButton({ folder, primary, label, onFiles, accept }: { folder
     } catch {
       return; // cancelled
     }
-    onFiles(await filesFromHandle(dir));
+    onFiles(filesFromHandle(dir));
   };
   return (
     <>
@@ -897,10 +487,9 @@ export function PickButton({ folder, primary, label, onFiles, accept }: { folder
         type="file"
         multiple
         hidden
-        accept={accept}
         data-testid={folder ? 'folder-input' : 'files-input'}
         onChange={(e) => {
-          onFiles([...(e.target.files ?? [])].map((file) => ({ path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name, file })));
+          onFiles(Promise.resolve([...(e.target.files ?? [])].map((file) => ({ path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name, file }))));
           e.target.value = '';
         }}
       />
@@ -944,18 +533,18 @@ export async function filesFromDrop(dt: DataTransfer): Promise<InputFile[]> {
 
 // ---- small helpers ----------------------------------------------------------------------------------------------
 
-export type Toast = { text: string; action?: { label: string; run: () => void } };
+export type Toast = { text: string; action?: { label: string; run: () => void }; at: number };
 
 /** An event as a toast; with an action (Undo) it stays a little longer. */
-export function useToast(): [Toast | null, (text: string, action?: Toast['action']) => void] {
+export function useToast(): [Toast | null, (text: string, action?: Toast['action'], ms?: number) => void] {
   const [toast, setToast] = useState<Toast | null>(null);
   const timer = useRef<number>(undefined);
   return [
     toast,
-    (text, action) => {
-      setToast(text ? { text, action } : null);
+    (text, action, ms) => {
+      setToast(text ? { text, action, at: Date.now() } : null);
       clearTimeout(timer.current);
-      if (text) timer.current = window.setTimeout(() => setToast(null), action ? 7000 : 2400);
+      if (text) timer.current = window.setTimeout(() => setToast(null), ms ?? (action ? 7000 : 3000));
     },
   ];
 }
@@ -968,22 +557,30 @@ export function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
 }
 
-export function copyText(text: string, toast: (s: string) => void, done = 'Copied') {
-  navigator.clipboard.writeText(text).then(
-    () => toast(done),
-    () => toast('The browser does not allow copying here'),
-  );
-}
-
-/** Four words from a short list and a number: easy to type, hard to guess. */
+/**
+ * Four groups of four letters and digits, 80 bits: easy to write down, far out of reach of guessing even
+ * with the key file in hand. No 0, O, 1 or I to mix up. 32 signs, so a random byte's low 5 bits pick one evenly.
+ */
 export function suggestPassword(): string {
-  const words = 'Ahorn Birke Dachs Eule Fichte Garten Hafen Insel Jade Kiesel Linde Mond Nebel Otter Pinie Quelle Regen Salbei Tanne Ufer Veilchen Wolke Zeder Anker Brise Delta Erle Falke Gipfel Hirsch'.split(' ');
-  const r = crypto.getRandomValues(new Uint32Array(5));
-  return `${[0, 1, 2, 3].map((i) => words[r[i]! % words.length]).join('-')}-${10 + (r[4]! % 90)}`;
+  const abc = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const r = crypto.getRandomValues(new Uint8Array(16));
+  return [...r].map((b, i) => (i && i % 4 === 0 ? '-' : '') + abc[b & 31]).join('');
 }
 
 /** report.docx → report (real names).docx */
 export function realNamesName(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot > 0 ? `${name.slice(0, dot)} (real names)${name.slice(dot)}` : `${name} (real names)`;
+}
+
+/** The part of a key file the screens keep: its name and bytes, the password typed, and what the worker said of it. */
+export type Key = { name: string; bytes: ArrayBuffer; password: string; state?: 'ok' | 'locked' | 'wrong' | 'invalid'; created?: string };
+
+/** One line on a key file, as the slot shows it under its name. */
+export function keyLine(k: Key): string {
+  if (k.state === 'ok') return `Made on ${new Date(k.created!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}. Ready.`;
+  if (k.state === 'locked') return 'Locked. Type the password you saw when you saved the copy.';
+  if (k.state === 'wrong') return 'That password is wrong. Check for typos and try again.';
+  if (k.state === 'invalid') return 'This is not a key file. Key files end in .antasar.';
+  return 'Checking';
 }
