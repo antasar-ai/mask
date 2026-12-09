@@ -26,8 +26,9 @@ are text and are masked.
 
 1. **Scan:** patterns (email, phone, IBAN, IDs), table columns and mail headers that hold people, word lists of
    first names and surnames, and candidates: capitalised words that are in no dictionary.
-2. **Classify:** the [OpenAI Privacy Filter](https://huggingface.co/openai/privacy-filter) scores candidates in
-   their contexts (and reads all text in small jobs). It runs on the graphics card through WebGPU.
+2. **Classify:** the [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3)
+   (ModernBERT, int8, 309 MB, Apache 2.0) reads each file whole in small jobs, and the candidates' contexts in
+   large ones. It runs on the processor through WebAssembly, so no graphics card is needed.
 3. **Decide:** the model decides what is a name; word lists only parse names and pick substitutes. A word no list
    knows is masked only on the model's word, and never when it reads as a noun ("das Monatsabo"). Unsure names that
    occur often become questions (at most 20). Without a graphics card the app masks only known names that are no
@@ -50,7 +51,7 @@ review, and each file's outcome under its masked name. It holds no real name and
 
 ```bash
 pnpm install
-scripts/get-model.sh          # 1.7 GB into models/ (git-ignored)
+scripts/get-model.sh          # 309 MB into models/ (git-ignored)
 pnpm dev                      # http://localhost:5173
 ```
 

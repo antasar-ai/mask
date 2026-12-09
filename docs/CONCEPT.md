@@ -10,7 +10,7 @@ Working name. Draft 4 for staff-engineer review, 9 December 2026. Clickable prot
 - **Out:** a mirrored folder with the same formats and structure, in which every real name has a consistent, realistic substitute. `Max Müller` becomes `Jonas Becker`, and "der Max" becomes "der Jonas".
 - **Restore file (optional):** downloaded separately; it brings the real names back in any AI result.
 
-The AI model for names in running text is OpenAI's open-source Privacy Filter. It downloads once and runs on the user's machine.
+The AI model for names in running text is bardsai's open-source EU PII model (309 MB). It downloads once and runs on the user's machine, on the processor.
 
 **Ask.** Confirm the defaults in [Decisions to confirm](#decisions-to-confirm). We then build in the order given in [Build order](#build-order). There is no separate spike: each open risk is an automated probe or test in the repository, or a measurement the app takes on the user's machine.
 
@@ -52,7 +52,7 @@ The clickdummy shows the flow. The rules behind it:
 |---|---|---|
 | 1. Add | A large drop zone for a folder or files, with **Choose folder**. Small links below it: example folder, paste text instead, restore names, export guides for Jira, Azure DevOps, SharePoint, Confluence, Outlook and MS Project | Drops or picks a folder |
 | 2. Set up | Left: the folder as a familiar tree, each folder marked "will be masked" or "skipped" (images, video). Right: **What to mask**: checkboxes for people with their emails and phone numbers, companies, addresses, bank and ID numbers, and amounts (off by default); below them one field, **Also mask these words**, for project codenames and internal names. **Detection**: Thorough (recommended, needs the AI model) or Basic (no download; names in running text can remain). **Names become**: realistic names or placeholders. **Advanced**, closed by default (see below). One line with the time, estimated from file count and types | **Continue**, or **Try a sample first** |
-| 3. Model | Only for Thorough, and only the first time: what the model is (OpenAI Privacy Filter, open source, runs on this computer, nothing is sent to OpenAI or to us), its size, a Download button, then progress with megabytes, speed and time left. Afterwards an optional demo: "Turn off your network now; everything keeps working." A link to use Basic instead | Downloads, then **Start scan** |
+| 3. Model | Only for Thorough, and only the first time: what the model is (bardsai EU PII model, open source, runs on this computer, nothing is sent to anyone), its size, a Download button, then progress with megabytes, speed and time left. Afterwards an optional demo: "Turn off your network now; everything keeps working." A link to use Basic instead | Downloads, then **Start scan** |
 | 4. Scan | A checklist with progress and time left: read files; find names in tables, mail headers, greetings and signatures; classify unknown words with the model; check the masked result | Nothing. Leaves the tab open and can work in other apps |
 | 5. Review | Announced: "4 questions, then a preview." Questions one at a time, each with its text snippet, and **Skip, use the defaults**. Then the preview: any file from the folder (pick one, or a random one), before and after, next to "What happens to your data", one line per kind of data with count, rule and example. "See all entries" lists every register entry with Mask or Keep | Answers or skips, checks a few files, **Continue** |
 | 6. Save | Location for the masked copy, restore file on or off (it downloads separately), optional password. Then progress: files written and verified, files per second, current file, time left (measured from the first seconds of writing) | Picks a folder, **Save masked copy** |
@@ -89,7 +89,7 @@ The deciding constraint is not compute. A business user at a large German enterp
 
 | Option | Privacy proof | Effort to start at a customer | Power | Maintenance | Verdict |
 |---|---|---|---|---|---|
-| **Static web app in Edge or Chrome** | Strong: no server accepts data, the browser blocks other hosts, works offline | None: a URL. IT can also host a release internally | Enough, with Web Workers and WebGPU or WebAssembly | Lowest | **Build this** |
+| **Static web app in Edge or Chrome** | Strong: no server accepts data, the browser blocks other hosts, works offline | None: a URL. IT can also host a release internally | Enough, with Web Workers and WebAssembly threads | Lowest | **Build this** |
 | Desktop app (Tauri) | Strong | Needs install rights, usually an IT ticket | Highest | Code signing, updates per OS | Later, as a wrapper around the same code |
 | Docker or CLI | Strong | Business users have neither | High | Medium | Later, as the privacy proxy for our connectors |
 | Hosted SaaS | Weak: data leaves the machine | None | High | High, plus a data processing agreement | Reject |
@@ -99,7 +99,7 @@ Constraints we accept, and how the app handles them:
 - **Chromium only.** Folder read and write (`showDirectoryPicker`) exists in Edge and Chrome, not in Firefox or Safari. Other browsers can use paste mode and single files with a ZIP download.
 - **Some folders cannot be picked.** Chromium refuses the roots of Documents, Desktop and Downloads (subfolders work). The Save step suggests a subfolder such as `Documents/Masking`.
 - **Admins can block folder access** through Edge policies such as `DefaultFileSystemWriteGuardSetting`. The system check detects this. The app then reads through drag and drop (or the folder upload input, after explaining Chrome's "Upload 18,422 files to this site?" prompt: nothing is uploaded) and writes one streamed ZIP file.
-- **WebGPU may be missing** on virtual desktops (Citrix), on machines without a GPU, or through a GPU blocklist. The model then runs on the CPU, more slowly, and the estimate says so.
+- **The model runs on the processor** (WebAssembly, up to four threads), so virtual desktops (Citrix) and machines without a graphics card work the same way; only speed differs.
 
 The prior art leaves the gap open. Presidio is a Python library and service. Tonic Textual and Limina (formerly Private AI) run as hosted APIs or in your own containers. The browser demos of OpenAI's Privacy Filter (montevive, textsift) are text boxes. None takes a folder in and gives a folder back, handles Office, Outlook and Jira exports, keeps a restore file, and needs no installation.
 
@@ -144,32 +144,34 @@ Variants have a strength:
 |---|---|---|
 | Structure | People and companies where the file's structure says what a value is | Exports are mostly tables and headers. A column called `Assignee`, `Reporter`, `Verantwortlich` or `Bearbeiter`, a `From:` header, or a document author marks a person with certainty and no AI. It also teaches the register the spellings that later appear in running text. A short list of column names in German and English covers Jira, Azure DevOps, Linear and typical Excel trackers. Fixed text shapes add salutations and titles (`Herr`, `Frau`, `Dr.`) with the following name, greetings ("Hallo Max,"), signature lines after "Viele Grüße" or "Best regards", tokens before legal suffixes (`GmbH`, `AG`, `SE`, `KG`, `e.V.`, `Inc`, `Ltd`), and street and postcode shapes |
 | Patterns with validators | Emails, phone numbers (DE, AT, CH), IBAN (mod-97), card numbers (Luhn), German tax ID, Swiss AHV number, Austrian social security number, IP addresses, amounts with currency | About 12 patterns, each with a validator and tests. No regex for names |
-| Model (Thorough only) | Names and addresses in running text | OpenAI Privacy Filter in a Web Worker, WebGPU if available, otherwise CPU; classifies candidates, see below |
+| Model (Thorough only) | Names, companies and addresses in running text | bardsai EU PII model in a Web Worker on WebAssembly; reads small jobs whole and classifies candidates in large ones, see below |
 
 **Companies need less rigour.** Company names are rarely personal data. Legal suffixes, mail domains (`helix-logistik.de` → Helix Logistik) and columns such as `Kunde` or `Lieferant` find most of them. The most frequent remaining candidates appear in "See all entries". A company named after a person (`Elektro Müller e.K.`) is caught by the person rules anyway.
 
 In **Basic** mode, the structure detector, the patterns and the check run. Names that appear only in running text, without a salutation, greeting, signature or known variant, can remain. The UI says so next to the option.
 
-### OpenAI Privacy Filter is the default model
+### The bardsai EU PII model is the default model
 
-| | OpenAI Privacy Filter (`openai/privacy-filter`) |
+| | bardsai EU PII model (`bardsai/eu-pii-anonimization-multilang-v3`) |
 |---|---|
-| What it is | Bidirectional token classifier, about 1.5B parameters with about 50M active per token (mixture of experts), released April 2026, Apache 2.0 |
-| Labels | Person, address, email, phone, URL, date, account number, secret. No organisation label, which the rules above cover |
-| Browser | ONNX q4f16 build of about 772 MB, running in transformers.js with WebGPU. Public browser demos exist. The q4f16 build needs the WebGPU `shader-f16` feature; the CPU fallback needs a second build, which the manifest selects |
-| Risk | Described as primarily English. German recall is unproven |
+| What it is | ModernBERT token classifier, 307M parameters, trained on EU languages including German, Apache 2.0 |
+| Labels | 37 types, among them person, organisation, postal address, email, phone, URL, date of birth, IDs and secrets |
+| Browser | int8 ONNX build of 309 MB in transformers.js on WebAssembly with threads; no graphics card needed |
+| Measured | Labelled sentences, rules + model + masker: persons masked 97.6% (German) and 95.1% (English), organisations 100%, 2–4% of replacements outside a label. Synthetic project folders: no leaks |
 
-The model was chosen because it is open source, runs in the browser today, and is cheap per token thanks to its few active parameters. Its labels match what we mask, including secrets and account numbers.
+It replaced OpenAI's Privacy Filter (772 MB, WebGPU only, primarily English). The swap halved leaks on our German probe texts and removed the graphics-card requirement.
 
-The one open question is German. An automated probe in the build order runs it on our labelled German set. If recall for people and addresses falls clearly short, the fallback is OpenMed's German PII model (XLM-R base, 278M parameters, Apache 2.0, self-reported German F1 0.96 on synthetic data). Fine-tuning is the other option: OpenAI reports F1 rising from 54% to 96% after fine-tuning on a small domain set.
+The model reads its spans word by word, as the model card describes: per-word label probabilities, one label per word, neighbouring words of one label merged unless a new entity starts. A span the model is very sure of may contain a word that is also an ordinary word (Stein, a lowercase name in a chat); a less sure one may not.
 
 The model card, like every other, disclaims anonymisation guarantees. That is why the structure detector, the questions and the check exist.
 
 **No generative LLM in v1.** For marking spans of text, a token classifier is far cheaper per token and easier to calibrate.
 
-### The model classifies candidates instead of reading everything
+### Small jobs are read whole, large jobs by candidate
 
-There are no published browser throughput numbers for this model. Extrapolating from smaller models suggests roughly 1,000 to 2,000 tokens per second with WebGPU, and a few hundred on the CPU. These figures are unverified; the probe and the sample run measure the real ones. At those rates a full pass over a large export takes too long, so the model gets a narrower job:
+A name is easier to see with the page around it: "- Okonkwo hat die Matrix abgestimmt" alone reads as nothing, in the status report it reads as a person. So a job up to a text budget gives the model each file as one text, and the spans go back to the paragraph or cell they fall in. On a laptop processor this takes about 40 seconds for a 121-file sample folder.
+
+Above the budget, the model gets a narrower job:
 
 1. **Find candidates:** two or more adjacent capitalised tokens ("Deutsche Bank"), and single capitalised tokens that are not explained by the register, the never-mask list or a German and English word-frequency list. German capitalises every noun, so the word list is what filters out `Lastenheft` and `Freigabe`.
 2. **Group by surface form.** "Krause-Bau" appears 31 times, so it is one candidate.
@@ -323,7 +325,7 @@ Findings become question candidates in Review ("'Hr. Weiss': is this Jürgen Wei
 
 | Stage | What makes it fast |
 |---|---|
-| Model inference, usually the largest share in Thorough | WebGPU. Without a GPU, ONNX Runtime runs as WebAssembly with SIMD and threads (which needs the cross-origin isolation headers we set anyway). Classifying candidates instead of all text is the bigger lever |
+| Model inference, usually the largest share in Thorough | ONNX Runtime as WebAssembly with SIMD and up to four threads (threads need the cross-origin isolation headers we set anyway). Large jobs classify candidates instead of all text |
 | Unzipping and zipping Office files | The browser's native `CompressionStream`, which runs compiled code and beats a WebAssembly inflater |
 | XML tokenizing and matching | JavaScript first. The matcher and the XML tokenizer are the two hot loops; if profiling shows a clear gain, they move to Rust compiled to WebAssembly behind the same interface |
 | PDF | MuPDF.js is already WebAssembly |
@@ -423,7 +425,7 @@ The targets below are proposals for the founder to confirm. Recall is measured o
 1. **Skeleton.** Git repository in this folder, pnpm workspace with `core`, `web` and `pdf`, TypeScript strict, Vitest, Playwright, licences, CI on Linux and Windows. *Check:* CI green; `core` fails to compile if it touches the DOM; the enterprise build contains no MuPDF code.
 2. **Test corpus and leak checker.** A generator writes a German and English fixture folder in every format, with names from held-out lists and a ground-truth file per document. The leak checker extracts the text of any output folder and counts planted values that survived. *Check:* the checker reports every planted value against a masker that changes nothing, and none against one that blanks every character.
 3. **Probes that could change the architecture.** Each is a script with a stored result.
-   - *Model:* OpenAI Privacy Filter on the labelled German and English set, in Chromium with WebGPU and with WASM. *Check:* recall per type and tokens per second are recorded. If German recall for people falls clearly short, OpenMed's German model becomes the default before step 4.
+   - *Model:* the default model on the labelled German and English set, in Node and in Chromium with WASM. *Check:* recall per type and tokens per second are recorded. Done: the OpenAI model fell short on German and was replaced by bardsai's EU PII model.
    - *Writing:* Playwright on the Windows runner, Defender on, writes 10,000 small files through the File System Access API. *Check:* files per second is recorded. If it is too slow for 20 GB, the desktop build moves up.
 4. **First usable tool: text formats, end to end.**
    - `core`: register, variants, the two name maps, matcher, dictionary screen, rounding, restore file.
@@ -465,7 +467,7 @@ Three reviews: the staff engineer's review of draft 1, an independent second opi
 | Cut the format list in half | Not taken. All formats stay, including .msg and PDF. Every handler passes the same gate instead |
 | "Leave every other byte alone" leaks through thumbnails, custom properties, template paths, transport headers, cached values, older PDF revisions | Taken. Part policy per format; unknown parts fail the file and are named in the report |
 | The design fails open | Taken. When unsure, mask; the check renders placeholders; Basic is labelled honestly |
-| Why not the OpenAI model? Companies can be found with rules and are not personal data | Taken. OpenAI Privacy Filter is the default; companies come from rules; the bake-off shrinks to a German recall probe with a named fallback |
+| Why not the OpenAI model? Companies can be found with rules and are not personal data | Taken, then revised: the German probe showed the OpenAI model short on German, so bardsai's EU PII model is the default; it also labels companies, which the rules check |
 | 20 questions suit large folders only | Taken. Questions only for uncertain and frequent names; usually none to five; skippable; limits in Advanced |
 | Let users choose what to hunt for, and set thresholds | Taken. "What to mask" checkboxes; Advanced settings for thresholds |
 | Amounts: keep by default | Taken. Kept by default; rounding when selected. Scaling was cut earlier |
@@ -491,7 +493,7 @@ Three reviews: the staff engineer's review of draft 1, an independent second opi
 | D3 | What to mask | People with emails and phones, companies, addresses, bank and ID numbers on; amounts off (rounded when on); codenames only when the user lists them |
 | D4 | Questions | Only uncertain names with at least 3 mentions, at most 20, skippable |
 | D5 | Detection | Thorough recommended; the model downloads in its own step, only on click; Basic labelled "names in running text can remain" |
-| D6 | Model | OpenAI Privacy Filter; OpenMed German PII as fallback if the German probe fails |
+| D6 | Model | bardsai EU PII model (int8, WebAssembly); it replaced OpenAI Privacy Filter after the German probe |
 | D7 | Formats in v1 | All listed above, including .msg written back as .msg and PDF with true redaction |
 | D8 | Restore file | On by default, separate browser download, password optional; AES-256-GCM with PBKDF2-SHA-256 at 600,000 iterations |
 | D9 | Licences | `core` and web app Apache-2.0; PDF plugin AGPL-3.0; Apache enterprise build without PDF; ask Artifex for a quote before the first enterprise wants PDF self-hosted |
@@ -512,7 +514,8 @@ Three reviews: the staff engineer's review of draft 1, an independent second opi
 
 Checked on 9 December 2026. Self-reported model scores are marked as such above.
 
-- OpenAI Privacy Filter: https://huggingface.co/openai/privacy-filter, https://openai.com/index/introducing-openai-privacy-filter/
+- bardsai EU PII model: https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3
+- OpenAI Privacy Filter (the first default): https://huggingface.co/openai/privacy-filter
 - Browser demo: https://github.com/montevive/openai-privacy-filter
 - OpenMed German PII model: https://huggingface.co/OpenMed/OpenMed-PII-German-BigMed-Large-278M-v1
 - transformers.js v4: https://huggingface.co/blog/transformersjs-v4; WebGPU embedding benchmark: https://huggingface.co/spaces/Xenova/webgpu-embedding-benchmark/discussions/4
