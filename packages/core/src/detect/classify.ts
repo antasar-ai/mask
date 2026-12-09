@@ -185,6 +185,9 @@ function addModelOrg(scanner: Scanner, surface: string, ctx: Context, score: num
   const words = surface.split(/\s+/).map((w) => w.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '')).filter(Boolean);
   const legal = words.length > 1 && lex.isLegalForm(words[words.length - 1]!) ? words.pop() : undefined;
   const distinctive = words.filter((w) => /^\p{Lu}\p{L}/u.test(w) && !w.endsWith('.') && !lex.isOrdinary(w) && !lex.isNeverMask(w) && !lex.isCity(w) && !lex.isLegalForm(w) && !(w.length <= 4 && w === w.toUpperCase()));
+  // "Middendorf-Hüls's team": a person the text names, not a company
+  const known = (w: string) => w.split('-').every((p) => scanner.reg.last.has(nameKey(p)) || scanner.reg.first.has(nameKey(p)));
+  if (!legal && distinctive.every((w) => known(w) || known(w.replace(/(?:['’]s?|s)$/u, '')))) return;
   if (distinctive.length) scanner.reg.addOrg(surface, distinctive, legal, 'model', score, ctx);
 }
 

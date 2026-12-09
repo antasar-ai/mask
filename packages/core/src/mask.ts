@@ -370,9 +370,10 @@ export class Masker {
           const k = nameKey(w);
           const to = this.lastMap.get(k) ?? this.firstMap.get(k);
           if (to) return matchCase(to, w);
-          const base = /s$/i.test(w) ? nameKey(w.slice(0, -1)) : undefined;
-          const gen = base && (this.lastMap.get(base) ?? this.firstMap.get(base));
-          return gen ? `${matchCase(gen, w.slice(0, -1))}s` : undefined;
+          // Petersens, Hüls's, Kloß': the genitive ending stays
+          const [, stem, ending] = /^(.+?)((?:['’]s?)|s)$/iu.exec(w) ?? [];
+          const gen = stem && (this.lastMap.get(nameKey(stem)) ?? this.firstMap.get(nameKey(stem)));
+          return gen ? `${matchCase(gen, stem)}${ending}` : undefined;
         };
         const sub = (s: string) =>
           this.opts.style === 'placeholder'
@@ -507,7 +508,11 @@ export class Masker {
       const marked = mark && this.opts.style === 'realistic' && MARKED_KINDS.has(rep.kind) && !(text.startsWith('[[', h.start - 2) && text.startsWith(']]', h.end));
       edits.push(marked ? { start: h.start, end, text: `[[${core}]]${tail}`, core, tail } : { start: h.start, end, text: core + tail });
     }
-    const out = [...edits, ...all].sort((a, b) => a.start - b.start).filter((e, i, arr) => i === 0 || e.start >= arr[i - 1]!.end);
+    const out = [...edits, ...all]
+      .sort((a, b) => a.start - b.start)
+      .filter((e, i, arr) => i === 0 || e.start >= arr[i - 1]!.end)
+      // a company whose words have no stand-in comes out as written: no edit
+      .filter((e) => text.slice(e.start, e.end) !== e.text);
     return mark ? mergeMarks(text, out) : out;
   }
 
