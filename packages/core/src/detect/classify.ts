@@ -1,6 +1,6 @@
 // After the scan: the model scores candidates in their contexts, then every open word gets a decision.
 
-import { parsePersonName } from './names.ts';
+import { isParticle, parsePersonName } from './names.ts';
 import type { Candidate, Scanner } from './scan.ts';
 import type { Register } from '../register.ts';
 import { nameKey } from '../text/normalize.ts';
@@ -105,14 +105,14 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex']): string | u
     if (!w) break;
     if (!out.length && HONORIFIC.test(w)) continue;
     if (LABEL.test(w) || lex.isNeverMask(w) || (lex.isCity(w) && !lex.isLexiconName(w))) break;
-    const particle = out.length > 0 && /^(von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)$/i.test(w);
+    const particle = out.length > 0 && isParticle(w);
     const shortCaps = w.length <= 4 && w === w.toUpperCase() && !lex.isLexiconName(w); // TPL, PMO, KM
     const nameLike = /^\p{Lu}/u.test(w) && !shortCaps && (lex.isLexiconName(w.replace(/s$/, '')) || !lex.isOrdinary(w));
     if (!particle && !nameLike) break;
     out.push(w.replace(/\.$/, ''));
     if (w !== word || (raw !== w && /[,;:!?)]$/.test(raw))) break;
   }
-  while (out.length && /^(von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)$/i.test(out[out.length - 1]!)) out.pop();
+  while (out.length && isParticle(out[out.length - 1]!)) out.pop();
   return out.length && out.length <= 4 ? out.join(' ') : undefined;
 }
 

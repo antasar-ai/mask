@@ -46,6 +46,8 @@ export class Lexicon {
   private never = new Set<string>();
   /** Never-mask terms of several parts (Go-Live, Microsoft Teams, SAP R/3): no part of them is a name. */
   readonly neverPhrases: string[];
+  /** Words of never-mask terms written in camel case (DevOps, SharePoint, iPhone), lowercased: file names are not split inside them. */
+  readonly camelWords: string[];
   private industry = new Set<string>();
   private freemail = new Set<string>();
   private roles = new Set<string>();
@@ -74,6 +76,9 @@ export class Lexicon {
     for (const c of data.cities) this.cities.add(nameKey(c));
     for (const n of data.neverMask) this.never.add(n.trim().toLowerCase());
     this.neverPhrases = data.neverMask.map((n) => n.trim()).filter((n) => /[^\p{L}\p{N}]/u.test(n));
+    const camel = new Set<string>();
+    for (const n of data.neverMask) for (const w of n.split(/[^\p{L}\p{N}]+/u)) if (/\p{Ll}\p{Lu}/u.test(w)) camel.add(w.toLowerCase());
+    this.camelWords = [...camel];
     for (const w of data.industryWords) this.industry.add(w.toLowerCase());
     for (const d of data.freemail) this.freemail.add(d.toLowerCase());
     for (const r of data.roleMailboxes) this.roles.add(r.toLowerCase());

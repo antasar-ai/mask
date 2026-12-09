@@ -96,8 +96,11 @@ function loadModel(): Promise<NerModel | undefined> {
 
 const jobFile = (f: InputFile): JobFile => ({ path: f.path, size: f.file.size, read: async () => new Uint8Array(await f.file.arrayBuffer()) });
 
-async function previousEntries(r?: RestoreInput) {
-  return r ? (await readRestoreFile(new Uint8Array(r.bytes), r.password || undefined)).entries : undefined;
+/** An earlier job's restore file: its substitutes and seed, so the same people get the same names again. */
+async function previousJob(r?: RestoreInput) {
+  if (!r) return {};
+  const data = await readRestoreFile(new Uint8Array(r.bytes), r.password || undefined);
+  return { previous: data.entries, previousSeed: data.seed };
 }
 
 async function scan(files: InputFile[], options: Partial<JobOptions>, previous?: RestoreInput) {
@@ -106,7 +109,7 @@ async function scan(files: InputFile[], options: Partial<JobOptions>, previous?:
   const starting = options.detection === 'basic' ? Promise.resolve(undefined) : loadModel();
   starting.catch(() => undefined);
   inputs = new Map(files.map((f) => [f.path, f]));
-  job = new MaskJob(lexicon!, registry!, { ...options, previous: await previousEntries(previous) });
+  job = new MaskJob(lexicon!, registry!, { ...options, ...(await previousJob(previous)) });
   let last = 0;
   for (let i = 0; i < files.length; i++) {
     if (Date.now() - last > 100) (last = Date.now()), post({ type: 'progress', phase: 'read', done: i, total: files.length, detail: files[i]!.path });

@@ -5,10 +5,12 @@
 import * as CFB from 'cfb';
 import { unzipSync } from 'fflate';
 import { decodeBytes, extOf } from './formats/encoding.ts';
+import { BINARY_EXT } from './formats/media.ts';
 import { decodeEntities } from './formats/xml.ts';
+import { ZIP_LIMITS } from './formats/zipio.ts';
 import type { Register } from './register.ts';
 import { Matcher } from './text/matcher.ts';
-import { spellings } from './text/normalize.ts';
+import { nameKey, spellings } from './text/normalize.ts';
 import type { MaskGroup } from './types.ts';
 
 export interface SweepLeak {
@@ -16,21 +18,18 @@ export interface SweepLeak {
   text: string;
 }
 
-const BINARY_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'tif', 'tiff', 'emf', 'wmf', 'bin', 'wdp', 'jfif', 'webp', 'ttf', 'otf', 'odttf', 'fntdata', 'mp4', 'wav', 'mp3']);
-
-const cache = new WeakMap<Register, { size: number; matcher: Matcher<string> }>();
-const protectors = new WeakMap<Register, Matcher<string>>();
-
-function protectorOf(reg: Register): Matcher<string> {
-  let p = protectors.get(reg);
-  if (!p) protectors.set(reg, (p = new Matcher(reg.lex.neverPhrases.map((t) => ({ text: t, caseSensitive: false, value: t })))));
-  return p;
+/** What the sweep searches for, and the phrases it never reports ("Live" in "Go-Live"). */
+export interface SweepMatchers {
+  leaks: Matcher<string>;
+  protector: Matcher<string>;
 }
 
-function strongMatcher(reg: Register, groups: Record<MaskGroup, boolean>): Matcher<string> {
-  const size = reg.first.size + reg.last.size + reg.orgs.size + reg.pairs.size;
-  const hit = cache.get(reg);
-  if (hit && hit.size === size) return hit.matcher;
+/**
+ * Strong variants of what is masked: surnames that are no ordinary word, pairs with a masked part,
+ * distinctive company words, and the literals the masker replaces (phones, IDs, IBANs, secrets, dates).
+ * It depends on decisions and groups, so the masker builds it once, next to its own matcher.
+ */
+export function leakMatcher(reg: Register, groups: Record<MaskGroup, boolean>): Matcher<string> {
   const pats: { text: string; caseSensitive: boolean; value: string }[] = [];
   const lex = reg.lex;
   if (groups.person) {
@@ -38,7 +37,14 @@ function strongMatcher(reg: Register, groups: Record<MaskGroup, boolean>): Match
       if (t.ambiguous || t.text.length < 4 || t.decision === 'ask') continue;
       for (const s of spellings(t.text)) pats.push({ text: s, caseSensitive: false, value: t.text });
     }
-    for (const p of reg.pairs.values()) for (const f of spellings(p.first)) for (const l of spellings(p.last)) pats.push({ text: `${f} ${l}`, caseSensitive: false, value: `${p.first} ${p.last}` });
+    const masked = (m: Map<string, { decision: string }>, k: string) => {
+      const t = m.get(nameKey(k));
+      return !!t && t.decision !== 'keep';
+    };
+    for (const p of reg.pairs.values()) {
+      if (!masked(reg.first, p.first) && !masked(reg.last, p.last)) continue;
+      for (const f of spellings(p.first)) for (const l of spellings(p.last)) pats.push({ text: `${f} ${l}`, caseSensitive: false, value: `${p.first} ${p.last}` });
+    }
   }
   if (groups.org) {
     for (const o of reg.activeOrgs()) for (const d of o.distinctive) {
@@ -46,13 +52,15 @@ function strongMatcher(reg: Register, groups: Record<MaskGroup, boolean>): Match
       pats.push({ text: d, caseSensitive: false, value: d });
     }
   }
-  const matcher = new Matcher(pats);
-  cache.set(reg, { size, matcher });
-  return matcher;
+  for (const l of reg.maskedLiterals(groups)) pats.push({ text: l.text, caseSensitive: false, value: l.text });
+  return new Matcher(pats);
 }
 
-export function rawSweep(bytes: Uint8Array, reg: Register, groups: Record<MaskGroup, boolean>): SweepLeak[] {
-  const m = strongMatcher(reg, groups);
+export function protectorFor(reg: Register): Matcher<string> {
+  return new Matcher(reg.lex.neverPhrases.map((t) => ({ text: t, caseSensitive: false, value: t })));
+}
+
+export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatchers): SweepLeak[] {
   if (!m.size) return [];
   const leaks: SweepLeak[] = [];
   const scan = (part: string, data: Uint8Array, depth: number) => {
@@ -60,7 +68,8 @@ export function rawSweep(bytes: Uint8Array, reg: Register, groups: Record<MaskGr
     if (data[0] === 0x50 && data[1] === 0x4b && data[2] === 0x03 && data[3] === 0x04) {
       let entries: Record<string, Uint8Array>;
       try {
-        entries = unzipSync(data);
+        // media and fonts are never inflated
+        entries = unzipSync(data, { filter: (f) => !BINARY_EXT.has(extOf(f.name)) && f.originalSize <= ZIP_LIMITS.maxTotal });
       } catch {
         return;
       }
@@ -89,11 +98,13 @@ export function rawSweep(bytes: Uint8Array, reg: Register, groups: Record<MaskGr
     const t = markupText(decodeBytes(data.length > 64 * 1024 * 1024 ? data.subarray(0, 64 * 1024 * 1024) : data).text);
     check(part, t.includes('&') ? decodeEntities(t) : t);
   };
-  const protector = protectorOf(reg);
+  const digit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
   const check = (part: string, text: string) => {
     const kept = protector.size ? protector.find(text) : [];
     for (const h of m.find(text)) {
       if (kept.some((k) => k.start <= h.start && h.end <= k.end)) continue; // "Live" in "Go-Live"
+      // a number inside a longer number is another number: 471100 in 14711009
+      if ((digit(text[h.start]) && digit(text[h.start - 1])) || (digit(text[h.end - 1]) && digit(text[h.end]))) continue;
       leaks.push({ part, text: h.pattern.value });
       if (leaks.length > 20) return;
     }

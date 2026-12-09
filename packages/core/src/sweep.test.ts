@@ -2,7 +2,10 @@ import { zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { utf8 } from './formats/encoding.ts';
 import { Register } from './register.ts';
-import { markupText, rawSweep } from './sweep.ts';
+import { leakMatcher, markupText, protectorFor, rawSweep as sweepWith } from './sweep.ts';
+import type { MaskGroup } from './types.ts';
+
+const rawSweep = (bytes: Uint8Array, reg: Register, g: Record<MaskGroup, boolean>) => sweepWith(bytes, { leaks: leakMatcher(reg, g), protector: protectorFor(reg) });
 import { testLexicon } from './testing.ts';
 
 const groups = { person: true, org: true, address: true, ids: true, amount: false };
@@ -31,6 +34,28 @@ describe('raw sweep', () => {
     const rels = '<?xml version="1.0"?><Relationships><Relationship Id="rId1" Type="http://x/footer" Target="footer1.xml"/><Relationship Id="rId2" Target="mailto:anna@footer.de" TargetMode="External"/></Relationships>';
     const zip = zipSync({ '[Content_Types].xml': utf8(types), 'word/_rels/document.xml.rels': utf8(rels) });
     expect(rawSweep(zip, register('Footer'), groups).map((l) => l.part)).toEqual(['/word/_rels/document.xml.rels']);
+  });
+
+  it('does not inflate media entries, so a broken picture does not hide a leak', () => {
+    const z = zipSync({ 'word/media/image1.png': new Uint8Array(300).fill(7), 'word/document.xml': utf8('<w:t>Lehmann</w:t>') }, { level: 6 });
+    // give the picture an unknown compression method in both headers
+    z[8] = 99;
+    const cd = z.findIndex((_, i) => z[i] === 0x50 && z[i + 1] === 0x4b && z[i + 2] === 1 && z[i + 3] === 2);
+    z[cd + 10] = 99;
+    expect(rawSweep(z, register('Lehmann'), groups).map((l) => l.text)).toEqual(['Lehmann']);
+  });
+
+  it('follows decisions: a kept pair is not searched, a masker builds its matcher once', async () => {
+    const reg = new Register(testLexicon());
+    reg.addName('Anna', 'Lehmann', 'field', 0.95);
+    const pair = utf8('<p>Anna Lehmann</p>');
+    expect(rawSweep(pair, reg, groups).map((l) => l.text)).toContain('Anna Lehmann');
+    reg.first.get('anna')!.decision = 'keep';
+    reg.last.get('lehmann')!.decision = 'keep';
+    expect(rawSweep(pair, reg, groups)).toEqual([]);
+    const { Masker } = await import('./mask.ts');
+    const m = new Masker(reg, { groups, style: 'realistic', keepFirstNames: false, customWords: [] }, 's');
+    expect(m.sweep.leaks).toBe(m.sweep.leaks);
   });
 
   it('keeps escaped angle brackets in text as text', () => {

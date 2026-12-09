@@ -33,6 +33,24 @@ const LOOSE_ID_CUE = /(?:steuer-?id|steuernummer|sozialversicherungs|sv-?nr|pers
 
 const SECRET_RE = /(?:passwor[dt]|kennwort|pwd|pin|api[-_ ]?key|token|secret|zugangsdaten)\s*[:=]\s*(\S{4,})/gi;
 
+// Jira and Azure DevOps user identifiers. Group 1 is the identifier; the markup around it stays.
+const UUID = String.raw`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`;
+const TRACKER_IDS: RegExp[] = [
+  // Jira mentions: [~accountid:557058:f581…], [~jdoe]
+  /\[~(?:accountid:)?([^\]\s]{2,80})\]/dgi,
+  // Jira Cloud account IDs: 557058:f58131cb-…, also inside avatar URLs and "date;accountId;text" comment cells
+  new RegExp(String.raw`(?<![\p{L}\p{N}])([0-9a-f]{6}:${UUID})(?![\p{L}\p{N}])`, 'dgiu'),
+  // Jira Server / Data Center user keys
+  /(?<![\p{L}\p{N}])(JIRAUSER\d+)(?![\p{L}\p{N}])/dgu,
+  // user IDs in URLs: ?accountId=…, ?ownerId=jdoe, ?username=jdoe
+  /[?&](?:accountId|ownerId|username|userKey|userId)=([^&\s"'<>#]{2,80})/dgi,
+  // Azure DevOps subject descriptors and identity URLs: aad.MDAw…, /MemberAvatars/aad.…, /Identities/<guid>
+  /(?<![\p{L}\p{N}])((?:aad|aadgp|msa|vssgp|svc|s2s|bnd|imp)\.[A-Za-z0-9_-]{16,})/dgu,
+  /\/(?:Identities|MemberAvatars)\/([^/?\s"'<>#]{8,})/dgi,
+  // Azure DevOps mentions in HTML: data-vss-mention="version:2.0,<guid>"
+  new RegExp(String.raw`data-vss-mention=["']?version:[\d.]+,(${UUID})`, 'dgi'),
+];
+
 export function findPatterns(text: string): PatternHit[] {
   const hits: PatternHit[] = [];
   for (const m of text.matchAll(EMAIL_RE)) hits.push({ type: 'email', start: m.index, end: m.index + m[0].length, text: m[0] });
@@ -61,6 +79,16 @@ export function findPatterns(text: string): PatternHit[] {
     const v = m[1]!;
     const start = m.index + m[0].length - v.length;
     hits.push({ type: 'secret', start, end: start + v.length, text: v });
+  }
+  if (/[~=/:.]|JIRAUSER/.test(text)) {
+    for (const re of TRACKER_IDS) {
+      for (const m of text.matchAll(re)) {
+        const [start, end] = m.indices![1]!;
+        // an ID that is already a placeholder stays: [~[id]] after masking
+        if (/[[\]]/.test(m[1]!)) continue;
+        hits.push({ type: 'id', start, end, text: m[1]! });
+      }
+    }
   }
   return resolveOverlaps(hits);
 }

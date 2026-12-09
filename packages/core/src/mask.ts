@@ -1,8 +1,12 @@
 // Pass 2: context-free replacement. Two global name maps, one company map, fixed rules for the rest.
 
+import { cueValue, fieldCue, trackerIdField } from './detect/cues.ts';
+import { isParticle } from './detect/names.ts';
 import { findPatterns, splitEmail } from './detect/patterns.ts';
+import { monthsInDates } from './detect/scan.ts';
 import type { Lexicon } from './lexicon.ts';
-import type { Register } from './register.ts';
+import { PLACEHOLDER_GROUP, type Register } from './register.ts';
+import { leakMatcher, type SweepMatchers } from './sweep.ts';
 import { fold, Matcher, type Hit } from './text/matcher.ts';
 import { dropSpecial, foldUmlauts, matchCase, nameKey, spellings, stripDiacritics } from './text/normalize.ts';
 import type { Edit, MaskGroup, Rewrite } from './types.ts';
@@ -22,7 +26,8 @@ export interface RestoreEntry {
 }
 
 interface Rep {
-  kind: 'first' | 'last' | 'name' | 'org' | 'domain' | 'street' | 'custom' | 'initials';
+  /** literal: a phone, ID, IBAN, secret or birth date from the register, replaced by [phone], [id], … */
+  kind: 'first' | 'last' | 'name' | 'org' | 'domain' | 'street' | 'custom' | 'initials' | 'literal';
   to: string;
   ambiguous: boolean;
   /** Initials that are also an abbreviation (KG, ML): only in brackets, alone in a cell, or before a colon at a line start. */
@@ -49,10 +54,10 @@ export class Masker {
   /** AK → LT: initials of people, and initials seen in Kürzel or owner columns. */
   readonly initialsMap = new Map<string, string>();
   private matcher: Matcher<Rep>;
-  private readonly protector: Matcher<string>;
+  readonly protector: Matcher<string>;
   private placeholderOf = new Map<string, string>(); // token key → Person_001
-  readonly counts: Record<string, number> = {};
   private seed: number;
+  private leakCache?: Matcher<string>;
 
   constructor(reg: Register, opts: MaskOptions, seed: string, previous?: RestoreEntry[]) {
     this.reg = reg;
@@ -62,6 +67,12 @@ export class Masker {
     this.assign(previous ?? []);
     this.matcher = new Matcher(this.patterns());
     this.protector = new Matcher(this.lex.neverPhrases.map((t) => ({ text: t, caseSensitive: false, value: t })));
+  }
+
+  /** What the raw sweep searches for in written files: built once per masker, so it follows decisions and groups. */
+  get sweep(): SweepMatchers {
+    this.leakCache ??= leakMatcher(this.reg, this.opts.groups);
+    return { leaks: this.leakCache, protector: this.protector };
   }
 
   // ---- substitutes ------------------------------------------------------------------------------------------
@@ -262,6 +273,9 @@ export class Masker {
         }
       }
     }
+    // phones, IDs, IBANs, secrets and birth dates found by the model, by context or in a cued column:
+    // replaced wherever they occur, not only where a pattern sees them again
+    for (const lit of this.reg.maskedLiterals(g)) add([lit.text], { kind: 'literal', to: `[${lit.type}]`, ambiguous: false });
     if (g.address) {
       for (const lit of this.reg.literals.values()) {
         if (lit.type !== 'address' || !lit.street || lit.decision === 'keep') continue;
@@ -278,9 +292,22 @@ export class Masker {
 
   /** The Rewrite handed to format handlers in write mode. */
   readonly rewrite: Rewrite = (seg) => {
+    const whole = this.cellPlaceholder(seg.text, seg.ctx.kind, seg.ctx.field);
+    if (whole) return [whole];
     const edits = this.edits(seg.text);
     return edits.length ? edits : undefined;
   };
+
+  /** A value under a staff-number, phone, birth-date or IBAN header, or a Jira/DevOps user ID field, is replaced whole. */
+  private cellPlaceholder(text: string, kind: string, field: string | undefined): Edit | undefined {
+    if (!field || (kind !== 'cell' && kind !== 'json-value' && kind !== 'attribute')) return undefined;
+    const g = this.opts.groups;
+    const cue = fieldCue(field);
+    const type = cue && cueValue(cue, text) ? cue : kind === 'json-value' && trackerIdField(field, text) ? 'id' : undefined;
+    if (!type || !g[PLACEHOLDER_GROUP[type]!]) return undefined;
+    const start = text.length - text.trimStart().length;
+    return { start, end: text.trimEnd().length, text: `[${type}]` };
+  }
 
   edits(text: string): Edit[] {
     if (!text || !/\p{L}|\d/u.test(text)) return [];
@@ -297,10 +324,15 @@ export class Masker {
     if (g.amount) fixed.push(...amountEdits(text));
     const folded = fold(text);
     const kept = this.protector.size ? this.protector.find(text, folded) : [];
+    let months: Set<number> | undefined;
     const hits = this.matcher
       .find(text, folded)
       // "Live" may be someone's name, but not in "Go-Live"
       .filter((h) => !kept.some((k) => k.start <= h.start && h.end <= k.end))
+      // a literal number is not part of a longer number: 471100 in 14711009
+      .filter((h) => h.pattern.value.kind !== 'literal' || (!/[\p{L}\p{N}]/u.test(text[h.start - 1] ?? '') && !/[\p{L}\p{N}]/u.test(text[h.end] ?? '')))
+      // "Jan" in 25/Jan/26 is a month
+      .filter((h) => (h.pattern.value.kind !== 'first' && h.pattern.value.kind !== 'last') || h.end - h.start > 4 || !(months ??= monthsInDates(text)).has(h.start))
       .filter((h) =>
         h.pattern.value.kind === 'initials'
           ? h.pattern.value.strict
@@ -309,17 +341,12 @@ export class Masker {
           : !h.pattern.value.ambiguous || this.readsAsName(text, h),
       );
     const edits: Edit[] = [];
-    let fi = 0;
-    const all = [...fixed.sort((a, b) => a.start - b.start)];
+    const all = fixed.sort((a, b) => a.start - b.start);
     // fixed edits win over name hits that overlap them
     for (const h of hits) {
-      while (fi < all.length && all[fi]!.end <= h.start) fi++;
       if (all.some((f) => f.start < h.end && h.start < f.end)) continue;
-      const found = text.slice(h.start, h.end);
-      edits.push({ start: h.start, end: h.end, text: this.render(h.pattern.value, found) });
-      this.counts[h.pattern.value.kind] = (this.counts[h.pattern.value.kind] ?? 0) + 1;
+      edits.push({ start: h.start, end: h.end, text: this.render(h.pattern.value, text.slice(h.start, h.end)) });
     }
-    for (const f of all) this.counts.fixed = (this.counts.fixed ?? 0) + (f ? 1 : 0);
     return [...edits, ...all].sort((a, b) => a.start - b.start).filter((e, i, arr) => i === 0 || e.start >= arr[i - 1]!.end);
   }
 
@@ -334,7 +361,7 @@ export class Masker {
   }
 
   private render(rep: Rep, found: string): string {
-    if (rep.kind === 'initials') return rep.to;
+    if (rep.kind === 'initials' || rep.kind === 'literal') return rep.to;
     let to = rep.to;
     // genitive: Müllers → Beckers
     if ((rep.kind === 'first' || rep.kind === 'last') && /s$/i.test(found) && !/s$/i.test(rep.to) && found.length > 2) {
@@ -383,8 +410,9 @@ export class Masker {
   /** van Loon → van Moorbach, Middendorf-Hüls → Felsberg-Quellmann. Undefined if a part has no substitute. */
   private subSurname(whole: string): string | undefined {
     let ok = true;
-    const to = whole.replace(/[\p{L}\p{M}'’]+/gu, (w) => {
-      if (/^(von|van|de|der|den|zu|zum|zur|vom|di|da|del|della|la|le|ten|ter|dos|du)$/i.test(w)) return w;
+    const to = whole.replace(/[\p{L}\p{M}'’]+/gu, (w, at: number) => {
+      // a particle is never the last word: "Priya Das" has a surname, "van Loon" a particle
+      if (isParticle(w) && at + w.length < whole.length) return w;
       const sub = this.lastMap.get(nameKey(w));
       if (!sub) ok = false;
       return sub ?? w;

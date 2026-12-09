@@ -3,11 +3,13 @@
 import { classifyCandidates, classifyFullText, decide, type NerModel } from './detect/classify.ts';
 import { Scanner } from './detect/scan.ts';
 import { HandlerRegistry } from './formats/registry.ts';
-import { extOf } from './formats/encoding.ts';
+import { extOf, utf8 } from './formats/encoding.ts';
+import { IMAGE_EXT, isSystemFile, VIDEO_EXT } from './formats/media.ts';
 import type { Lexicon } from './lexicon.ts';
 import { Masker, type MaskOptions, type RestoreEntry } from './mask.ts';
 import { Register, type Context, type Decision } from './register.ts';
 import type { RestoreData } from './restore.ts';
+import { splitCamel } from './detect/names.ts';
 import { rawSweep } from './sweep.ts';
 import { SkipFileError, UnsupportedPartError, type Edit, type FileIssue, type MaskGroup, type Rewrite, type Segment } from './types.ts';
 
@@ -31,7 +33,11 @@ export interface JobOptions {
   threshold: number;
   /** Thorough mode: capitalised words in no list and no dictionary, with no model score. */
   unknownWords: 'keep' | 'uncertain';
-  seed: string;
+  /** Seed for picking substitutes. Default: a new random seed per job, so the same real name does not
+   * get the same substitute in everyone's output (which would let anyone confirm an identity). */
+  seed?: string;
+  /** The seed of the restore file given in previous: a follow-up job gives everyone the same substitutes. */
+  previousSeed?: string;
   /** Files above this size are skipped and reported. */
   maxFileSize: number;
   /** Run the model over all running text when the job has less text than this (characters). */
@@ -51,12 +57,11 @@ export const DEFAULT_OPTIONS: JobOptions = {
   minMentions: 3,
   threshold: 0.3,
   unknownWords: 'uncertain',
-  seed: 'antasar',
   maxFileSize: 512 * 1024 * 1024,
   fullTextBudget: 2_000_000,
 };
 
-export type SkipReason = 'image' | 'video' | 'unsupported' | 'too-large' | 'encrypted' | 'macros' | 'scanned' | 'zip-password' | 'unsafe' | 'error' | string;
+export type SkipReason = 'image' | 'video' | 'system' | 'unsupported' | 'too-large' | 'encrypted' | 'macros' | 'scanned' | 'zip-password' | 'unsafe' | 'error' | string;
 
 export interface FileResult {
   path: string;
@@ -97,8 +102,6 @@ export interface Question {
   modelScore?: number;
 }
 
-const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'tif', 'tiff', 'webp', 'heic', 'ico', 'emf', 'wmf']);
-const VIDEO = new Set(['mp4', 'mov', 'avi', 'mkv', 'wmv', 'mp3', 'wav', 'm4a', 'webm']);
 
 export class MaskJob {
   readonly lex: Lexicon;
@@ -107,12 +110,17 @@ export class MaskJob {
   readonly reg: Register;
   readonly scanner: Scanner;
   readonly files = new Map<string, FileResult>();
+  /** The seed in use: previousSeed, else options.seed, else random. Written into the restore file. */
+  readonly seed: string;
   private masker?: Masker;
+  /** Folders already scanned: a folder over 5,000 files is one mention, not 5,000. */
+  private readonly scannedFolders = new Set<string>();
 
   constructor(lex: Lexicon, handlers: HandlerRegistry, options: Partial<JobOptions> = {}) {
     this.lex = lex;
     this.handlers = handlers;
     this.options = { ...DEFAULT_OPTIONS, ...options, groups: { ...DEFAULT_OPTIONS.groups, ...options.groups } };
+    this.seed = this.options.previousSeed || this.options.seed || randomSeed();
     this.reg = new Register(lex);
     for (const w of this.options.neverMask) this.reg.keepWord(w);
     this.scanner = new Scanner(this.reg, this.options.fullTextBudget);
@@ -121,8 +129,9 @@ export class MaskJob {
   /** Skip decision that needs no reading: images, video, size. */
   precheck(path: string, size: number): FileResult | undefined {
     const ext = extOf(path);
-    if (IMAGE.has(ext)) return this.skip(path, 'image');
-    if (VIDEO.has(ext)) return this.skip(path, 'video');
+    if (isSystemFile(path)) return this.skip(path, 'system');
+    if (IMAGE_EXT.has(ext)) return this.skip(path, 'image');
+    if (VIDEO_EXT.has(ext)) return this.skip(path, 'video');
     if (size > this.options.maxFileSize) return this.skip(path, 'too-large');
     return undefined;
   }
@@ -136,7 +145,15 @@ export class MaskJob {
   async scanFile(file: JobFile): Promise<FileResult> {
     const pre = this.precheck(file.path, file.size);
     if (pre) return pre;
-    for (const part of file.path.split('/')) this.scanner.fileName(part, file.path);
+    const parts = file.path.split('/');
+    parts.forEach((part, i) => {
+      if (i < parts.length - 1) {
+        const folder = parts.slice(0, i + 1).join('/');
+        if (this.scannedFolders.has(folder)) return;
+        this.scannedFolders.add(folder);
+      }
+      this.scanner.fileName(part, file.path);
+    });
     const bytes = await file.read();
     const h = this.handlers.find(file.path, bytes);
     if (!h) return this.skip(file.path, 'unsupported');
@@ -206,7 +223,7 @@ export class MaskJob {
   getMasker(): Masker {
     if (!this.masker) {
       const opts: MaskOptions = { groups: this.options.groups, style: this.options.style, keepFirstNames: this.options.keepFirstNames, customWords: this.options.customWords };
-      this.masker = new Masker(this.reg, opts, this.options.seed, this.options.previous);
+      this.masker = new Masker(this.reg, opts, this.seed, this.options.previous);
     }
     return this.masker;
   }
@@ -219,14 +236,18 @@ export class MaskJob {
       .map((part) => {
         const dot = part.lastIndexOf('.');
         const [base, ext] = dot > 0 ? [part.slice(0, dot), part.slice(dot)] : [part, ''];
-        // file names use _ as a separator: find names on a copy with spaces (same length, same
-        // offsets), then apply the edits to the original so every _ stays where it was
-        const spaced = base.replace(/_/g, ' ');
+        // file names use _ as a separator and glue words (ProtokollMueller): find names on a copy with
+        // spaces, as the scan does, then apply the edits to the original so its separators stay
+        const { text: spaced, from } = spacedName(base, this.lex);
         let back = '';
         let at = 0;
         for (const e of m.edits(spaced)) {
-          back += base.slice(at, e.start) + (base.slice(e.start, e.end).includes('_') ? e.text.replace(/ /g, '_') : e.text);
-          at = e.end;
+          const s = from[e.start]!;
+          const t = from[e.end]!;
+          if (s < at) continue;
+          const orig = base.slice(s, t);
+          back += base.slice(at, s) + (orig.includes('_') ? e.text.replace(/ /g, '_') : orig.includes(' ') ? e.text : e.text.replace(/ /g, ''));
+          at = t;
         }
         back += base.slice(at);
         return (back + ext).replace(/[\\/:*?"<>|]/g, '_');
@@ -286,8 +307,11 @@ export class MaskJob {
         return undefined;
       }, () => {}));
       if (left) throw new SkipFileError('unsafe', `${left} replacements did not reach the file (${where.join(', ')})`);
-      const leaks = rawSweep(out, this.reg, this.options.groups);
+      const leaks = rawSweep(out, m.sweep);
       if (leaks.length) throw new SkipFileError('unsafe', `found again in the written file: ${leaks.length} names (${leaks.slice(0, 3).map((l) => `${l.text} in ${l.part}`).join(', ')})`);
+      // the output path is searched the same way: a name glued into a folder or file name
+      const inPath = rawSweep(utf8(this.outPath(file.path)), m.sweep);
+      if (inPath.length) throw new SkipFileError('unsafe', `found again in the output path: ${inPath.map((l) => l.text).join(', ')}`);
     } catch (e) {
       this.skip(file.path, ...this.reasonOf(e), issues);
       return null;
@@ -298,7 +322,7 @@ export class MaskJob {
   }
 
   restoreData(): RestoreData {
-    return { format: 'antasar-restore', version: 1, created: new Date().toISOString(), seed: this.options.seed, style: this.options.style, entries: this.getMasker().restoreEntries() };
+    return { format: 'antasar-restore', version: 1, created: new Date().toISOString(), seed: this.seed, style: this.options.style, entries: this.getMasker().restoreEntries() };
   }
 
   /** Everything found, with what it becomes, most mentioned first: the table behind "See all entries". */
@@ -382,5 +406,24 @@ export class MaskJob {
       literals: [...this.reg.literals.values()].reduce<Record<string, number>>((acc, l) => ((acc[l.type] = (acc[l.type] ?? 0) + 1), acc), {}),
     };
   }
+}
+
+/** A file name as the scan reads it: _ as spaces, glued words split (ProtokollMueller). from[i] is the
+ * offset in the original for each offset of the copy (an inserted space maps to the letter after it). */
+function spacedName(base: string, lex: Lexicon): { text: string; from: number[] } {
+  const under = base.replace(/_/g, ' ');
+  const text = splitCamel(under, lex);
+  const from: number[] = [];
+  let j = 0;
+  for (let i = 0; i < text.length; i++) {
+    from.push(j);
+    if (text[i] === under[j]) j++;
+  }
+  from.push(j);
+  return { text, from };
+}
+
+function randomSeed(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 

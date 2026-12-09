@@ -205,6 +205,18 @@ export class Ctx {
     return this.mark({ type: 'id', entity: v, value: v, label: null });
   }
 
+  /** Random digits and hex letters of an ID; a perfect-mask corpus gets other ones in every place. */
+  scramble(v: string): string {
+    if (!this.cast.shiftNumbers) return v;
+    return v.replace(/[0-9a-f]/g, (x) => (/\d/.test(x) ? String((Number(x) + 3) % 10) : 'bcdefa'['abcdef'.indexOf(x)]!));
+  }
+
+  /** An identifier planted as type id; its random part goes through scramble(). */
+  id(prefix: string, random: string, suffix = ''): string {
+    const v = `${prefix}${this.scramble(random)}${suffix}`;
+    return this.mark({ type: 'id', entity: v, value: v, label: null });
+  }
+
   keep(s: string): string {
     this.file?.keep.push(s);
     return s;
