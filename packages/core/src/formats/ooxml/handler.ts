@@ -11,6 +11,7 @@ import type { Unit, XmlPart } from './xmlpart.ts';
 import { IMAGE_EXT } from '../media.ts';
 import { stripImageMetadata } from '../imagemeta.ts';
 import { isCompoundFile, isZip } from './zip.ts';
+import { legacyOfficeKind } from '../legacy.ts';
 
 export type PartProcessor = (px: XmlPart, pkg: OoxmlPackage, ctx: HandlerContext) => Unit[];
 
@@ -52,7 +53,7 @@ export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
       return head.length < 8 || isZip(head) || isCompoundFile(head);
     },
     async process(input, ctx) {
-      const pkg = openPackage(input);
+      const pkg = openPackage(input, extOf(ctx.path));
       const plan = planParts(pkg, format.policy);
       applyDrops(pkg, plan);
       const rewrite = plan.filter((p) => p.rule.policy === 'rewrite' && pkg.has(p.name));
@@ -76,12 +77,15 @@ export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
   };
 }
 
-export function openPackage(input: Uint8Array): OoxmlPackage {
+export function openPackage(input: Uint8Array, ext: string): OoxmlPackage {
   if (isCompoundFile(input)) {
-    const encrypted = containsUtf16(input, 'EncryptedPackage');
+    if (containsUtf16(input, 'EncryptedPackage')) throw new SkipFileError('encrypted', 'The file is password-protected');
+    const kind = legacyOfficeKind(input);
     throw new SkipFileError(
-      encrypted ? 'encrypted' : 'unsupported',
-      encrypted ? 'The file is password-protected' : 'The file is an older binary Office file with an Open XML extension',
+      'unsupported',
+      kind
+        ? `The file is ${kind.what} (.${kind.ext}) named .${ext}: save it as .${kind.save} to mask it`
+        : 'The file is an older binary Office file with an Open XML extension',
     );
   }
   return new OoxmlPackage(input);
@@ -98,16 +102,32 @@ function containsUtf16(bytes: Uint8Array, s: string): boolean {
   return false;
 }
 
-/** Every part gets a rule, or the file fails. Macro parts skip the file. */
+/**
+ * Every part gets a rule, or the file fails. Macro parts skip the file. An entry without a rule that no
+ * relationship points to is no part of the document (Office never reads it): it is dropped.
+ */
 export function planParts(pkg: OoxmlPackage, policy: readonly PartRule[]): PlannedPart[] {
   const plan: PlannedPart[] = [];
+  let targets: Set<string> | undefined;
   for (const name of pkg.parts()) {
     if (isMacroPart(name)) throw new SkipFileError('macros', `The file contains macros (${name})`);
-    const rule = findRule(policy, name);
-    if (!rule) throw new UnsupportedPartError(name);
+    let rule = findRule(policy, name);
+    if (!rule) {
+      targets ??= relationshipTargets(pkg);
+      if (targets.has(name.toLowerCase())) throw new UnsupportedPartError(name);
+      rule = UNREFERENCED;
+    }
     plan.push({ name, rule });
   }
   return plan;
+}
+
+const UNREFERENCED: PartRule = { pattern: '', policy: 'drop', note: 'no relationship points to it' };
+
+function relationshipTargets(pkg: OoxmlPackage): Set<string> {
+  const out = new Set<string>();
+  for (const rels of pkg.relsParts()) for (const r of parseRels(pkg.xml(rels), sourceOfRels(rels))) if (!r.external && r.resolved) out.add(r.resolved.toLowerCase());
+  return out;
 }
 
 export function applyDrops(pkg: OoxmlPackage, plan: readonly PlannedPart[]): void {
@@ -116,15 +136,30 @@ export function applyDrops(pkg: OoxmlPackage, plan: readonly PlannedPart[]): voi
 }
 
 async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx: HandlerContext): Promise<void> {
+  let removed = 0;
   for (const p of plan) {
     if (p.rule.policy !== 'recurse' || !pkg.has(p.name)) continue;
     const bytes = pkg.bytes(p.name);
-    const out = await ctx.recurse(p.name, bytes);
+    let out: Uint8Array | null;
+    try {
+      out = await ctx.recurse(p.name, bytes);
+    } catch (e) {
+      // an embedded file its handler refuses (encrypted, macros, an older format) cannot be checked either
+      if (!p.rule.removable || !(e instanceof SkipFileError || e instanceof UnsupportedPartError)) throw e;
+      out = null;
+    }
     if (out === null) {
       if (IMAGE_EXT.has(extOf(p.name))) continue;
-      throw new UnsupportedPartError(p.name, 'embedded object that no handler can read');
+      if (!p.rule.removable) throw new UnsupportedPartError(p.name, 'embedded object that no handler can read');
+      pkg.dropPart(p.name);
+      removed++;
+      continue;
     }
     if (ctx.mode === 'write' && !sameBytes(out, bytes)) pkg.setBytes(p.name, out);
+  }
+  if (removed) {
+    const message = removed === 1 ? 'An embedded object was removed: it cannot be checked' : `${removed} embedded objects were removed: they cannot be checked`;
+    ctx.issue({ level: 'warn', code: 'embedded-removed', message });
   }
 }
 

@@ -97,7 +97,7 @@ const MESSAGE_ROLES: Record<number, Role> = {
   0x0076: { k: 'addr', field: 'Received-By', record: 'received-by' },
   0x5d07: { k: 'addr', field: 'Received-By', record: 'received-by' },
   0x0044: { k: 'seg', kind: 'mail-header', field: 'Received-By', record: 'rcvd-representing' },
-  0x0077: { k: 'addr', field: 'Received-By', record: 'rcvd-representing' },
+  0x0078: { k: 'addr', field: 'Received-By', record: 'rcvd-representing' }, // an address or an Exchange DN (/O=.../CN=KJANA)
   0x5d08: { k: 'addr', field: 'Received-By', record: 'rcvd-representing' },
   0x005a: { k: 'seg', kind: 'mail-header', field: 'From', record: 'original-sender' },
   0x0067: { k: 'addr', field: 'From', record: 'original-sender' },
@@ -119,7 +119,7 @@ const MESSAGE_ROLES: Record<number, Role> = {
   0x0c1e: { k: 'skip' },
   0x0064: { k: 'skip' },
   0x0075: { k: 'skip' },
-  0x0078: { k: 'skip' },
+  0x0077: { k: 'skip' }, // address types: SMTP, EX
   0x0066: { k: 'skip' },
 };
 /** Reading order inside a message: envelope first, bodies last. */
@@ -135,6 +135,7 @@ const ATTACH_NAME = new Set([0x3707, 0x3704, 0x3001, 0x370d, 0x3708]);
 
 /** Binary properties that hold entry ids, search keys or address lists. */
 const DROP_BINARY = new Set([
+  0x0047, // submission id: c=DE;a= ;p=<organisation>;l=<server>-...
   0x0fff, 0x300b, 0x0ff9, 0x0ff6, 0x0ff8, 0x0ffa, 0x0ffb, 0x0e09, 0x0e0a, 0x0c19, 0x0c1d, 0x003b, 0x0041, 0x003f, 0x0051,
   0x0043, 0x0052, 0x0046, 0x0053, 0x0045, 0x0054, 0x004f, 0x004c, 0x0056, 0x005b, 0x005c, 0x005e, 0x005f, 0x3a12, 0x3ff9,
   0x3ffb, 0x0031, 0x0025, 0x007f, 0x0e27, 0x5ff7, 0x3010, 0x65e0, 0x65e1, 0x0e34, 0x3416, 0x0e33, 0x5ff5,
@@ -561,13 +562,15 @@ async function processProp(job: Job, st: MessageState, it: PropItem, role: Role,
   // named internet headers dropped by the header policy
   if (id >= 0x8000) {
     const n = job.named.get(id);
-    if (n?.name && n.guid === PS_INTERNET_HEADERS && headerPolicy(n.name) === 'drop') {
+    const policy = n?.name && n.guid === PS_INTERNET_HEADERS ? headerPolicy(n.name) : undefined;
+    if (policy === 'drop') {
       if (job.write) {
         dropItem(job, st.ps, it);
         st.psChanged = true;
       }
       return;
     }
+    if (policy === 'keep') return; // as in the transport headers: X-MimeOLE, MIME-Version, ...
   }
   if (base === PT_BINARY || base === 0x00fb || base === 0x00fd || base === 0x00fe) {
     await processBinary(job, st, it, level);
@@ -844,8 +847,19 @@ async function processAttachment(job: Job, msg: MessageState, path: string, dept
     if (ext === 'dat' && /winmail/i.test(name)) {
       job.issue('fail', 'tnef', 'TNEF attachment (winmail.dat) cannot be masked', name);
     } else {
-      const result = await job.ctx.recurse(name, bytes);
-      if (result) {
+      let result: Uint8Array | null;
+      let refused = false;
+      try {
+        result = await job.ctx.recurse(name, bytes);
+      } catch (e) {
+        // an attachment its handler refuses (encrypted, scanned, an older format) cannot be checked
+        if (!(e instanceof SkipFileError || e instanceof UnsupportedPartError)) throw e;
+        result = null;
+        refused = true;
+      }
+      if (refused) {
+        removeAttachmentData(job, st, data);
+      } else if (result) {
         if (job.write && !sameBytes(result, bytes)) {
           job.set(data.stream, result);
           if (data.entry) setSize(data.entry, bytes.length, result.length, 0);
@@ -869,7 +883,7 @@ async function processAttachment(job: Job, msg: MessageState, path: string, dept
           st.psChanged = true;
         }
       } else {
-        job.issue('fail', 'unsupported-attachment', `No handler for attachment ${name}`, name);
+        removeAttachmentData(job, st, data);
       }
     }
   }
@@ -877,6 +891,14 @@ async function processAttachment(job: Job, msg: MessageState, path: string, dept
     job.props.set(propsPath, st.ps);
     job.changed = true;
   }
+}
+
+/** The attachment stays listed with its (masked) name; its content goes. No name in the message: it goes into the report. */
+function removeAttachmentData(job: Job, st: MessageState, data: PropItem): void {
+  job.issue('warn', 'attachment-removed', 'An attachment was removed: it cannot be checked', data.stream);
+  if (!job.write) return;
+  dropItem(job, st.ps, data);
+  st.psChanged = true;
 }
 
 // ---- named properties ---------------------------------------------------------------------------------------

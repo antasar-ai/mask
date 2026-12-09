@@ -230,6 +230,41 @@ describe('msg: special cases', () => {
     expect(await msgHandler.verify(output, null as never)).toEqual({ ok: true, problems: [] });
   });
 
+  it('reads the received-representing address (0x0078), not its address type (0x0077), and drops the submission id', async () => {
+    const dn = '/O=FIRST ORGANIZATION/OU=EXCHANGE ADMINISTRATIVE GROUP (FYDIBOHF23SPDLT)/CN=RECIPIENTS/CN=KWEBER';
+    const msg = writeCfb(
+      storage('', [
+        { tag: 0x001a001f, data: u16('IPM.Note') },
+        { tag: 0x00470102, data: latin('c=DE;a= ;p=Weber Logistik;l=SRV01-250304100000Z-1') },
+        { tag: 0x0077001f, data: u16('EX') },
+        { tag: 0x0078001f, data: u16(dn) },
+      ], 32),
+    );
+    const segs = await collectSegments(msgHandler, msg);
+    expect(find(segs, (s) => s.loc === '__substg1.0_0078001F#cn')).toMatchObject({ text: 'KWEBER', ctx: { kind: 'mail-header', field: 'Received-By' } });
+    expect(segs.some((s) => s.loc.startsWith('__substg1.0_0077'))).toBe(false);
+    const { output } = await rewriteWith(msgHandler, msg, { KWEBER: 'JKURZ' });
+    const t = tree(output);
+    expect(fromU16(t.get('__substg1.0_0078001F')!)).toBe(dn.replace('KWEBER', 'JKURZ'));
+    expect(t.has('__substg1.0_00470102')).toBe(false);
+    expect(await msgHandler.verify(output, null as never)).toEqual({ ok: true, problems: [] });
+  });
+
+  it('removes an attachment it cannot check and keeps it listed', async () => {
+    const issues: FileIssue[] = [];
+    const msg = writeCfb([
+      ...storage('', [{ tag: 0x001a001f, data: u16('IPM.Note') }, { tag: 0x1000001f, data: u16('Anbei der Bericht') }], 32),
+      ...storage('__attach_version1.0_#00000000/', [{ tag: 0x37050003, value: 1 }, { tag: 0x3707001f, data: u16('Bericht.bin') }, { tag: 0x37010102, data: new Uint8Array([0, 1, 2, 3]) }], 8),
+    ]);
+    const reg = new HandlerRegistry([msgHandler]);
+    const output = await msgHandler.process(msg, reg.context('a.msg', 'write', () => undefined, (i) => issues.push(i)));
+    expect(issues).toEqual([expect.objectContaining({ level: 'warn', code: 'attachment-removed', message: 'An attachment was removed: it cannot be checked' })]);
+    const t = tree(output);
+    expect(t.has('__attach_version1.0_#00000000/__substg1.0_37010102')).toBe(false);
+    expect(fromU16(t.get('__attach_version1.0_#00000000/__substg1.0_3707001F')!)).toBe('Bericht.bin');
+    expect(await msgHandler.verify(output, null as never)).toEqual({ ok: true, problems: [] });
+  });
+
   it('keeps PT_STRING8 in the code page and stores it as PT_UNICODE when the code page cannot hold the text', async () => {
     const msg = writeCfb(
       storage('', [
@@ -301,6 +336,29 @@ describe('msg: special cases', () => {
     const { output } = await rewriteWith(msgHandler, bytes, { Weber: 'Kurz' });
     expect(tree(output).has('\u0001Sh33tJ5')).toBe(false);
     expect(fromU16(tree(output).get('__substg1.0_0037001F')!)).toBe('Hallo Hans Kurz');
+  });
+
+  it('keeps named internet headers that the header policy keeps, as in the transport headers', async () => {
+    // X-MimeOLE: a version number that looks like a phone number must not be masked here and kept there
+    const guid = new Uint8Array([0x86, 0x03, 0x02, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
+    const name = u16('X-MimeOLE');
+    const strings = new Uint8Array(4 + name.length);
+    new DataView(strings.buffer).setUint32(0, name.length, true);
+    strings.set(name, 4);
+    const ents = new Uint8Array(8);
+    new DataView(ents.buffer).setUint32(4, 1 | (3 << 1), true);
+    const value = 'Produced By Microsoft MimeOLE V6.00.2900.3028';
+    const msg = writeCfb([
+      ...storage('', [
+        { tag: 0x001a001f, data: u16('IPM.Note') },
+        { tag: 0x007d001f, data: u16(`X-MimeOLE: ${value}\r\n`) },
+        { tag: 0x8000001f, data: u16(value) },
+      ], 32),
+      { path: '__nameid_version1.0/__substg1.0_00020102', type: 'stream', content: guid },
+      { path: '__nameid_version1.0/__substg1.0_00030102', type: 'stream', content: ents },
+      { path: '__nameid_version1.0/__substg1.0_00040102', type: 'stream', content: strings },
+    ]);
+    expect((await collectSegments(msgHandler, msg)).some((s) => s.text.includes('2900'))).toBe(false);
   });
 
   it('drops named internet headers that the header policy drops, and names other named properties', async () => {

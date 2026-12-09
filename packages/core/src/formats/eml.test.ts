@@ -4,6 +4,7 @@ import type { MailSpec } from '../../../../tools/fixtures/src/writers/types.ts';
 import type { FileIssue, FormatHandler, Segment } from '../types.ts';
 import { SkipFileError } from '../types.ts';
 import { emlHandler } from './eml.ts';
+import { legacyHandler } from './legacy.ts';
 import { HandlerRegistry } from './registry.ts';
 import { collectSegments, rewriteWith } from '../testing.ts';
 
@@ -271,7 +272,7 @@ describe('eml: policies', () => {
     expect(await emlHandler.verify(output, null as never)).toEqual({ ok: true, problems: [] });
   });
 
-  it('fails unsupported attachments and TNEF, skips encrypted mail', async () => {
+  it('removes attachments it cannot check, fails TNEF, skips encrypted mail', async () => {
     const mk = (part: string) =>
       enc(
         'From: a@example.com\r\nTo: b@example.com\r\nSubject: x\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="q"\r\n\r\n' +
@@ -279,15 +280,20 @@ describe('eml: policies', () => {
           part +
           '\r\n--q--\r\n',
       );
-    const issues = async (bytes: Uint8Array) => {
+    const issues = async (bytes: Uint8Array, reg = new HandlerRegistry([emlHandler])) => {
       const list: FileIssue[] = [];
-      const reg = new HandlerRegistry([emlHandler]);
       await emlHandler.process(bytes, reg.context('a.eml', 'scan', () => undefined, (i) => list.push(i)));
       return list;
     };
-    expect(await issues(mk('Content-Type: application/octet-stream; name="data.bin"\r\nContent-Transfer-Encoding: base64\r\n\r\nAAEC'))).toEqual([
-      expect.objectContaining({ level: 'fail', code: 'unsupported-attachment' }),
-    ]);
+    const unknown = mk('Content-Type: application/octet-stream; name="data.bin"\r\nContent-Transfer-Encoding: base64\r\n\r\nAAEC');
+    expect(await issues(unknown)).toEqual([expect.objectContaining({ level: 'warn', code: 'attachment-removed', message: 'An attachment was removed: it cannot be checked' })]);
+    const removed = await rewriteWith(emlHandler, unknown, {}, 'a.eml', new HandlerRegistry([emlHandler]));
+    expect(latin1(removed.output)).not.toContain('data.bin');
+    expect(latin1(removed.output)).toContain('Hallo\r\n--q\r\n\r\n--q--');
+    expect(await emlHandler.verify(removed.output, null as never)).toEqual({ ok: true, problems: [] });
+    // an attachment its handler refuses (an older Word file) goes the same way
+    const legacy = mk('Content-Type: application/msword; name="alt.doc"\r\nContent-Transfer-Encoding: base64\r\n\r\n0M8R4KGxGuE=');
+    expect(await issues(legacy, new HandlerRegistry([emlHandler, legacyHandler]))).toEqual([expect.objectContaining({ code: 'attachment-removed' })]);
     expect(await issues(mk('Content-Type: application/ms-tnef; name="winmail.dat"\r\nContent-Transfer-Encoding: base64\r\n\r\nAAEC'))).toEqual([
       expect.objectContaining({ level: 'fail', code: 'tnef' }),
     ]);

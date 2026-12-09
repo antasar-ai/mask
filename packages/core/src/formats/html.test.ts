@@ -45,6 +45,17 @@ describe('html handler', () => {
     expect(out).toContain('name = "Max Mustermann"'); // script untouched
   });
 
+  it('masks names in comments, keeps conditional comments and commented-out markup', async () => {
+    const html = '<html><body><!-- Entwurf von Max Mustermann --><p>Max <!-- Mustermann? --> Mustermann</p><!--[if mso]>Max<![endif]--><!-- <p>Max</p> --></body></html>';
+    const segs = await collectSegments(htmlHandler, utf8(html), 'a.html');
+    expect(segs.filter((s) => s.ctx.field === 'comment').map((s) => s.text)).toEqual(['Entwurf von Max Mustermann', 'Mustermann?']);
+    expect(segs.find((s) => s.text.startsWith('Max'))!.text).toBe('Max  Mustermann');
+    const { output } = await rewriteWith(htmlHandler, utf8(html), { Mustermann: 'Kurz--Lang>' }, 'a.html');
+    expect(fromUtf8(output)).toBe(
+      '<html><body><!-- Entwurf von Max Kurz-Lang  --><p>Max <!-- Kurz-Lang ? --> Kurz--Lang&gt;</p><!--[if mso]>Max<![endif]--><!-- <p>Max</p> --></body></html>',
+    );
+  });
+
   it('returns identical bytes without edits and keeps windows-1252', async () => {
     const input = utf8(page);
     expect((await rewriteWith(htmlHandler, input, { Nobody: 'x' }, 'a.html')).output).toBe(input);

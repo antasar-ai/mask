@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import { colName, parseRef, rewriteFormula, stringLiterals, tokenizeFormula } from './formula.ts';
-import { relsPartFor, resolveTarget, sourceOfRels } from './package.ts';
+import { relsPartFor, removeReferences, resolveTarget, sourceOfRels } from './package.ts';
 import { DOCX_POLICY, findRule, globToRegExp, isMacroPart, normalizePartName, PPTX_POLICY, XLSX_POLICY } from './policy.ts';
 import { distributeEdits, SkipFileError } from '../../types.ts';
-import { decodeXstr, encodeXstr, isTextPiece, type Piece } from './xmlpart.ts';
+import { decodeXstr, encodeXstr, isTextPiece, type Piece, XmlPart } from './xmlpart.ts';
 import { ZIP_LIMITS } from '../zipio.ts';
 import { crc32, inflateEntry, readZip, writeZip } from './zip.ts';
+import { claimSize } from './testkit.ts';
 
 describe('zip', () => {
   it('reads entries in order and writes unchanged entries byte for byte', () => {
@@ -20,7 +21,7 @@ describe('zip', () => {
   });
 
   it('has the ZIP limits and checks every CRC, with Office reasons', () => {
-    const bomb = zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'xl/sharedStrings.xml': new Uint8Array(ZIP_LIMITS.ratioMinSize * 4) }, { level: 9 });
+    const bomb = claimSize(zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'xl/sharedStrings.xml': new Uint8Array(100_000) }, { level: 9 }), ZIP_LIMITS.ratioMinTotal);
     expect(() => readZip(bomb)).toThrow(expect.objectContaining({ reason: 'too-large' }));
     const z = zipSync({ 'a.xml': strToU8('<a>Anna</a>') }, { level: 0 });
     // flip one stored byte: the content no longer matches its CRC
@@ -75,6 +76,24 @@ describe('relationships', () => {
     expect(relsPartFor('')).toBe('_rels/.rels');
     expect(sourceOfRels('word/_rels/document.xml.rels')).toBe('word/document.xml');
     expect(sourceOfRels('_rels/.rels')).toBe('');
+  });
+});
+
+describe('removing a relationship', () => {
+  it('removes an embedded object from a sheet, its compatibility branches and the containers it leaves empty', () => {
+    const ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+    const ole = (id: string) =>
+      '<oleObjects><mc:AlternateContent><mc:Choice Requires="x14"><oleObject progId="Word.Document.12" shapeId="1025" r:id="' + id + '"><objectPr r:id="rId4"/></oleObject></mc:Choice>' +
+      '<mc:Fallback><oleObject progId="Word.Document.12" shapeId="1025" r:id="' + id + '"/></mc:Fallback></mc:AlternateContent></oleObjects>';
+    const sheet = (rest: string) => `<worksheet ${ns}><sheetData/><drawing r:id="rId1"/>${rest}</worksheet>`;
+    const px = new XmlPart('xl/worksheets/sheet1.xml', strToU8(sheet(ole('rId3'))));
+    removeReferences(px, new Set(['rId3']));
+    expect(new TextDecoder().decode(px.toBytes())).toBe(sheet(''));
+    // a second object keeps the container
+    const two = sheet(ole('rId3').replace('</oleObjects>', '<oleObject progId="Paint" shapeId="1026" r:id="rId5"/></oleObjects>'));
+    const px2 = new XmlPart('xl/worksheets/sheet1.xml', strToU8(two));
+    removeReferences(px2, new Set(['rId3']));
+    expect(new TextDecoder().decode(px2.toBytes())).toBe(sheet('<oleObjects><oleObject progId="Paint" shapeId="1026" r:id="rId5"/></oleObjects>'));
   });
 });
 

@@ -2,7 +2,7 @@
 // Reader and writer in zipio.ts keep entry order, times, attributes, extra fields and unchanged
 // entries' compressed bytes exactly. An archive without changes is returned as is.
 
-import type { FormatHandler, HandlerContext, VerifyResult } from '../types.ts';
+import { SkipFileError, UnsupportedPartError, type FormatHandler, type HandlerContext, type VerifyResult } from '../types.ts';
 import { extOf, utf8 } from './encoding.ts';
 import { IMAGE_EXT, isSystemFile } from './media.ts';
 import { stripImageMetadata } from './imagemeta.ts';
@@ -26,7 +26,7 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
   const renamed = new Map<string, string>();
   // .DS_Store, Thumbs.db, desktop.ini, __MACOSX/ and ._ AppleDouble files are left out of the output
   const entries = archive.entries.filter((e) => !isSystemFile(e.name));
-  let changed = entries.length !== archive.entries.length;
+  let changed = entries.length !== archive.entries.length || entries.some((e) => e.renamed);
   for (const e of entries) {
     const comps = e.name.split('/');
     comps.forEach((c, i) => {
@@ -37,6 +37,7 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
     });
   }
   const out: ZipEntry[] = [];
+  let leftOut = 0;
   const targets = entries.map((e) =>
     e.name
       .split('/')
@@ -60,10 +61,20 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
     const isDir = e.name.endsWith('/');
     let entry: ZipEntry = e;
     if (!isDir && e.usize > 0) {
-      const bytes = entryBytes(e);
-      const result = await ctx.recurse(e.name, bytes);
+      let bytes: Uint8Array | undefined;
+      let result: Uint8Array | null;
+      try {
+        bytes = entryBytes(e);
+        result = await ctx.recurse(e.name, bytes);
+      } catch (err) {
+        // an entry its handler refuses (encrypted, scanned, an older format) or stored with a method we
+        // cannot unpack cannot be checked: it is left out, like one no handler reads
+        const unreadable = err instanceof SkipFileError && (bytes !== undefined || err.reason === 'zip-unsupported');
+        if (!unreadable && !(err instanceof UnsupportedPartError)) throw err;
+        result = null;
+      }
       if (result === null) {
-        if (IMAGE_EXT.has(extOf(e.name))) {
+        if (bytes && IMAGE_EXT.has(extOf(e.name))) {
           ctx.issue({ level: 'info', code: 'not-checked', message: `Image ${e.name} copied, not checked`, part: e.name });
           const clean = ctx.mode === 'write' ? stripImageMetadata(bytes, extOf(e.name)) : bytes;
           if (clean !== bytes) {
@@ -71,11 +82,11 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
             changed = true;
           }
         } else {
-          ctx.issue({ level: 'fail', code: 'unsupported-entry', message: `No handler for ${e.name}; left out`, part: e.name });
+          leftOut++;
           changed = true;
           continue;
         }
-      } else if (!sameBytes(result, bytes)) {
+      } else if (!sameBytes(result, bytes!)) {
         entry = withContent(e, result);
         changed = true;
       }
@@ -93,6 +104,11 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
       changed = true;
     }
     out.push(entry);
+  }
+  // no entry names in the message: it goes into the report, and a name can hold a person's name
+  if (leftOut) {
+    const message = leftOut === 1 ? 'A file in the archive was left out: it cannot be checked' : `${leftOut} files in the archive were left out: they cannot be checked`;
+    ctx.issue({ level: 'warn', code: 'entry-left-out', message });
   }
   if (ctx.mode === 'scan' || !changed) return input;
   return writeZip({ entries: out, comment: archive.comment });
