@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Segment } from '../../types.ts';
-import { wordRewrite } from '../registry.ts';
+import { wordRewrite } from '../../testing.ts';
 import { decodeEncodedWords, encodeUnstructured, paramValue, parseAddressList, parseStructured } from './mime-headers.ts';
 import { decodeHtml } from '../entities.ts';
 import { htmlToText, rewriteHtml } from './html-text.ts';

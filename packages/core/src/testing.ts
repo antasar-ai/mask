@@ -1,6 +1,9 @@
-// A small lexicon for unit tests. The real lists live in packages/core/data and are loaded by the app.
+// Test helpers, not part of the package index: a small lexicon (the real lists live in packages/core/data
+// and are loaded by the app), and handler helpers that collect segments or replace plain words.
 
+import { HandlerRegistry } from './formats/registry.ts';
 import { Lexicon, type LexiconData } from './lexicon.ts';
+import type { Edit, FileIssue, FormatHandler, Rewrite, Segment } from './types.ts';
 
 export const TEST_LEXICON: LexiconData = {
   firstNames: [
@@ -39,3 +42,34 @@ export const TEST_LEXICON: LexiconData = {
 };
 
 export const testLexicon = () => new Lexicon(TEST_LEXICON);
+
+export async function collectSegments(handler: FormatHandler, bytes: Uint8Array, path = 'test', registry?: HandlerRegistry): Promise<Segment[]> {
+  const segs: Segment[] = [];
+  const rewrite: Rewrite = (s) => {
+    segs.push(s);
+    return undefined;
+  };
+  const reg = registry ?? new HandlerRegistry([handler]);
+  await handler.process(bytes, reg.context(path, 'scan', rewrite, () => {}));
+  return segs;
+}
+
+/** A rewrite that replaces every whole-word occurrence of the keys of `map`. */
+export function wordRewrite(map: Record<string, string>): Rewrite {
+  const keys = Object.keys(map).sort((a, b) => b.length - a.length);
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = keys.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${keys.map(esc).join('|')})(?![\\p{L}\\p{N}])`, 'gu') : null;
+  return (seg) => {
+    if (!re) return undefined;
+    const edits: Edit[] = [];
+    for (const m of seg.text.matchAll(re)) edits.push({ start: m.index, end: m.index + m[0].length, text: map[m[0]]! });
+    return edits.length ? edits : undefined;
+  };
+}
+
+export async function rewriteWith(handler: FormatHandler, bytes: Uint8Array, map: Record<string, string>, path = 'test', registry?: HandlerRegistry) {
+  const issues: (FileIssue & { path: string })[] = [];
+  const reg = registry ?? new HandlerRegistry([handler]);
+  const output = await handler.process(bytes, reg.context(path, 'write', wordRewrite(map), (i) => issues.push(i)));
+  return { output, issues };
+}

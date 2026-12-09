@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { strToU8, unzipSync, zipSync } from 'fflate';
-import { HandlerRegistry, collectSegments, rewriteWith } from './registry.ts';
+import { HandlerRegistry } from './registry.ts';
+import { collectSegments, rewriteWith } from '../testing.ts';
 import { fromUtf8, utf8 } from './encoding.ts';
 import { textFamilyHandlers, textFallbackHandler } from './text-family.ts';
 import { readZip, ZIP_LIMITS, zipHandler } from './zip.ts';

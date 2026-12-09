@@ -17,19 +17,6 @@ export type EntityType =
 /** The "What to mask" checkboxes. Emails and phones belong to people; custom words are always masked. */
 export type MaskGroup = 'person' | 'org' | 'address' | 'ids' | 'amount';
 
-export const GROUP_OF: Record<EntityType, MaskGroup | 'custom'> = {
-  person: 'person',
-  email: 'person',
-  phone: 'person',
-  org: 'org',
-  address: 'address',
-  iban: 'ids',
-  id: 'ids',
-  secret: 'ids',
-  amount: 'amount',
-  custom: 'custom',
-};
-
 /** Where a piece of text sits. Structured kinds tell detectors that a field holds a name. */
 export type SegmentKind =
   | 'paragraph' // running text: a Word paragraph, a slide paragraph, a mail body block, a plain-text line block

@@ -283,24 +283,3 @@ export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
   dv.setUint16(p + 20, 0, true);
   return out;
 }
-
-/** Builds a new entry for tests and generated parts. */
-export function newEntry(name: string, data: Uint8Array, method = 8): ZipEntry {
-  const nameBytes = new TextEncoder().encode(name);
-  const ascii = nameBytes.length === name.length;
-  return {
-    name,
-    nameBytes,
-    method,
-    flags: ascii ? 0 : 0x800,
-    time: 0,
-    date: (2020 - 1980) << 9 | (1 << 5) | 1,
-    crc: 0,
-    compressedSize: 0,
-    size: data.length,
-    externalAttrs: 0,
-    versionMadeBy: 20,
-    data,
-    changed: true,
-  };
-}

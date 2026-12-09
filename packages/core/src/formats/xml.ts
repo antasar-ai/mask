@@ -86,12 +86,6 @@ export class XmlError extends Error {
   }
 }
 
-export function joinXml(tokens: readonly XmlToken[]): string {
-  let s = '';
-  for (const t of tokens) s += t.raw;
-  return s;
-}
-
 export function encodeText(s: string): string {
   return s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
 }
@@ -122,10 +116,6 @@ export function parseAttrs(rawTag: string): XmlAttr[] {
     re.lastIndex = valueEnd + 1;
   }
   return attrs;
-}
-
-export function getAttr(rawTag: string, name: string): string | undefined {
-  return parseAttrs(rawTag).find((a) => a.name === name)?.value;
 }
 
 /** Returns the tag with one attribute value replaced (value given decoded). */

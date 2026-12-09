@@ -56,14 +56,6 @@ export async function readRestoreFile(bytes: Uint8Array, password?: string): Pro
   }
 }
 
-export function isEncrypted(bytes: Uint8Array): boolean {
-  try {
-    return (JSON.parse(fromUtf8(bytes)) as Envelope).encrypted;
-  } catch {
-    return false;
-  }
-}
-
 async function deriveKey(password: string, salt: Uint8Array, iterations: number) {
   const base = await crypto.subtle.importKey('raw', ab(utf8(password)), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: ab(salt), iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);

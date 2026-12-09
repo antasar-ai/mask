@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Rewrite, Segment } from '../types.ts';
 import { xlsxHandler } from './xlsx.ts';
-import { collectSegments, HandlerRegistry, rewriteWith } from './registry.ts';
+import { HandlerRegistry } from './registry.ts';
+import { collectSegments, rewriteWith } from '../testing.ts';
 import { buildXlsx } from './ooxml/fixtures-xlsx.ts';
 import { allText, APP, partText } from './ooxml/testkit.ts';
 

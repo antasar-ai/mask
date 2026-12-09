@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Segment } from '../types.ts';
 import { pptxHandler } from './pptx.ts';
-import { collectSegments, HandlerRegistry, rewriteWith } from './registry.ts';
+import { HandlerRegistry } from './registry.ts';
+import { collectSegments, rewriteWith } from '../testing.ts';
 import { allText, APP, contentTypes, CORE, CT, CUSTOM_PROPS, NS, partText, rels, XML_DECL, zipParts } from './ooxml/testkit.ts';
 
 const P = `xmlns:p="${NS.p}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"`;
