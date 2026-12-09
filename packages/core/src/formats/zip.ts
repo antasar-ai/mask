@@ -5,6 +5,7 @@
 import type { FormatHandler, HandlerContext, VerifyResult } from '../types.ts';
 import { extOf, utf8 } from './encoding.ts';
 import { IMAGE_EXT, isSystemFile } from './media.ts';
+import { stripImageMetadata } from './imagemeta.ts';
 import { rewriteText } from './text.ts';
 import { entryBytes, readZip, stripExtra, withContent, writeZip, type ZipEntry } from './zipio.ts';
 
@@ -64,6 +65,11 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
       if (result === null) {
         if (IMAGE_EXT.has(extOf(e.name))) {
           ctx.issue({ level: 'info', code: 'not-checked', message: `Image ${e.name} copied, not checked`, part: e.name });
+          const clean = ctx.mode === 'write' ? stripImageMetadata(bytes, extOf(e.name)) : bytes;
+          if (clean !== bytes) {
+            entry = withContent(e, clean);
+            changed = true;
+          }
         } else {
           ctx.issue({ level: 'fail', code: 'unsupported-entry', message: `No handler for ${e.name}; left out`, part: e.name });
           changed = true;

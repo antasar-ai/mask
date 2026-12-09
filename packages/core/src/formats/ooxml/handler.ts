@@ -9,6 +9,7 @@ import { appUnits, chartUnits, coreUnits, drawingUnits, emitUnits, genericUnits,
 import { DROPPED_RELATIONSHIP_TYPES, findRule, isMacroPart, type PartKind, type PartRule } from './policy.ts';
 import type { Unit, XmlPart } from './xmlpart.ts';
 import { IMAGE_EXT } from '../media.ts';
+import { stripImageMetadata } from '../imagemeta.ts';
 import { isCompoundFile, isZip } from './zip.ts';
 
 export type PartProcessor = (px: XmlPart, pkg: OoxmlPackage, ctx: HandlerContext) => Unit[];
@@ -66,6 +67,7 @@ export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
       }
       await recurseParts(pkg, plan, ctx);
       if (ctx.mode === 'scan') return input;
+      scrubPictures(pkg, plan);
       return pkg.toBytes();
     },
     async verify(output) {
@@ -125,6 +127,17 @@ async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx
     if (ctx.mode === 'write' && !sameBytes(out, bytes)) pkg.setBytes(p.name, out);
   }
 }
+
+/** Copied JPEG and PNG pictures lose their EXIF, XMP and text chunks: camera owner, author, place. */
+function scrubPictures(pkg: OoxmlPackage, plan: readonly PlannedPart[]): void {
+  for (const p of plan) {
+    if (p.rule.policy !== 'copy' || !PHOTO_EXT.has(extOf(p.name)) || !pkg.has(p.name)) continue;
+    const bytes = pkg.bytes(p.name);
+    const out = stripImageMetadata(bytes, extOf(p.name));
+    if (out !== bytes) pkg.setBytes(p.name, out);
+  }
+}
+const PHOTO_EXT = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png']);
 
 // --- verify ---------------------------------------------------------------------------------------------
 

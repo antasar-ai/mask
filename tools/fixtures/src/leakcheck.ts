@@ -133,12 +133,28 @@ interface Hit {
   context: string;
 }
 
-function findRegex(ft: FileText, re: RegExp, needle: string): Hit | null {
+function findRegex(ft: FileText, re: RegExp, needle: string, skip?: (v: string, at: number, len: number) => boolean): Hit | null {
   for (const v of ft.views) {
-    const m = re.exec(v);
-    if (m) return { needle, context: snippet(v, m.index, m[0].length) };
+    if (!skip) {
+      const m = re.exec(v);
+      if (m) return { needle, context: snippet(v, m.index, m[0].length) };
+      continue;
+    }
+    re.lastIndex = 0;
+    for (const m of v.matchAll(re)) if (!skip(v, m.index, m[0].length)) return { needle, context: snippet(v, m.index, m[0].length) };
   }
   return null;
+}
+
+/** The match sits in a run of 40+ base64 characters with letters of both cases and a digit. */
+function inBase64Run(v: string, at: number, len: number): boolean {
+  const B64 = /[A-Za-z0-9+/=]/;
+  let a = at;
+  let b = at + len;
+  while (a > 0 && B64.test(v[a - 1]!)) a--;
+  while (b < v.length && B64.test(v[b]!)) b++;
+  const run = v.slice(a, b);
+  return run.length >= 40 && /[a-z]/.test(run) && /[A-Z]/.test(run) && /\d/.test(run);
 }
 
 function findInHandles(ft: FileText, name: string): Hit | null {
@@ -168,7 +184,8 @@ function checkPlanted(p: Planted, ft: FileText, truth: Index): Hit | null {
     case 'person': {
       const person = truth.people.get(p.entity);
       if (p.form === 'initials') {
-        return findRegex(ft, new RegExp(`(?<![${L}])${esc(p.value)}(?![${L}])`, 'u'), p.value);
+        // two capitals occur by chance in base64 (attachments, images): a hit inside such a run does not count
+        return findRegex(ft, new RegExp(`(?<![${L}])${esc(p.value)}(?![${L}])`, 'gu'), p.value, inBase64Run);
       }
       if (p.form === 'username') {
         const h = findRegex(ft, new RegExp(esc(p.value), 'i'), p.value);

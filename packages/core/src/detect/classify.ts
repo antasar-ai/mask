@@ -205,6 +205,7 @@ function add(reg: Register, c: Candidate, role: 'first' | 'last', score: number,
   if (!tok) return;
   tok.mentions += c.mentions - 1;
   for (const f of c.files) tok.files.add(f);
+  tok.files.size = Math.max(tok.files.size, c.fileCount);
   for (const ctx of c.contexts) if (tok.contexts.length < 8) tok.contexts.push(ctx);
   tok.modelScore = c.modelScore;
   if (tok.confidence < 0.8 && !tok.answered) tok.decision = decision;

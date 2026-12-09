@@ -4,7 +4,7 @@ import { docxHandler } from './docx.ts';
 import { xlsxHandler } from './xlsx.ts';
 import { HandlerRegistry } from './registry.ts';
 import { collectSegments, rewriteWith } from '../testing.ts';
-import { allText, APP, contentTypes, CORE, CT, CUSTOM_PROPS, NS, partText, rels, XML_DECL, zipParts } from './ooxml/testkit.ts';
+import { allText, APP, contentTypes, CORE, CT, CUSTOM_PROPS, NS, partText, rels, unzipParts, XML_DECL, zipParts } from './ooxml/testkit.ts';
 import { buildXlsx } from './ooxml/fixtures-xlsx.ts';
 
 const W = `xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="${NS.a}" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"`;
@@ -324,5 +324,50 @@ describe('docx handler', () => {
     const broken = buildDocx({ droppable: false, extra: { 'word/footer1.xml': '<w:ftr><w:p></w:ftr>' } });
     expect((await docxHandler.verify(broken, ctx)).ok).toBe(false);
     expect((await docxHandler.verify(new Uint8Array([1, 2, 3]), ctx)).ok).toBe(false);
+  });
+});
+
+describe('pictures inside a document', () => {
+  const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
+  // JPEG: SOI, APP0 JFIF, APP1 EXIF (orientation 6, artist), COM, SOS, data, EOI
+  const exif = (() => {
+    const artist = ascii('Anna Schmidt\0');
+    // big-endian TIFF, IFD0 with Orientation=6 and Artist (ASCII, offset 38)
+    const tiff = [0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 2, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0x01, 0x3b, 0, 2, 0, 0, 0, artist.length, 0, 0, 0, 38, 0, 0, 0, 0, ...artist];
+    return [...ascii('Exif'), 0, 0, ...tiff];
+  })();
+  const seg = (m: number, data: number[]) => [0xff, m, (data.length + 2) >> 8, (data.length + 2) & 255, ...data];
+  const jpeg = new Uint8Array([0xff, 0xd8, ...seg(0xe0, [...ascii('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]), ...seg(0xe1, exif), ...seg(0xfe, ascii('Foto: Bernd Huber')), ...seg(0xda, [1, 2, 3]), 9, 9, 9, 0xff, 0xd9]);
+  const chunk = (type: string, data: number[]) => [0, 0, 0, data.length, ...ascii(type), ...data, 0, 0, 0, 0];
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk('IHDR', Array(13).fill(1)), ...chunk('tEXt', ascii('Author\0Clara Vogel')), ...chunk('IDAT', [1, 2]), ...chunk('IEND', [])]);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><title>Organigramm</title><text x="1" y="2">Dieter Lang</text></svg>';
+  const input = () => buildDocx({ droppable: false, extra: { 'word/media/photo.jpeg': jpeg, 'word/media/shot.png': png, 'word/media/chart.svg': svg } });
+  const bytesOf = (doc: Uint8Array, name: string) => unzipParts(doc)[name]!;
+  const has = (b: Uint8Array, s: string) => new TextDecoder('latin1').decode(b).includes(s);
+
+  it('removes EXIF, comments and PNG text but keeps orientation and pixels', async () => {
+    const { output } = await rewriteWith(docxHandler, input(), NAMES);
+    const j = bytesOf(output, 'word/media/photo.jpeg');
+    expect(has(j, 'Anna Schmidt') || has(j, 'Bernd Huber')).toBe(false);
+    expect(has(j, 'JFIF') && has(j, 'Exif')).toBe(true);
+    expect([...j.subarray(j.length - 5)]).toEqual([9, 9, 9, 0xff, 0xd9]);
+    const p = bytesOf(output, 'word/media/shot.png');
+    expect(has(p, 'Clara Vogel')).toBe(false);
+    expect(has(p, 'IDAT') && has(p, 'IEND')).toBe(true);
+  });
+
+  it('masks the text of an SVG picture', async () => {
+    const { output } = await rewriteWith(docxHandler, input(), NAMES);
+    const s = new TextDecoder().decode(bytesOf(output, 'word/media/chart.svg'));
+    expect(s).not.toContain('Dieter Lang');
+    expect(s).toContain('<title>Organigramm</title>');
+  });
+
+  it('reads the orientation it keeps', async () => {
+    const { stripImageMetadata } = await import('./imagemeta.ts');
+    const out = stripImageMetadata(jpeg, 'jpeg');
+    const i = [...out].findIndex((b, k) => b === 0x01 && out[k + 1] === 0x12);
+    expect(out[i + 9]).toBe(6);
+    expect(stripImageMetadata(out, 'jpeg')).toBe(out);
   });
 });

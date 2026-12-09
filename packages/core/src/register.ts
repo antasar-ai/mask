@@ -8,6 +8,27 @@ import { nameKey } from './text/normalize.ts';
 import type { MaskGroup, SegmentKind } from './types.ts';
 
 export type Decision = 'mask' | 'keep' | 'ask';
+/**
+ * The files an entry occurs in: how many, and the paths of the first 64. A name in every file of a
+ * 20 GB folder must not keep every path. Files are scanned one after the other, so a repeat of the
+ * last path is the same file.
+ */
+export class FileTally {
+  private readonly paths = new Set<string>();
+  private last?: string;
+  size = 0;
+  add(path: string): void {
+    if (path === this.last) return;
+    this.last = path;
+    if (this.paths.has(path)) return;
+    this.size++;
+    if (this.paths.size < 64) this.paths.add(path);
+  }
+  [Symbol.iterator](): IterableIterator<string> {
+    return this.paths.values();
+  }
+}
+
 export type Source =
   | 'field' // a cell under a person column, a JSON user field
   | 'header' // mail From/To/Cc
@@ -54,7 +75,7 @@ export interface NameToken {
   modelScore?: number;
   sources: Set<Source>;
   mentions: number;
-  files: Set<string>;
+  files: FileTally;
   contexts: Context[];
   decision: Decision;
   /** Set when the user answered a question about it. */
@@ -73,7 +94,7 @@ export interface OrgEntry {
   confidence: number;
   sources: Set<Source>;
   mentions: number;
-  files: Set<string>;
+  files: FileTally;
   contexts: Context[];
   decision: Decision;
   answered?: boolean;
@@ -99,7 +120,7 @@ export interface LiteralEntry {
   /** Address parts: the street name gets a substitute, the number is kept as it was found. */
   street?: string;
   mentions: number;
-  files: Set<string>;
+  files: FileTally;
   decision: Decision;
 }
 
@@ -189,7 +210,7 @@ export class Register {
         confidence: 0,
         sources: new Set(),
         mentions: 0,
-        files: new Set(),
+        files: new FileTally(),
         contexts: [],
         decision: 'mask',
         variants: new Set(),
@@ -218,7 +239,7 @@ export class Register {
     if (this.kept.has(key)) return undefined;
     let o = this.orgs.get(key);
     if (!o) {
-      o = { key, name: clean, distinctive, legalForm, domains: new Set(), confidence: 0, sources: new Set(), mentions: 0, files: new Set(), contexts: [], decision: 'mask' };
+      o = { key, name: clean, distinctive, legalForm, domains: new Set(), confidence: 0, sources: new Set(), mentions: 0, files: new FileTally(), contexts: [], decision: 'mask' };
       this.orgs.set(key, o);
     } else if (legalForm && !o.legalForm) {
       o.name = clean;
@@ -239,7 +260,7 @@ export class Register {
     const key = `${type}:${type === 'phone' || type === 'iban' ? text.replace(/\D/g, '') : nameKey(text)}`;
     let e = this.literals.get(key);
     if (!e) {
-      e = { key, type, text, street, mentions: 0, files: new Set(), decision: 'mask' };
+      e = { key, type, text, street, mentions: 0, files: new FileTally(), decision: 'mask' };
       this.literals.set(key, e);
     }
     e.mentions++;

@@ -94,7 +94,7 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
   };
   console.log(`checked ${report.summary.checkedFiles} files: ${report.summary.leaked} of ${report.summary.planted} planted values left`);
   expect(report.summary.checkedFiles).toBeGreaterThan(20);
-  expect(report.byType.person!.recall).toBeGreaterThanOrEqual(0.97);
+  expect(report.summary.leaked).toBe(0);
   expect(report.byType.email!.recall).toBe(1);
   expect(report.byWhere['hidden-part']?.leaked ?? 0).toBe(0);
 
