@@ -29,14 +29,15 @@ const GROUPS: [MaskGroup, string, string][] = [
   ['amount', 'Amounts', 'Rounded: 2.450.000 € becomes 2.500.000 €'],
 ];
 
-const OVERVIEW: Record<string, [string, string]> = {
-  people: ['people', 'realistic names'],
-  emails: ['email addresses', 'matching addresses'],
-  phones: ['phone numbers', 'removed'],
-  companies: ['companies', 'realistic names'],
-  addresses: ['addresses', 'other street'],
-  ids: ['bank and ID numbers', 'removed'],
-  words: ['words you listed', 'other words'],
+/** Per kind: one, many, what happens. */
+const OVERVIEW: Record<string, [string, string, string]> = {
+  people: ['person', 'people', 'realistic names'],
+  emails: ['email address', 'email addresses', 'matching addresses'],
+  phones: ['phone number', 'phone numbers', 'removed'],
+  companies: ['company', 'companies', 'realistic names'],
+  addresses: ['address', 'addresses', 'other street'],
+  ids: ['bank or ID number', 'bank and ID numbers', 'removed'],
+  words: ['word you listed', 'words you listed', 'other words'],
 };
 
 const REASON: Record<string, string> = {
@@ -501,9 +502,9 @@ export function App() {
                   <div key={r.kind} className="rule">
                     <span>
                       <b>{en(r.count)}</b>
-                      {OVERVIEW[r.kind]?.[0] ?? r.kind}
+                      {OVERVIEW[r.kind]?.[r.count === 1 ? 0 : 1] ?? r.kind}
                     </span>
-                    <span className="how mut">{settings.style === 'placeholder' && /people|companies/.test(r.kind) ? 'placeholders' : OVERVIEW[r.kind]?.[1]}</span>
+                    <span className="how mut">{settings.style === 'placeholder' && /people|companies/.test(r.kind) ? 'placeholders' : OVERVIEW[r.kind]?.[2]}</span>
                     {r.before && (
                       <span className="ex">
                         {r.before} → {r.after}
@@ -993,7 +994,7 @@ function Done({ saved, password, onRestore, onAgain }: { saved: Saved; password:
           <h3>Saved</h3>
           <span className="small">{saved.where}</span>
           <h3 className="top-gap">Good to know</h3>
-          <span className="mut small">Office may open these files in Protected View, because a browser wrote them. Pictures inside documents were kept and not checked. Look at a few files before you share the copy.</span>
+          <span className="mut small">Office may open these files in Protected View, because a browser wrote them. Pictures inside documents were kept without their photo details; what they show was not checked. Look at a few files before you share the copy.</span>
         </div>
       </div>
       <div className="row">
@@ -1019,11 +1020,11 @@ function saveReport(saved: Saved) {
   const cell = (s: string | number | undefined) => `"${String(s ?? '').replace(/"/g, '""')}"`;
   const row = (...cells: (string | number | undefined)[]) => cells.map(cell).join(';');
   const { settings: st, model, answers: a } = saved.run;
-  const groups = GROUPS.filter(([g]) => st.groups[g]).map(([, label]) => label.toLowerCase());
+  const groups = GROUPS.filter(([g]) => st.groups[g]).map(([, label]) => label.charAt(0).toLowerCase() + label.slice(1));
   const skipped = saved.files.filter((f) => f.status === 'skipped').length;
   const rows = [
     row('antasar Mask report'),
-    row('Created', new Date().toLocaleString('de-DE')),
+    row('Created', new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC'),
     row('Version', __VERSION__),
     row('Detection', model ? 'AI model (Privacy Filter, on this computer), word lists and patterns' : 'Word lists and patterns only, without the AI model'),
     row('Masked', groups.join(', ')),
@@ -1034,12 +1035,12 @@ function saveReport(saved: Saved) {
     row('Answers in the review', `${a.mask} masked, ${a.keep} kept, ${a.added} added`),
     row('Files', `${saved.files.length} read, ${saved.summary.written} masked and checked, ${skipped} not copied`),
     row('Replacements', saved.summary.replacements),
-    row('Not checked', 'Pictures and drawings inside documents; scanned PDF pages are not copied'),
+    row('Not checked', 'What pictures inside documents show (their photo details are removed); scanned PDF pages are not copied'),
     '',
     // masked file names only: an original name can hold a person's name
     row('File (masked name)', 'Status', 'Reason or note', 'Replacements'),
   ];
-  for (const f of saved.files) {
+  for (const f of [...saved.files].sort((a, b) => (a.outPath ?? a.path).localeCompare(b.outPath ?? b.path))) {
     const note = f.status === 'skipped' ? (REASON[f.reason ?? 'error'] ?? f.reason) : f.issues.filter((i) => i.level === 'warn').map((i) => i.message).join('; ');
     rows.push(row(f.outPath, f.status === 'written' ? 'masked and checked' : 'not copied', note, f.replacements));
   }

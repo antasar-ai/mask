@@ -18,7 +18,9 @@ Concept and decisions: [docs/CONCEPT.md](docs/CONCEPT.md).
 
 Not copied, and listed with the reason: pictures, audio and video; PDFs with a scanned page or an OCR layer
 over a page image (the image would still show the names); encrypted files; Office files with macros; system
-files (.DS_Store, Thumbs.db). Pictures inside documents are copied unchecked; the done screen says so.
+files (.DS_Store, Thumbs.db). Pictures inside documents are copied without their photo details (EXIF, XMP,
+PNG text: author, camera, place); what they show is not checked, and the done screen says so. SVG pictures
+are text and are masked.
 
 ## How it decides
 
