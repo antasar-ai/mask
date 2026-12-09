@@ -1,0 +1,9 @@
+Kurzprotokoll Abstimmung Reporting
+
+Herr {{Koch}} und Frau {{Winter}} haben die Kennzahlen für den Vorstand abgestimmt. {{Kaiser}} liefert die Zahlen aus dem Vertrieb, {{Vogel}} prüft die Plausibilität. Die Kantine sucht übrigens einen neuen Koch, und im Winter ist die Hotline länger besetzt.
+
+{{Lang}} schlägt vor, den Bericht auf zwei Seiten zu kürzen. {{Sommer}} aus dem Controlling ist dagegen: Der Vorstand braucht die Details zu Umsatz, Deckungsbeitrag und Auftragseingang. Der Bericht bleibt also lang, wird aber um ein Deckblatt mit Ampeln ergänzt.
+
+Die neue Vorlage kommt von {{Jung}}, die Freigabe erteilt Dr. {{Fuchs}}. {{Stein}} kümmert sich um die Verteilerliste. Nächster Termin im Mai, dann mit {{Mai}} {{Linh}} aus der Revision und {{Rosa}} {{Engel}} vom Einkauf.
+
+Hinweis: Die Datei liegt im Ordner Berichte, Unterordner Vorstand. Bitte keine Kopien per Mail verschicken, der Link reicht.

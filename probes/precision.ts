@@ -47,8 +47,8 @@ const lex = new Lexicon(parseLexiconFiles(Object.fromEntries(LEXICON_FILES.map((
 
 let model: NerModel | undefined;
 if (!process.argv.includes('--no-model')) {
-  const { PrivacyFilter } = await import(join(ROOT, 'packages/model/src/index.ts'));
-  model = await PrivacyFilter.load({ localModelPath: join(ROOT, 'models') + '/', device: 'cpu', dtype: 'q4' });
+  const { PiiModel } = await import(join(ROOT, 'packages/model/src/index.ts'));
+  model = await PiiModel.load({ localModelPath: join(ROOT, 'models') + '/' });
 }
 const job = new MaskJob(lex, new HandlerRegistry([...handlers, ...textFamilyHandlers, textFallbackHandler]), { customWords: truth.codenames ?? [], detection: model ? 'thorough' : 'basic' });
 for (const f of files) {

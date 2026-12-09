@@ -23,8 +23,8 @@ declare const self: DedicatedWorkerGlobalScope;
 const post = (m: FromWorker, transfer: Transferable[] = []) => self.postMessage(m, transfer);
 
 const BASE = import.meta.env.BASE_URL;
-const MODEL_DIR = `${BASE}models/openai/privacy-filter/`;
-const MODEL_FILES = ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_q4f16.onnx', 'onnx/model_q4f16.onnx_data'];
+const MODEL_DIR = `${BASE}models/bardsai/eu-pii-anonimization-multilang-v3/`;
+const MODEL_FILES = ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx'];
 
 let lexicon: Lexicon | undefined;
 let registry: HandlerRegistry | undefined;
@@ -40,38 +40,27 @@ async function setup() {
   registry = new HandlerRegistry(await loadHandlers());
 }
 
-async function gpuAdapter(): Promise<boolean> {
-  const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
-  return !!(gpu && (await gpu.requestAdapter().catch(() => null)));
-}
-
 /** Whether the model is in the browser's cache already, and how much a download would be. */
 async function probe() {
-  const gpu = await gpuAdapter();
   let cached = false;
   try {
     const cache = await caches.open('transformers-cache');
-    cached = !!(await cache.match(`${MODEL_DIR}onnx/model_q4f16.onnx_data`));
+    cached = !!(await cache.match(`${MODEL_DIR}onnx/model_quantized.onnx`));
   } catch {
     /* no Cache API: the model downloads each time */
   }
   let modelBytes = 0;
-  if (gpu && !cached) {
+  if (!cached) {
     const sizes = await Promise.all(MODEL_FILES.map((f) => fetch(MODEL_DIR + f, { method: 'HEAD' }).then((r) => Number(r.headers.get('content-length')) || 0, () => 0)));
     modelBytes = sizes.reduce((a, b) => a + b, 0);
   }
-  post({ type: 'probe', gpu, cached, modelBytes });
+  post({ type: 'probe', gpu: true, cached, modelBytes });
 }
 
-/** Loads the model once. The browser's processor runtime lacks two of its operators (GatherBlockQuantized,
- * QMoE), so it needs a graphics card; without one the job runs on word lists and patterns. */
+/** Loads the model once: int8 on WebAssembly, so it runs on any computer, with no graphics card needed. */
 function loadModel(): Promise<NerModel | undefined> {
   model ??= (async () => {
-    if (!(await gpuAdapter())) {
-      post({ type: 'model', device: 'none' });
-      return undefined;
-    }
-    const { PrivacyFilter } = await import('@antasar/mask-model');
+    const { PiiModel } = await import('@antasar/mask-model');
     const files = new Map<string, { loaded: number; total: number }>();
     const onLoad = (p: { status: string; file?: string; loaded?: number; total?: number }) => {
       if (p.status !== 'progress' || !p.file) return;
@@ -83,9 +72,10 @@ function loadModel(): Promise<NerModel | undefined> {
       if (total && loaded >= total) post({ type: 'progress', phase: 'prepare', done: 0, total: 1 });
     };
     const wasmPaths = { mjs: `${BASE}ort/ort-wasm-simd-threaded.asyncify.mjs`, wasm: `${BASE}ort/ort-wasm-simd-threaded.asyncify.wasm` };
-    // One runtime thread: with more, a failed start hangs inside a helper thread instead of reporting.
-    const m = await PrivacyFilter.load({ localModelPath: `${BASE}models/`, wasmPaths, onLoad, numThreads: 1, device: 'webgpu', dtype: 'q4f16' });
-    post({ type: 'model', device: m.device });
+    // threads need a cross-origin isolated page (the app's headers make it one)
+    const numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1)) : 1;
+    const m = await PiiModel.load({ localModelPath: `${BASE}models/`, wasmPaths, onLoad, numThreads, device: 'wasm' });
+    post({ type: 'model', device: `wasm×${numThreads}` });
     return m;
   })().catch((e) => {
     model = undefined;

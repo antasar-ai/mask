@@ -1,0 +1,25 @@
+Statusbericht Projekt Netzanschlussportal, Berichtszeitraum KW 47
+
+Gesamtstatus: Gelb. Termin und Budget sind im Plan, der Umfang ist wegen offener Schnittstellenfragen gefährdet.
+
+Erreichtes
+- Feinkonzept Zählerwechsel durch den Lenkungskreis freigegeben.
+- Lasttest der Antragsstrecke bestanden, Antwortzeiten unter zwei Sekunden.
+- {{Okonkwo}} hat die Berechtigungsmatrix mit dem Datenschutzbeauftragten abgestimmt.
+- Die Fehlerquote im Rechnungslauf ist von 3,1 auf 0,4 Prozent gesunken.
+
+Offene Punkte
+- Die Anbindung an das Geoinformationssystem verzögert sich. {{Ströbele}} klärt mit dem Lieferanten {{Kartovia}}, ob die Schnittstellenbeschreibung bis Monatsende vorliegt.
+- Für die Abnahme fehlt noch das Testdrehbuch. Zuständig: {{Marlene}}, Termin 04.12.
+- Der Betriebsrat möchte die Auswertungsmöglichkeiten im Dashboard prüfen; Frau {{Hadžić}} bereitet die Vorlage vor.
+- Wartungsfenster am Wochenende: Abstimmung mit dem Rechenzentrum läuft, Rückmeldung von {{Jörn}} steht aus.
+
+Risiken
+R1 Ressourcenengpass im Fachbereich Netzvertrieb: Eintrittswahrscheinlichkeit mittel, Auswirkung hoch. Gegenmaßnahme: Urlaubsvertretung benennen, Eskalation an den Auftraggeber.
+R2 Der Dienstleister {{Brennecke}} & {{Söhne}} kündigt Preiserhöhungen für das Hosting an. Gegenmaßnahme: Rahmenvertrag prüfen, Alternativangebot einholen.
+R3 Schlechte Datenqualität der Stammdaten. Gegenmaßnahme: Bereinigungslauf vor der Migration, Stichprobe durch die Fachabteilung.
+
+Nächste Schritte
+Review des Migrationskonzepts mit {{Quaschning}} und {{Baumgartl}} am Donnerstag. Danach Entscheidungsvorlage für den Lenkungsausschuss. Die Budgetfreigabe für Phase 2 liegt bei Herrn Dr. {{Tschentscher}}.
+
+Budget: Plan 480.000 EUR, Ist 291.350 EUR, Prognose 472.000 EUR. Der Puffer für Änderungsanträge ist zu 60 Prozent ausgeschöpft.

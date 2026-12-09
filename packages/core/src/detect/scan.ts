@@ -110,7 +110,7 @@ export function monthsInDates(text: string): Set<number> {
 }
 const LASTFIRST_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH}),\s+(${CAP})(?![\p{L}\p{M}])`, 'gu');
 const STREET_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])((?:\p{Lu}[\p{L}\p{M}.-]*(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad|markt|graben|wall|stieg|promenade|landstraße|landstrasse|quai|kai|gürtel|lände|zeile|steg|halde))|(?:(?:Am|An der|An den|Auf der|Auf dem|Im|In der|In den|Unter den|Zum|Zur|Hinter der|Vor dem)\s+\p{Lu}[\p{L}\p{M}-]+))\s+(\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?)(?![\p{L}\p{N}])`,
+  String.raw`(?<![\p{L}\p{M}])((?:\p{Lu}[\p{L}\p{M}.-]*(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad|markt|graben|wall|stieg|promenade|landstraße|landstrasse|quai|kai|gürtel|lände|zeile|steg|halde|-(?:Straße|Strasse|Str\.|Weg|Allee|Platz|Gasse|Ring|Damm|Ufer|Chaussee|Steig|Pfad|Markt|Graben|Wall|Promenade)))|(?:(?:Am|An der|An den|Auf der|Auf dem|Im|In der|In den|Unter den|Zum|Zur|Hinter der|Vor dem)\s+\p{Lu}[\p{L}\p{M}-]+))\s+(\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?)(?![\p{L}\p{N}])`,
   'gu',
 );
 // Würzburger Ufer 15, Lange Straße 3, Alte Landstraße 12; Swiss and Austrian: Limmatquai 114, Rossauer Lände 3, Lerchenfelder Gürtel 9
@@ -375,7 +375,8 @@ export class Scanner {
     }
     for (const m of text.matchAll(STREET_RE)) {
       const street = m[1]!;
-      if (/^(Am|Im|Zum|Zur)\s/.test(street) && lex.isOrdinary(street.split(/\s+/).pop()!)) continue;
+      // "In den Jahren 1990", "Am Montag 3": a preposition before an ordinary word is no street
+      if (/^(?:Am|An|Auf|Im|In|Unter|Zum|Zur|Hinter|Vor)\s/.test(street) && lex.isOrdinary(street.split(/\s+/).pop()!)) continue;
       reg.addLiteral('address', m[0], ctxAt(m.index).path, street);
     }
   }

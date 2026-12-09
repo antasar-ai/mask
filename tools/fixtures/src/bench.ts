@@ -103,8 +103,8 @@ if (missing.length) console.log(`not yet available: ${missing.join('; ')}`);
 let model: NerModel | undefined;
 if (useModel) {
   const t0 = performance.now();
-  const { PrivacyFilter } = await import(join(ROOT, 'packages/model/src/index.ts'));
-  model = await PrivacyFilter.load({ localModelPath: join(ROOT, 'models') + '/', device: 'cpu', dtype: 'q4' });
+  const { PiiModel } = await import(join(ROOT, 'packages/model/src/index.ts'));
+  model = await PiiModel.load({ localModelPath: join(ROOT, 'models') + '/' });
   t('model', t0);
 }
 

@@ -1,0 +1,13 @@
+Key | Zusammenfassung | Status | Kommentar
+NAP-812 | Fehlermeldung beim Hochladen der Vollmacht | In Arbeit | Laut {{Bogdan}} liegt es am Virenscanner, Dateigröße über 10 MB.
+NAP-813 | Tarifrechner zeigt falschen Grundpreis | Offen | Regressionsfehler seit Release 4.2, Hotfix geplant.
+NAP-815 | Passwortrücksetzung: Mail kommt nicht an | Erledigt | Spamfilter angepasst, Rückmeldung von {{Altıntop}} abwarten.
+NAP-817 | Zählernummer wird im Bestätigungsschreiben abgeschnitten | Offen | Feldlänge im Seriendruck prüfen.
+NAP-820 | Abschlagsplan: Rundungsdifferenz bei Jahreswechsel | Test | {{Wiebke}} testet mit Echtdaten aus dem Vorjahr.
+NAP-821 | Barrierefreiheit: Kontrast im Anmeldefenster zu gering | Offen | Prüfbericht liegt vor, Umsetzung im nächsten Sprint.
+NAP-824 | Timeout beim Abruf der Verbrauchshistorie | In Arbeit | Datenbankindex fehlt; {{Okonkwo}} stimmt das Wartungsfenster ab.
+NAP-826 | Einwilligungserklärung fehlt im Bestellprozess | Blocker | Rechtsabteilung liefert Textbaustein, Rücksprache mit {{Hadžić}}.
+NAP-830 | Dashboard lädt Kennzahlen doppelt | Offen | Cache leeren hilft nur vorübergehend.
+NAP-833 | Schnittstelle Geoinformationssystem liefert leere Koordinaten | Offen | Ticket beim Lieferanten eröffnet (Ansprechpartner {{Yusuf}}).
+NAP-836 | Druckvorschau der Rechnung zeigt Platzhalter statt Kundennummer | Test | Vorlage korrigiert, Freigabe durch den Fachbereich offen.
+NAP-840 | Sammelüberweisung: Verwendungszweck zu lang | Offen | Bankvorgabe 140 Zeichen, Kürzungsregel abstimmen.

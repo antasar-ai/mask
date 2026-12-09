@@ -1,0 +1,37 @@
+Angebot Nr. A-2026-0417: Kundenportal und Monatsabo
+
+Sehr geehrte Frau {{Quaschning}},
+
+vielen Dank für das freundliche Gespräch am Dienstag. Wie mit Ihnen und Herrn {{Baumgartl}} besprochen, erhalten Sie unser Angebot für die Einführung des Kundenportals inklusive Monatsabo, Einrichtungspauschale und Schulungspaket.
+
+1. Leistungsumfang
+Das Monatsabo umfasst die Nutzung des Kundenportals für bis zu 250 Anwender, das Supportpaket Standard sowie alle Sicherheitsupdates. Die Jahreslizenz kann alternativ zum Monatsabo gebucht werden; in diesem Fall entfällt die Einrichtungspauschale. Der Leistungsumfang ist in der Leistungsbeschreibung (Anlage 2) im Detail geregelt.
+- Kundenportal mit Rechnungsarchiv, Zählerstandserfassung und Tarifwechsel
+- Mobile App für iOS und Android (Kundenapp) mit Push-Benachrichtigung
+- Schnittstelle zum Abrechnungssystem per REST-API und Webhook
+- Datenmigration der Bestandskunden aus dem Altsystem
+- Mandantenfähigkeit, Rollenkonzept und Single Sign-on
+
+2. Preise
+Position | Beschreibung | Einzelpreis | Menge | Gesamtpreis
+1 | Monatsabo Kundenportal, Staffel bis 250 Anwender | 1.890,00 EUR | 12 | 22.680,00 EUR
+2 | Einrichtungspauschale | 4.500,00 EUR | 1 | 4.500,00 EUR
+3 | Schulungspaket Fachbereich (2 Tage, vor Ort) | 2.400,00 EUR | 1 | 2.400,00 EUR
+4 | Zusatzmodul Zahlungsabwicklung | 390,00 EUR | 12 | 4.680,00 EUR
+5 | Reisekostenpauschale | 350,00 EUR | 2 | 700,00 EUR
+Alle Preise verstehen sich zuzüglich der gesetzlichen Umsatzsteuer. Zahlungsziel 14 Tage netto, Rechnungsstellung monatlich im Voraus. Die Mindestlaufzeit beträgt 12 Monate, die Kündigungsfrist drei Monate zum Laufzeitende.
+
+3. Zeitplan
+Der Projektstart ist für die Kalenderwoche 5 vorgesehen. Nach dem Kickoff folgen Anforderungsworkshop, Feinkonzept, Testphase und Abnahme. Der Livegang ist zum Quartalsende geplant, sofern die Mitwirkungspflichten des Auftraggebers erfüllt sind.
+
+4. Ansprechpartner
+Ihr Ansprechpartner für den Vertrag ist {{Thorsten}} {{Wiegand}}, für die technische Umsetzung {{Aylin}} {{Demirtaş}}. Bei Rückfragen erreichen Sie uns unter {{+49 221 4710 882}} oder per Mail an {{aylin.demirtas@ferrolux-software.de}}.
+
+Dieses Angebot ist freibleibend und bis zum 31.01.2027 gültig. Es gelten unsere Allgemeinen Geschäftsbedingungen sowie die Auftragsverarbeitungsvereinbarung in der jeweils gültigen Fassung.
+
+Mit freundlichen Grüßen
+{{Thorsten}} {{Wiegand}}
+Vertriebsleiter
+{{Ferrolux}} Software GmbH, {{Venloer Straße 231}}, 50823 Köln
+Geschäftsführer: Dr. {{Henrike}} {{Oltmanns}} | Amtsgericht Köln HRB 99812 | USt-IdNr. {{DE 291 884 310}}
+Bankverbindung: IBAN {{DE89 3704 0044 0532 0130 00}}

@@ -2,10 +2,10 @@
 
 import { inList, isParticle, parsePersonName } from './names.ts';
 import type { Candidate, Scanner } from './scan.ts';
-import type { Register } from '../register.ts';
+import type { Context, Register } from '../register.ts';
 import { nameKey } from '../text/normalize.ts';
 
-export type NerLabel = 'person' | 'address' | 'email' | 'phone' | 'url' | 'date' | 'account' | 'secret';
+export type NerLabel = 'person' | 'org' | 'address' | 'email' | 'phone' | 'url' | 'date' | 'account' | 'secret';
 
 export interface NerSpan {
   start: number;
@@ -157,6 +157,14 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
           }
         }
         if (!s.soft && s.score >= threshold && !inList(text, a, b)) scanner.reg.addName(p.first, p.last, 'model', s.score);
+      } else if (!s.soft && s.score >= threshold && s.label === 'org') {
+        addModelOrg(scanner, surface, { text, at: a, path: scanner.texts[i]!.path, kind: scanner.texts[i]!.kind }, s.score);
+      } else if (!s.soft && s.score >= threshold && s.label === 'address') {
+        // "Prinz-Albert-Ring 37, 99631 Weißensee": the street name gets a stand-in, the number stays
+        const m = /^(\p{Lu}[\p{L}\p{M}.\- ]*?)\s+(\d{1,4}\s?[a-zA-Z]?)(?![\p{L}\p{N}])/u.exec(surface);
+        // a street needs its shape: a street word at the end or a postcode after the number ("KW 47" is a week)
+        const street = m && (STREET_END.test(m[1]!) || /^,?\s*(?:[A-Z]-)?\d{4,5}\s+\p{Lu}/u.test(surface.slice(m[0].length)));
+        if (m && street && !scanner.lex.isCity(m[1]!)) scanner.reg.addLiteral('address', `${m[1]} ${m[2]}`, scanner.texts[i]!.path, m[1]!);
       } else if (!s.soft && s.score >= threshold && (s.label === 'phone' || s.label === 'account' || s.label === 'secret')) {
         // a Jira or DevOps key (PLM-748, AB#1234) names a ticket, not an account: the project needs it to stay
         if (TICKET_KEY.test(surface)) continue;
@@ -164,6 +172,20 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
       }
     }
   }
+}
+
+const STREET_END = /(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad|markt|graben|wall|promenade|quai|kai|gürtel|lände|zeile|steg|street|road|avenue|lane|drive|way)$/i;
+
+/**
+ * A company the model names. Its distinctive words get a stand-in; ordinary words (Logistik, Rechenzentrum),
+ * cities, products on the never-mask list and short acronyms (SAP, EU, IBM) stay: they carry the project's meaning.
+ */
+function addModelOrg(scanner: Scanner, surface: string, ctx: Context, score: number): void {
+  const lex = scanner.lex;
+  const words = surface.split(/\s+/).map((w) => w.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '')).filter(Boolean);
+  const legal = words.length > 1 && lex.isLegalForm(words[words.length - 1]!) ? words.pop() : undefined;
+  const distinctive = words.filter((w) => /^\p{Lu}\p{L}/u.test(w) && !w.endsWith('.') && !lex.isOrdinary(w) && !lex.isNeverMask(w) && !lex.isCity(w) && !lex.isLegalForm(w) && !(w.length <= 4 && w === w.toUpperCase()));
+  if (distinctive.length) scanner.reg.addOrg(surface, distinctive, legal, 'model', score, ctx);
 }
 
 /** Turns candidates into register entries and picks the few questions worth asking. */
@@ -198,7 +220,7 @@ export function decide(scanner: Scanner, opts: DecideOptions): void {
 
 // An article or determiner right before a word makes it a noun: "das Monatsabo", "ein Kundenportal",
 // "im Lenkungskreis", "per Webhook". "der" and "die" are left out: "der Huber" is how people speak.
-const NOUN_CUE = /(?:^|[\s(])(?:das|ein|eine|einen|einem|eines|einer|kein|keine|keinen|keinem|im|ins|vom|zum|zur|beim|pro|je|jedes|jede|jeden|dieses|diesen|diesem|unser|unsere|unseren|unserem|the|a|an|per|each|every|our|your|this|that)\s+$/i;
+const NOUN_CUE = /(?:^|[\s(])(?:das|ein|eine|einen|einem|eines|einer|kein|keine|keinen|keinem|im|ins|beim|pro|je|jedes|jede|jeden|dieses|diesen|diesem|unser|unsere|unseren|unserem|the|each|every|our|your|this|that)\s+$/i;
 
 /** Every context of the word reads it as a noun. */
 function readsAsNoun(c: Candidate): boolean {

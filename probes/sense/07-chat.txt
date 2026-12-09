@@ -1,0 +1,12 @@
+Notizen aus dem Daily, Dienstag
+
+- {{Bogdan}}: Deployment auf die Abnahmeumgebung lief durch, Smoke-Test grün. Heute Fehleranalyse zum Timeout, danach Codereview für {{Wiebke}}.
+- {{Wiebke}}: Abschlagsplan getestet, zwei Abweichungen gefunden, Tickets sind angelegt. Braucht Testdaten mit Umzug und Lieferantenwechsel.
+- {{Okonkwo}}: Berechtigungskonzept ist beim Datenschutz. Blocker: Freigabe für den Produktivzugang fehlt, Antrag liegt bei der IT-Sicherheit.
+- {{Marlene}}: Testdrehbuch zu 70 Prozent fertig. Morgen Abstimmung mit dem Fachbereich zur Abnahme.
+- {{Jörn}}: Wartungsfenster bestätigt, Samstag 22 bis 2 Uhr. Rufbereitschaft übernimmt der Bereitschaftsdienst.
+
+Sonstiges
+Die Retrospektive wird auf nächste Woche verschoben. Der Burndown sieht gut aus, Velocity liegt bei 34 Punkten. Bitte Zeiterfassung bis Freitag nachtragen, das Controlling braucht die Stunden für die Hochrechnung. Wer am Betriebsausflug teilnimmt, trägt sich bitte in die Liste am Empfang ein. Parkausweise gibt es bei der Hausverwaltung, der Kaffeevollautomat im dritten Stock ist wieder repariert.
+
+Aus dem Kundentermin: Der Kunde wünscht eine Exportfunktion für die Verbrauchsübersicht und einen Erinnerungsservice per SMS. {{Altıntop}} schickt die Anforderungen bis Donnerstag. Das Thema Preisanpassungsklausel klärt {{Wiegand}} mit der Rechtsabteilung von {{Kartovia}}.

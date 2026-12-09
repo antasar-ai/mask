@@ -1,0 +1,20 @@
+Hallo {{Marlene}},
+
+kurzes Update nach dem Jour fixe: {{Ströbele}} meint, das Testdrehbuch reicht ihm bis Freitag, wenn wir die Regressionstests diese Woche noch durchbekommen. Ich habe {{Bogdan}} gebeten, die Testumgebung heute Abend neu aufzusetzen, weil der Nachtlauf wieder hängen geblieben ist.
+
+Zwei Bitten:
+1. Kannst du bei {{Kartovia}} nachhaken, wo die Schnittstellenbeschreibung bleibt? Der Kollege dort heißt {{Yusuf}} {{Altıntop}}, seine Durchwahl ist {{0711 5550 3391}}.
+2. Die Folien für den Lenkungskreis brauchen noch die Meilensteintrendanalyse. {{Wiebke}} hat die Vorlage vom letzten Mal, frag sie bitte.
+
+Übrigens hat die Einkaufsabteilung die Bestellanforderung für die Zusatzlizenzen freigegeben, der Wareneingang ist für nächste Woche avisiert. Das Onboarding der neuen Kollegin übernimmt {{Okonkwo}}; sie bekommt zuerst Lesezugriff auf das Ticketsystem und den Projektordner.
+
+Falls Herr {{Tschentscher}} nach dem Budget fragt: Die Prognose steht im Statusbericht, Seite 2. Mehr sage ich dazu erst nach dem Gespräch mit dem Controlling.
+
+Danke dir und viele Grüße
+{{Jörn}}
+
+--
+{{Jörn}} {{Petersmann}}
+Teilprojektleiter Betrieb
+Stadtwerke {{Lüdenhausen}} AöR
+Mobil {{0151 2345 9981}}
