@@ -1,7 +1,7 @@
 // One Aho-Corasick automaton over every variant in the register.
 // Text is folded first (NFC, lowercase, soft hyphens and zero-width characters removed,
 // whitespace runs collapsed) with an offset map back to the original, so "MÜLLER", "Max\nMüller",
-// macOS NFD file names and "Mül­ler" all match. A word boundary is any non-letter.
+// macOS NFD file names and "Mül­ler" all match. A word boundary is any non-letter, and an escape (\n, \t).
 
 export interface Pattern<T> {
   text: string;
@@ -302,7 +302,8 @@ export class Matcher<T> {
       for (const pi of outs) {
         const fs = fe - this.keys[pi]!.length;
         if (fs < 0) continue;
-        if (fs > 0 && isLetterUnit(f.charCodeAt(fs - 1))) continue;
+        // "\nMathilda" in a JSON string or a CSV cell: the escape's letter is no part of the word
+        if (fs > 0 && isLetterUnit(f.charCodeAt(fs - 1)) && !(fs > 1 && f.charCodeAt(fs - 2) === 0x5c && /[ntr]/.test(f.charAt(fs - 1)))) continue;
         if (fe < n && isLetterUnit(f.charCodeAt(fe))) continue;
         const start = folded.from[fs]!;
         const end = folded.to[fe - 1]!;
