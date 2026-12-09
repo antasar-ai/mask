@@ -48,6 +48,43 @@ async function detectInChunks(model: NerModel, texts: string[], onProgress?: (do
   return out;
 }
 
+/** At most this much text goes to the model as one document. */
+const DOC_CHARS = 100_000;
+
+/**
+ * The model reads each file as one text and the spans go back to the pieces they fall in: a name is easier to see
+ * with the page around it ("- Okonkwo hat die Matrix abgestimmt" alone reads as nothing, in the report as a person).
+ */
+async function detectInFiles(model: NerModel, pieces: { text: string; path: string }[], onProgress?: (done: number, total: number) => void): Promise<NerSpan[][]> {
+  const docs: { text: string; at: number[]; piece: number[] }[] = [];
+  let doc: (typeof docs)[number] | undefined;
+  pieces.forEach((p, i) => {
+    if (!doc || pieces[i - 1]!.path !== p.path || doc.text.length + p.text.length > DOC_CHARS) docs.push((doc = { text: '', at: [], piece: [] }));
+    if (doc.text) doc.text += '\n\n';
+    doc.at.push(doc.text.length);
+    doc.piece.push(i);
+    doc.text += p.text;
+  });
+  const found = await detectInChunks(model, docs.map((d) => d.text), onProgress);
+  const out: NerSpan[][] = pieces.map(() => []);
+  docs.forEach((d, k) => {
+    for (const s of found[k] ?? []) {
+      // the last piece that starts at or before the span (binary search); a span across two pieces is dropped
+      let lo = 0;
+      let hi = d.at.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (d.at[mid]! <= s.start) lo = mid;
+        else hi = mid - 1;
+      }
+      const i = d.piece[lo]!;
+      if (s.end > d.at[lo]! + pieces[i]!.text.length) continue;
+      out[i]!.push({ ...s, start: s.start - d.at[lo]!, end: s.end - d.at[lo]! });
+    }
+  });
+  return out;
+}
+
 /** Candidates that structure rules did not already prove. */
 function open(scanner: Scanner): Candidate[] {
   const reg = scanner.reg;
@@ -134,7 +171,7 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex']): string | u
 export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: (done: number, total: number) => void): Promise<void> {
   const texts = scanner.texts.map((t) => t.text);
   if (!texts.length) return;
-  const results = await detectInChunks(model, texts, onProgress);
+  const results = await detectInFiles(model, scanner.texts, onProgress);
   for (let i = 0; i < texts.length; i++) {
     const text = texts[i]!;
     for (const s of results[i] ?? []) {
@@ -156,7 +193,7 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
             c.modelLabel = 'person';
           }
         }
-        if (!s.soft && s.score >= threshold && !inList(text, a, b)) scanner.reg.addName(p.first, p.last, 'model', s.score);
+        if (!s.soft && s.score >= threshold && !inList(text, a, b)) scanner.reg.addName(p.first, p.last, 'model', s.score, { text, at: a, path: scanner.texts[i]!.path, kind: scanner.texts[i]!.kind });
       } else if (!s.soft && s.score >= threshold && s.label === 'org') {
         addModelOrg(scanner, surface, { text, at: a, path: scanner.texts[i]!.path, kind: scanner.texts[i]!.kind }, s.score);
       } else if (!s.soft && s.score >= threshold && s.label === 'address') {
@@ -182,6 +219,9 @@ const STREET_END = /(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufe
  */
 function addModelOrg(scanner: Scanner, surface: string, ctx: Context, score: number): void {
   const lex = scanner.lex;
+  // Quasar\Finance, Europe/Berlin: an area path or a time zone, not a company (a company the text names
+  // elsewhere is still replaced inside it)
+  if (/\S[\\/]\S/.test(surface)) return;
   const words = surface.split(/\s+/).map((w) => w.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '')).filter(Boolean);
   const legal = words.length > 1 && lex.isLegalForm(words[words.length - 1]!) ? words.pop() : undefined;
   const distinctive = words.filter((w) => /^\p{Lu}\p{L}/u.test(w) && !w.endsWith('.') && !lex.isOrdinary(w) && !lex.isNeverMask(w) && !lex.isCity(w) && !lex.isLegalForm(w) && !(w.length <= 4 && w === w.toUpperCase()));

@@ -601,6 +601,9 @@ export class Masker {
     const next = /^[\s ]*([\p{L}\p{N}]+)/u.exec(text.slice(h.end, h.end + 30))?.[1]?.toLowerCase();
     // "in May", "Ende Mai 2026": a month
     if (MONTHS.has(word) && (MONTH_CUES.has(prev) || /^\d/.test(next ?? ''))) return false;
+    // "einen neuen Koch", "der alte Wolf": an article and an adjective before it
+    const adj = /(\p{L}+)[\s ]+\p{Ll}+(?:e|en|er|es|em)[\s ]*$/u.exec(before);
+    if (adj && NEGATIVE_CUES.has(adj[1]!.toLowerCase())) return false;
     // "Best regards", "Best Practices", "Koch Rezept": the word starts a phrase
     if (next && PHRASE_AFTER.has(next)) return false;
     return !NEGATIVE_CUES.has(prev);

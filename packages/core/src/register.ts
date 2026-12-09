@@ -206,8 +206,10 @@ export class Register {
     // a city name is a surname only with strong evidence: Herr Eschenbach, Rami von Eschenbach
     // a city is a first name only when the first-name list has it (Florence, Austin)
     if (role === 'first' && this.lex.isCity(t) && !this.lex.firstGender(t)) return undefined;
-    // the model alone is not enough: it reads "Workshop in Krefeld" as a person at 0.99
-    if (this.lex.isCity(t) && !(paired ? confidence >= 0.8 : confidence >= 0.9 && source !== 'model')) return undefined;
+    // the model alone only when it is sure and no preposition makes the word a place: "Stein kümmert sich",
+    // not "Workshop in Krefeld"
+    const place = !ctx || /(?:^|[\s(])(?:in|im|nach|aus|bei|von|ab|bis|zu|zum|zur|über|via|werk|standort|raum|region|near|from|to|at)\s+$/iu.test(ctx.text.slice(Math.max(0, ctx.at - 12), ctx.at));
+    if (this.lex.isCity(t) && !(paired ? confidence >= 0.8 : source === 'model' ? confidence >= 0.98 && !place : confidence >= 0.9)) return undefined;
     const map = role === 'first' ? this.first : this.last;
     let tok = map.get(key);
     if (!tok) {
