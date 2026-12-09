@@ -1,6 +1,6 @@
 // Messages between the page and the worker that does all reading, detecting and writing.
 
-import type { FileResult, JobOptions, Question } from '@antasar/mask-core';
+import type { Edit, Entry, FileResult, JobOptions, PreviewSegment, Question } from '@antasar/mask-core';
 
 export interface InputFile {
   path: string;
@@ -14,32 +14,43 @@ export type Summary = {
   reasons: Record<string, number>;
   replacements: number;
   people: number;
-  firstNames: number;
-  surnames: number;
   companies: number;
   literals: Record<string, number>;
 };
 
+export type Overview = { kind: string; count: number; before?: string; after?: string }[];
+
+/** A restore file and its password, from an earlier run or for putting names back. */
+export interface RestoreInput {
+  bytes: ArrayBuffer;
+  password?: string;
+}
+
 export type ToWorker =
-  | { type: 'scan'; files: InputFile[]; options: Partial<JobOptions>; useModel: boolean; device?: Device; threads?: number }
-  | { type: 'answer'; key: string; decision: 'mask' | 'keep' }
-  | { type: 'write'; out?: FileSystemDirectoryHandle }
-  | { type: 'restore-file'; password?: string }
-  | { type: 'paste'; text: string; options: Partial<JobOptions>; useModel: boolean; device?: Device; threads?: number }
-  | { type: 'unmask'; restore: ArrayBuffer; password?: string; text: string };
+  | { type: 'probe' }
+  | { type: 'model' }
+  | { type: 'scan'; files: InputFile[]; options: Partial<JobOptions>; previous?: RestoreInput }
+  | { type: 'decide'; key: string; decision: 'mask' | 'keep' }
+  | { type: 'entries' }
+  | { type: 'preview'; path: string }
+  | { type: 'write'; out?: FileSystemDirectoryHandle; restorePassword?: string; restore: boolean }
+  | { type: 'paste'; text: string; options: Partial<JobOptions> }
+  | { type: 'unmask'; text: string; restore?: RestoreInput }
+  | { type: 'unmask-file'; file: File; restore?: RestoreInput };
 
 export type Phase = 'data' | 'model' | 'prepare' | 'read' | 'detect' | 'write';
 
-/** Where the name model runs; 'auto' tries the graphics card first. */
-export type Device = 'auto' | 'webgpu' | 'wasm';
-
 export type FromWorker =
+  | { type: 'probe'; gpu: boolean; cached: boolean; modelBytes: number }
   | { type: 'progress'; phase: Phase; done: number; total: number; detail?: string }
-  | { type: 'model'; device: string; dtype: string }
-  | { type: 'scanned'; summary: Summary; questions: Question[]; skipped: FileResult[]; examples: { before: string; after: string }[] }
+  /** device 'none': no graphics card, the job runs on word lists and patterns. */
+  | { type: 'model'; device: string }
+  | { type: 'scanned'; summary: Summary; questions: Question[]; skipped: FileResult[]; overview: Overview; usedModel: boolean }
+  | { type: 'entries'; entries: Entry[]; overview: Overview }
+  | { type: 'preview'; path: string; outPath: string; segments: PreviewSegment[]; more: boolean }
   /** zipFile: name of the ZIP in the origin's private storage (OPFS); zip: the bytes, where OPFS is missing. */
-  | { type: 'written'; summary: Summary; files: FileResult[]; zipFile?: string; zip?: ArrayBuffer }
-  | { type: 'restore'; bytes: ArrayBuffer }
-  | { type: 'pasted'; text: string; summary: Summary }
-  | { type: 'unmasked'; text: string; count: number }
+  | { type: 'written'; summary: Summary; files: FileResult[]; zipFile?: string; zip?: ArrayBuffer; restore?: ArrayBuffer }
+  | { type: 'pasted'; text: string; edits: Edit[]; summary: Summary }
+  | { type: 'unmasked'; text: string; edits: Edit[] }
+  | { type: 'unmasked-file'; name: string; bytes: ArrayBuffer; count: number }
   | { type: 'error'; message: string };

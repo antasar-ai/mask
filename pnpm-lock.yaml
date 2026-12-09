@@ -32,6 +32,12 @@ importers:
       '@antasar/mask-pdf':
         specifier: workspace:*
         version: link:../../packages/pdf
+      '@fontsource-variable/inter':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/inter-tight':
+        specifier: ^5.3.1
+        version: 5.3.1
       fflate:
         specifier: ^0.8.4
         version: 0.8.4
@@ -351,6 +357,12 @@ packages:
 
   '@fast-csv/parse@4.3.6':
     resolution: {integrity: sha512-uRsLYksqpbDmWaSmzvJcuApSEe38+6NQZBUsuAyMZKqHxH0g1wcJgsKUvN3WC8tewaqFjBMMGrkHmC+T7k8LvA==}
+
+  '@fontsource-variable/inter@5.3.1':
+    resolution: {integrity: sha512-McJ04rv2/XRd98ijTMKdCTKTDn3DLEiKQ3ZwZ2/DZ+SZPLDVyBkmECYEOV322SwIljiiUzis+IZ6NxZ7+bUPQQ==}
+
+  '@fontsource/inter-tight@5.3.1':
+    resolution: {integrity: sha512-q809I3p/tzwdSKadHK0D9KL8euYuqtomY6pzW8i/0m34pLyvqY63VstSocaAiZHnHU4Zkr/sPPBpE8z2rkqSYQ==}
 
   '@huggingface/jinja@0.5.13':
     resolution: {integrity: sha512-jM17MqFily1iyT/1LD3r5w8/CZiyapVB0+7vOw48PfVtzyKsXStmHE4jVTyDAD05Tqv3un1xrS9ILUU1ugQAYQ==}
@@ -2285,6 +2297,10 @@ snapshots:
       lodash.isnil: 4.0.0
       lodash.isundefined: 3.0.1
       lodash.uniq: 4.5.0
+
+  '@fontsource-variable/inter@5.3.1': {}
+
+  '@fontsource/inter-tight@5.3.1': {}
 
   '@huggingface/jinja@0.5.13': {}
 

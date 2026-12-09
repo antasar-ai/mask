@@ -48,25 +48,36 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
   execFileSync('rsync', ['-a', '--exclude', 'ground-truth.json', `${CORPUS}/`, `${input}/`]);
 
   await page.goto('/');
-  await page.getByLabel(/Thorough/).uncheck();
-  await page.getByPlaceholder('Phoenix, Atlas').fill(truth.codenames.join(', '));
   await page.getByTestId('folder-input').setInputFiles(input);
+  await page.getByPlaceholder('Phoenix, Nordstern').fill(truth.codenames.join(', '));
+  // headless Chromium has no graphics card: the app says so and scans with word lists
+  await expect(page.getByText(/cannot run the AI model/)).toBeVisible();
+  await page.getByRole('button', { name: 'Start scan' }).click();
 
-  await expect(page.getByRole('heading', { name: /^Found \d+ (people|person)/ })).toBeVisible({ timeout: 180_000 });
+  const preview = page.getByRole('heading', { name: 'Check the preview' });
+  const skip = page.getByRole('button', { name: /^Skip the questions/ });
+  await expect(preview.or(skip)).toBeVisible({ timeout: 180_000 });
+  if (await skip.isVisible()) await skip.click();
+  await expect(page.getByRole('heading', { name: 'What happens to your data' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
 
+  await page.getByLabel(/^Password for the restore file/).fill('correct horse battery');
   const zipDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download as ZIP' }).click();
   const zip = join(WORK, 'masked.zip');
   await (await zipDownload).saveAs(zip);
-  await expect(page.getByRole('heading', { name: /^Done: \d+ files masked/ })).toBeVisible({ timeout: 180_000 });
+  await expect(page.getByRole('heading', { name: 'Done. Your masked copy is ready.' })).toBeVisible({ timeout: 180_000 });
 
-  await page.getByPlaceholder('Password (optional)').fill('correct horse battery');
   const restoreDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download restore file' }).click();
-  const restore = join(WORK, 'restore.json');
+  await page.getByRole('button', { name: 'Save restore file' }).click();
+  const restore = join(WORK, 'restore.antasar');
   await (await restoreDownload).saveAs(restore);
   expect(readFileSync(restore, 'utf8')).not.toContain(truth.codenames[0]!);
+
+  const reportDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save report' }).click();
+  const csv = readFileSync((await (await reportDownload).path())!, 'utf8');
+  expect(csv.split('\n').length).toBeGreaterThan(20);
 
   // the independent leak checker reads the ZIP's files the way a recipient would
   const out = join(WORK, 'masked');
@@ -102,14 +113,14 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
   expect(pairs.length).toBeGreaterThan(3);
 
   await page.reload();
-  await page.getByRole('button', { name: 'Put names back' }).click();
-  await page.getByLabel('Restore file').setInputFiles(restore);
-  await page.getByLabel(/^Password/).fill('correct horse battery');
-  await page.getByPlaceholder('Paste the text').fill(pairs.map((p) => p.after).join('\n'));
-  await page.getByRole('button', { name: 'Put names back' }).click();
-  const restored = page.locator('textarea[readonly]');
-  await expect(restored).not.toHaveValue('');
-  const lines = (await restored.inputValue()).split('\n');
+  await page.getByRole('button', { name: 'Restore names' }).click();
+  await page.getByLabel(/^Restore file/).setInputFiles(restore);
+  await page.getByLabel('Password of the restore file').fill('correct horse battery');
+  await page.getByLabel('Text with substitutes').fill(pairs.map((p) => p.after).join('\n'));
+  await page.getByRole('button', { name: 'Restore names' }).click();
+  const restored = page.locator('.result .page');
+  await expect(restored).toBeVisible();
+  const lines = (await restored.innerText()).split('\n');
   const exact = pairs.filter((p, i) => lines[i] === p.before).length;
   console.log(`restored ${exact} of ${pairs.length} lines exactly`);
   for (let i = 0; i < pairs.length; i++) if (lines[i] !== pairs[i]!.before) console.log(`  want: ${pairs[i]!.before}\n  got:  ${lines[i]}`);
