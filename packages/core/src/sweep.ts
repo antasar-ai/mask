@@ -118,7 +118,8 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
 
 // Font and style names are not content: every Office theme lists Euphemia, Shruti, Latha and Kartika as
 // typefaces, every Word file has a style "footer". Word 2003 XML spells w:h-ansi and w:fareast, and has wx:font.
-const FONT_ATTR = /\s(?:typeface|panose|w:ascii|w:hAnsi|w:h-ansi|w:eastAsia|w:fareast|w:cs|w:styleId)\s*=\s*(?:"[^"]*"|'[^']*')/g;
+// a theme's <a:font script="Hans" typeface="…"/>: a writing system code (ISO 15924) and a font, never a person
+const FONT_ATTR = /\s(?:typeface|panose|script|w:ascii|w:hAnsi|w:h-ansi|w:eastAsia|w:fareast|w:cs|w:styleId)\s*=\s*(?:"[^"]*"|'[^']*')/g;
 const FONT_ELEMENT =
   /(<(?:w:font|wx:font|w:altName|(?:\w+:)?name|(?:\w+:)?rFont|w:pStyle|w:rStyle|w:tblStyle|w:link|w:basedOn|w:next|w:lsdException)\s+(?:w:name|w:val|wx:val|val)\s*=\s*)(?:"[^"]*"|'[^']*')/g;
 const FONT_CSS = /font-family\s*:(?:&quot;|&#39;|&apos;|[^;}<>\n])*/gi;

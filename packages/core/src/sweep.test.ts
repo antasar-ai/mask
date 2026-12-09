@@ -69,6 +69,9 @@ describe('raw sweep', () => {
       '<w:lsdException w:name="footer"/></w:styles><w:body><w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri Light" w:h-ansi="Calibri Light" w:fareast="Calibri Light"/><wx:font wx:val="Calibri Light"/></w:rPr>' +
       '<v:shape equationxml="&lt;w:rFonts w:ascii=&quot;Calibri Light&quot; w:h-ansi=&quot;Calibri Light&quot;/&gt;"/><w:t>Seite 2010, Frau Light im footer</w:t></w:r></w:p></w:body></w:wordDocument>';
     expect(rawSweep(utf8(word2003), reg, groups).map((l) => l.text)).toEqual(['Light', 'Footer']);
+    // a theme's font list names writing systems (Hans, Thai) that are also names
+    const theme = '<?xml version="1.0"?><a:theme><a:majorFont><a:font script="Hans" typeface="DengXian Light"/><a:font script="Thai" typeface="Tahoma"/></a:majorFont></a:theme>';
+    expect(rawSweep(zipSync({ 'ppt/theme/theme1.xml': utf8(theme) }), register('Hans', 'Thai'), groups)).toEqual([]);
   });
 
   it('ignores address types in a mail, names the line of a hit in a flat file', async () => {

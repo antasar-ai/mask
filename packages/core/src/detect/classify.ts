@@ -37,13 +37,19 @@ const CONTEXTS_PER_CANDIDATE = 6;
 
 /** Texts per model call: the model tokenizes and allocates scores for all texts of a call at once. */
 const DETECT_CHUNK = 2000;
+const DETECT_CHARS = 200_000;
 
 async function detectInChunks(model: NerModel, texts: string[], onProgress?: (done: number, total: number) => void): Promise<NerSpan[][]> {
   const out: NerSpan[][] = [];
-  for (let at = 0; at < texts.length; at += DETECT_CHUNK) {
-    const part = texts.slice(at, at + DETECT_CHUNK);
-    const res = await model.detect(part, onProgress && ((done) => onProgress(at + done, texts.length)));
+  for (let at = 0; at < texts.length; ) {
+    // at most DETECT_CHUNK texts and DETECT_CHARS characters per call: the decoder keeps a few numbers per character
+    let end = at + 1;
+    for (let chars = texts[at]!.length; end < texts.length && end - at < DETECT_CHUNK && chars + texts[end]!.length <= DETECT_CHARS; end++) chars += texts[end]!.length;
+    const part = texts.slice(at, end);
+    const from = at;
+    const res = await model.detect(part, onProgress && ((done) => onProgress(from + done, texts.length)));
     for (let i = 0; i < part.length; i++) out.push(res[i] ?? []);
+    at = end;
   }
   return out;
 }

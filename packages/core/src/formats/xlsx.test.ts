@@ -160,6 +160,15 @@ describe('xlsx handler', () => {
     expect(app).toContain("<vt:lpstr>'Alt Sommer'!Print_Area</vt:lpstr>");
   });
 
+  it('replaces names in the newer x14 filter of a column', async () => {
+    const { unzipSync, zipSync, strFromU8, strToU8 } = await import('fflate');
+    const files = unzipSync(buildXlsx());
+    const x14 = '<autoFilter ref="A1:C4"><filterColumn colId="0"><extLst><ext uri="{0}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:filters><x14:filter val="Bernd Huber"/></x14:filters></ext></extLst></filterColumn></autoFilter>';
+    files['xl/worksheets/sheet1.xml'] = strToU8(strFromU8(files['xl/worksheets/sheet1.xml']!).replace('</sheetData>', `</sheetData>${x14}`));
+    const { output } = await rewriteWith(xlsxHandler, zipSync(files), NAMES);
+    expect(partText(output, 'xl/worksheets/sheet1.xml')).toContain('<x14:filter val="Uwe Kern"/>');
+  });
+
   it('returns the input bytes when nothing changes', async () => {
     const input = buildXlsx({ droppable: false });
     const { output } = await rewriteWith(xlsxHandler, input, {});

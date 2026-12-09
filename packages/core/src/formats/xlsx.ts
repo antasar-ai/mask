@@ -492,7 +492,7 @@ class XlsxRun {
         units.push(...this.formula(px, i, px.textOf(i), `${part}#${localName(c)}${n}`));
       }
     }
-    units.push(...attributeUnits(px, tableAttrs, COMMON_ATTR_HINTS, new Set(['x:tableColumn', 'x:filter', 'x:customFilter'])));
+    units.push(...attributeUnits(px, tableAttrs, COMMON_ATTR_HINTS, new Set(['x:tableColumn', 'x:filter', 'x:customFilter', 'x14:filter', 'x14:customFilter'])));
     this.emit(px, byOrder(units));
   }
 
@@ -853,13 +853,14 @@ const workbookAttrs: AttrMatcher = (el, a, px, i) => {
   return commonAttrs(el, a, px, i);
 };
 
-const SHEET_ATTR_ELEMENTS = new Set(['x:hyperlink', 'x:dataValidation', 'x14:dataValidation', 'x:filter', 'x:customFilter', 'x:scenario', 'x:inputCells']);
+// x14:filter: the newer filter of a column, written next to the old one (a filter on a column of names)
+const SHEET_ATTR_ELEMENTS = new Set(['x:hyperlink', 'x:dataValidation', 'x14:dataValidation', 'x:filter', 'x:customFilter', 'x14:filter', 'x14:customFilter', 'x:scenario', 'x:inputCells']);
 
 const sheetAttrs: AttrMatcher = (el, a, px, i) => {
   const ln = localName(el);
   if (el === 'x:hyperlink' && (a.canon === 'display' || a.canon === 'tooltip')) return { kind: 'attribute', field: a.canon };
   if (ln === 'dataValidation' && ['prompt', 'promptTitle', 'error', 'errorTitle'].includes(a.canon)) return { kind: 'text', field: a.canon };
-  if ((el === 'x:filter' || el === 'x:customFilter') && a.canon === 'val') return { kind: 'text', field: 'filter' };
+  if ((ln === 'filter' || ln === 'customFilter') && a.canon === 'val') return { kind: 'text', field: 'filter' };
   if (el === 'x:scenario' && a.canon === 'user') return { kind: 'author', field: 'user' };
   if (el === 'x:scenario' && (a.canon === 'comment' || a.canon === 'name')) return { kind: 'text', field: a.canon };
   if (el === 'x:inputCells' && a.canon === 'val') return { kind: 'cell', field: 'scenario' };
@@ -868,7 +869,7 @@ const sheetAttrs: AttrMatcher = (el, a, px, i) => {
 
 const tableAttrs: AttrMatcher = (el, a, px, i) => {
   if (el === 'x:tableColumn' && a.canon === 'totalsRowLabel') return { kind: 'text', field: 'totalsRowLabel' };
-  if ((el === 'x:filter' || el === 'x:customFilter') && a.canon === 'val') return { kind: 'text', field: 'filter' };
+  if ((localName(el) === 'filter' || localName(el) === 'customFilter') && a.canon === 'val') return { kind: 'text', field: 'filter' };
   if (el === 'x:tableColumn') return undefined;
   return commonAttrs(el, a, px, i);
 };
