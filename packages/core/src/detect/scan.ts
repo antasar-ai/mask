@@ -78,6 +78,11 @@ const SALUTATION_RE = new RegExp(
 );
 const SALUTATION_STOP = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'hr', 'fr', 'herrn', 'team', 'zusammen', 'alle', 'allerseits', 'kollegen', 'kolleginnen', 'leute', 'everyone', 'all', 'folks', 'together', 'there', 'herr', 'frau', 'damen', 'ladies', 'sir', 'madam', 'jungs', 'ihr', 'euch', 'dir', 'ihnen']);
 const CLOSING_RE = /(?:^|\n)[ \t]*(?:(?:viele|beste|liebe|freundliche|herzliche|schöne|sonnige|mit\s+freundlichen|mit\s+besten|freundlichen)\s+grü(?:ß|ss)en?|grü(?:ß|ss)e|gru(?:ß|ss)|vg|lg|bg|mfg|best\s+regards|kind\s+regards|warm\s+regards|regards|best|cheers|thanks|danke|thx|ciao|bis\s+bald)[ \t]*[,!.]?[ \t]*(?:\n[ \t]*\n?[ \t]*|[ \t]+)([^\n]{2,60})/giu;
+// Words one of the patterns above must contain: a cheap test before the pattern runs (same flags, so a
+// pattern match always contains a hint match).
+const HONORIFIC_HINT = /Herr|Frau|Hr\.|Fr\.|Mr|Ms|Miss|Dr\.|Prof\./u;
+const SALUTATION_HINT = /Hallo|Hi|Hey|Moin|Servus|Grüezi|Gruezi|Liebe|Dear|Hello|Guten|Danke|Thank/u;
+const CLOSING_HINT = /gr[üu]|vg|lg|bg|mfg|regards|best|cheers|thanks|danke|thx|ciao|bis/iu;
 const NAME_SHAPE_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH})((?:\s+${PART})*)\s+(${CAPH})(?![\p{L}\p{M}])`, 'gu');
 const MENTION_RE = /(?<![\p{L}\p{N}@.])@([\p{L}][\p{L}\p{M}._-]{1,40}[\p{L}])/gu;
 const JIRA_MENTION_RE = /\[~(?:accountid:)?([^\]\s]{2,80})\]/g;
@@ -212,7 +217,7 @@ export class Scanner {
   private runningText(text: string, ctxAt: (at: number) => Context) {
     const reg = this.reg;
     const lex = this.lex;
-    for (const m of text.matchAll(HONORIFIC_RE)) {
+    if (HONORIFIC_HINT.test(text)) for (const m of text.matchAll(HONORIFIC_RE)) {
       const a = m[3]!;
       const b = m[4]?.trim();
       if (b) {
@@ -220,7 +225,7 @@ export class Scanner {
         else if (!lex.isWord(a) || lex.isSurname(a)) reg.addName(undefined, a, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
       } else if (!lex.isWord(a) || lex.isSurname(a)) reg.addName(undefined, a, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
     }
-    for (const m of text.matchAll(SALUTATION_RE)) {
+    if (SALUTATION_HINT.test(text)) for (const m of text.matchAll(SALUTATION_RE)) {
       const a = m[1]!;
       const b = m[2];
       if (SALUTATION_STOP.has(a.toLowerCase())) continue;
@@ -231,7 +236,7 @@ export class Scanner {
         else reg.addName(a, undefined, 'salutation', SOURCE_CONFIDENCE.salutation, ctxAt(at));
       }
     }
-    for (const m of text.matchAll(CLOSING_RE)) {
+    if (CLOSING_HINT.test(text)) for (const m of text.matchAll(CLOSING_RE)) {
       const line = m[1]!.trim().replace(/[,.]$/, '');
       const words = line.split(/\s+/);
       if (words.length > 5 || !words.every((w) => isCapitalized(w) || PARTICLES.has(w.toLowerCase()) || /^(dr|prof)\.?$/i.test(w))) continue;
@@ -309,6 +314,7 @@ export class Scanner {
 
   private legalForms(text: string, ctxAt: (at: number) => Context) {
     const lex = this.lex;
+    if (!lex.legalFormHint.test(text)) return;
     for (const m of text.matchAll(lex.legalFormRe)) {
       let before = text.slice(Math.max(0, m.index - 100), m.index);
       // a company name never crosses a line, a cell or a separator

@@ -51,6 +51,8 @@ export class Lexicon {
   private roles = new Set<string>();
   readonly legalForms: string[];
   readonly legalFormRe: RegExp;
+  /** The legal forms without the word-boundary checks: a fast test whether legalFormRe can match at all. */
+  readonly legalFormHint: RegExp;
   private readonly legalFormSet: Set<string>;
 
   /** GmbH, Ltd., AG, S.A.: a legal form on its own. */
@@ -81,6 +83,7 @@ export class Lexicon {
     const alt = this.legalForms.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')).join('|');
     // A legal form ends at a non-letter; "AG" must not match inside "AGB".
     this.legalFormRe = new RegExp(`(?<![\\p{L}])(?:${alt})(?![\\p{L}])`, 'gu');
+    this.legalFormHint = new RegExp(`(?:${alt})`, 'u');
     this.legalFormSet = new Set(this.legalForms.map((f) => f.toLowerCase().replace(/\.$/, '')));
   }
 
