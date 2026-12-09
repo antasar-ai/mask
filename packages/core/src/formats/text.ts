@@ -38,37 +38,36 @@ export function finishText(input: Uint8Array, ctx: HandlerContext, dec: DecodedT
 }
 
 /**
- * Normalises CR LF and CR to '\n' for the segment. map[i] is the raw offset of normalised offset i.
+ * Normalises CR LF and CR to '\n' for the segment.
  * eol is the line break the text uses most, for line breaks inside replacements.
  */
-export function normalizeEol(raw: string): { text: string; map: number[]; eol: string } {
-  if (raw.indexOf('\r') < 0) {
-    const map: number[] = [];
-    for (let i = 0; i <= raw.length; i++) map.push(i);
-    return { text: raw, map, eol: '\n' };
-  }
-  let text = '';
-  const map: number[] = [];
+export function normalizeEol(raw: string): { text: string; eol: string } {
+  if (raw.indexOf('\r') < 0) return { text: raw, eol: '\n' };
   let crlf = 0;
   let cr = 0;
   let lf = 0;
-  for (let i = 0; i < raw.length; i++) {
-    map.push(i);
-    const c = raw[i]!;
-    if (c === '\r') {
-      text += '\n';
-      if (raw[i + 1] === '\n') {
-        i++;
-        crlf++;
-      } else cr++;
-    } else {
-      if (c === '\n') lf++;
-      text += c;
-    }
+  for (let i = raw.indexOf('\r'); i >= 0 && i < raw.length; i = raw.indexOf('\r', i + 1)) {
+    if (raw.charCodeAt(i + 1) === 10) {
+      crlf++;
+      i++;
+    } else cr++;
   }
-  map.push(raw.length);
+  for (let i = raw.indexOf('\n'); i >= 0; i = raw.indexOf('\n', i + 1)) lf++;
+  lf -= crlf;
   const eol = crlf >= lf && crlf >= cr ? '\r\n' : cr > lf ? '\r' : '\n';
-  return { text, map, eol };
+  return { text: raw.replace(/\r\n?/g, '\n'), eol };
+}
+
+/** rawOffsets(raw)[i] is the raw offset of offset i in normalizeEol(raw).text (built only when there are edits). */
+function rawOffsets(raw: string): Int32Array {
+  const map = new Int32Array(raw.length + 1);
+  let n = 0;
+  for (let i = 0; i < raw.length; i++) {
+    map[n++] = i;
+    if (raw.charCodeAt(i) === 13 && raw.charCodeAt(i + 1) === 10) i++;
+  }
+  map[n] = raw.length;
+  return map;
 }
 
 /**
@@ -88,9 +87,10 @@ export function rewriteRaw(
   const edits = rewrite({ text: n.text, loc, ctx });
   if (!edits || edits.length === 0) return undefined;
   const lb = eol ?? n.eol;
+  const map = n.text === raw ? undefined : rawOffsets(raw);
   const rawEdits: Edit[] = edits.map((e) => ({
-    start: n.map[e.start]!,
-    end: n.map[e.end]!,
+    start: map ? map[e.start]! : e.start,
+    end: map ? map[e.end]! : e.end,
     text: encode(lb === '\n' ? e.text : e.text.replace(/\r\n|\r|\n/g, lb)),
   }));
   const out = applyEdits(raw, rawEdits);

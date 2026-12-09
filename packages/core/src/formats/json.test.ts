@@ -27,6 +27,14 @@ describe('json handler', () => {
     expect(new Set(segs.map((s) => s.loc)).size).toBe(segs.length);
   });
 
+  it('numbers repeated keys per object, so every loc stays unique', async () => {
+    const src = '{"a":{"b":"Max"},"a":{"b":"Max"},"a~2":"x","c":[{"a":1},{"a":2}]}';
+    const segs = await collectSegments(jsonHandler, utf8(src), 'a.json');
+    expect(segs.map((s) => s.loc)).toEqual(['a#key', 'a.b#key', 'a.b', 'a~2#key', 'a~2.b#key', 'a~2.b', 'a~2~2#key', 'a~2~2', 'c#key', 'c[0].a#key', 'c[1].a#key']);
+    const { output } = await rewriteWith(jsonHandler, utf8(src), { Max: 'Ben' }, 'a.json');
+    expect(fromUtf8(output)).toBe(src.replaceAll('Max', 'Ben'));
+  });
+
   it('unescapes for the segment and re-escapes on write', async () => {
     const src = '{"name":"J\\u00fcrgen \\"Max\\" M\\u00fcller","url":"http:\\/\\/x.de\\/Max","Max M\\u00fcller":1,"plain":"Max ü"}';
     const segs = await collectSegments(jsonHandler, utf8(src), 'a.json');

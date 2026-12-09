@@ -15,7 +15,7 @@ export interface JsonString {
   isKey: boolean;
   /** Key path with [] for array elements, e.g. "issues[].fields.assignee.displayName". */
   path: string;
-  /** Same with real indices, e.g. "issues[3].fields.assignee.displayName". Unique per value. */
+  /** Same with real indices, e.g. "issues[3].fields.assignee.displayName". Unique per value: a repeated key gets ~2, ~3. */
   loc: string;
   /** Path of the object the string belongs to, with indices. */
   record: string;
@@ -27,6 +27,10 @@ interface Frame {
   loc: string;
   expectKey: boolean;
   key: string;
+  /** The key as it appears in loc: a repeated key is numbered. */
+  locKey: string;
+  /** Keys seen in this object, with their count. */
+  keys?: Map<string, number>;
   index: number;
 }
 
@@ -44,9 +48,9 @@ export function scanJson(src: string, visit: (s: JsonString) => void, multi = fa
   // Path of a value about to start in the current frame.
   const valuePath = (): { path: string; loc: string } => {
     const top = stack[stack.length - 1];
-    if (!top) return multi ? { path: '', loc: `[${doc}]` } : { path: '', loc: '' };
+    if (!top) return multi || doc > 0 ? { path: '', loc: `[${doc}]` } : { path: '', loc: '' };
     if (top.type === 'arr') return { path: `${top.path}[]`, loc: `${top.loc}[${top.index}]` };
-    return { path: join(top.path, top.key), loc: join(top.loc, top.key) };
+    return { path: join(top.path, top.key), loc: join(top.loc, top.locKey) };
   };
   while (i < n) {
     const c = src[i]!;
@@ -57,7 +61,7 @@ export function scanJson(src: string, visit: (s: JsonString) => void, multi = fa
     const top = stack[stack.length - 1];
     if (c === '{' || c === '[') {
       const p = valuePath();
-      stack.push({ type: c === '{' ? 'obj' : 'arr', path: p.path, loc: p.loc, expectKey: c === '{', key: '', index: 0 });
+      stack.push({ type: c === '{' ? 'obj' : 'arr', path: p.path, loc: p.loc, expectKey: c === '{', key: '', locKey: '', index: 0 });
       i++;
     } else if (c === '}' || c === ']') {
       if (!top || (c === '}') !== (top.type === 'obj')) fail(`unexpected ${c}`);
@@ -93,8 +97,17 @@ export function scanJson(src: string, visit: (s: JsonString) => void, multi = fa
         value = fail('bad string escape');
       }
       if (top && top.type === 'obj' && top.expectKey) {
-        visit({ start, end: i, value, isKey: true, path: top.path, loc: `${join(top.loc, value)}#key`, record: top.loc });
+        const keys = (top.keys ??= new Map());
+        const count = (keys.get(value) ?? 0) + 1;
+        keys.set(value, count);
+        let locKey = value;
+        if (count > 1) {
+          locKey = `${value}~${count}`;
+          keys.set(locKey, (keys.get(locKey) ?? 0) + 1); // a later key spelled "a~2" gets numbered too
+        }
+        visit({ start, end: i, value, isKey: true, path: top.path, loc: `${join(top.loc, locKey)}#key`, record: top.loc });
         top.key = value;
+        top.locKey = locKey;
         top.expectKey = false;
       } else {
         const p = valuePath();
@@ -136,13 +149,9 @@ async function processJson(input: Uint8Array, ctx: HandlerContext): Promise<Uint
   const src = dec.text;
   const rewrite = withLimits(ctx.rewrite, dec);
   const splices: Splice[] = [];
-  const seen = new Map<string, number>();
   const asciiOnly = asciiOnlyJson(src);
   scanJson(src, (s) => {
-    let loc = s.loc || '$';
-    const count = seen.get(loc) ?? 0;
-    seen.set(loc, count + 1);
-    if (count) loc += `~${count + 1}`; // duplicate keys
+    const loc = s.loc || '$';
     const segCtx: SegmentContext = s.isKey ? { kind: 'json-key' } : { kind: 'json-value', record: s.record || '$' };
     if (s.path) segCtx.field = s.path;
     const out = rewriteText(rewrite, s.value, loc, segCtx);
