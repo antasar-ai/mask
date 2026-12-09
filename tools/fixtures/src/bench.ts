@@ -2,6 +2,7 @@
 // checker search the output for every planted value.
 //
 //   node tools/fixtures/src/bench.ts [--seed 1] [--scale 1] [--no-model] [--threshold 0.3] [--min-person 0.99]
+//     [--max-leaks 0] [--min-keep 1]   (CI: fail on any leak or any lost keep term)
 //
 // Exits 1 when a target is missed. Output goes to fixtures-out/ (gitignored).
 
@@ -154,6 +155,10 @@ const minPerson = Number(arg('min-person', '0'));
 const person = report.byType.person?.recall ?? 1;
 const fails: string[] = [];
 if (minPerson && person < minPerson) fails.push(`person recall ${(person * 100).toFixed(1)}% < ${minPerson * 100}%`);
+const maxLeaks = Number(arg('max-leaks', '-1'));
+if (maxLeaks >= 0 && report.summary.leaked > maxLeaks) fails.push(`${report.summary.leaked} planted values left (allowed ${maxLeaks})`);
+const minKeep = Number(arg('min-keep', '0'));
+if (minKeep && report.keep.rate < minKeep) fails.push(`keep survival ${(report.keep.rate * 100).toFixed(1)}% < ${minKeep * 100}%`);
 const hidden = report.byWhere['hidden-part'];
 if (hidden && hidden.leaked > 0) fails.push(`${hidden.leaked} values left in hidden parts`);
 if (fails.length) {

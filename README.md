@@ -52,6 +52,7 @@ pnpm dev                      # http://localhost:5173
 ```bash
 pnpm test                     # unit tests
 pnpm bench --no-model         # generated project folder, masked and checked by an independent leak checker
+                              # (--max-leaks 0 --min-keep 1 fails on any leak or lost keep term, as CI does)
 pnpm bench --seed 7           # the same with the model (Node, CPU)
 pnpm e2e                      # the app in headless Chromium: folder in, ZIP out, leak check, names back
 node probes/model-eval.ts     # model and rules on labelled German and English sentences
