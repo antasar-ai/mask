@@ -64,6 +64,18 @@ function lowerUnit(c: number): number {
 let lastText: string | undefined;
 let lastFolded: Folded | undefined;
 
+function grown16(a: Uint16Array<ArrayBuffer>, cap: number): Uint16Array<ArrayBuffer> {
+  const b = new Uint16Array(cap);
+  b.set(a);
+  return b;
+}
+
+function grown32(a: Int32Array<ArrayBuffer>, cap: number): Int32Array<ArrayBuffer> {
+  const b = new Int32Array(cap);
+  b.set(a);
+  return b;
+}
+
 export function fold(text: string): Folded {
   // the raw sweep and the masker fold the same text more than once
   if (text === lastText) return lastFolded!;
@@ -73,21 +85,23 @@ export function fold(text: string): Folded {
   let from = new Int32Array(cap);
   let to = new Int32Array(cap);
   let len = 0;
-  const grow = () => {
-    cap *= 2;
-    const u2 = new Uint16Array(cap);
-    u2.set(units);
-    units = u2;
-    const f2 = new Int32Array(cap);
-    f2.set(from);
-    from = f2;
-    const t2 = new Int32Array(cap);
-    t2.set(to);
-    to = t2;
-  };
   let i = 0;
   while (i < n) {
+    if (len + 4 > cap) {
+      cap *= 2;
+      units = grown16(units, cap);
+      from = grown32(from, cap);
+      to = grown32(to, cap);
+    }
     const c = text.charCodeAt(i);
+    const next = i + 1 < n ? text.charCodeAt(i + 1) : 0;
+    // most text: printable ASCII without a combining mark after it
+    if (c > 0x20 && c < 0x7f && next < 0x300) {
+      units[len] = c >= 0x41 && c <= 0x5a ? c + 0x20 : c;
+      from[len] = i;
+      to[len++] = ++i;
+      continue;
+    }
     if (isSpace(c)) {
       let j = i + 1;
       while (j < n) {
@@ -95,7 +109,6 @@ export function fold(text: string): Folded {
         if (!isSpace(d) && !isDrop(d)) break;
         j++;
       }
-      if (len === cap) grow();
       units[len] = 0x20;
       from[len] = i;
       to[len++] = j;
@@ -107,12 +120,10 @@ export function fold(text: string): Folded {
       continue;
     }
     // one BMP unit without a combining mark after it: lowercase on its own
-    if ((c < 0xd800 || c > 0xdfff) && !(i + 1 < n && isMarkAt(text, i + 1))) {
-      if (len === cap) grow();
+    if ((c < 0xd800 || c > 0xdfff) && !(next >= 0x300 && isMarkAt(text, i + 1))) {
       units[len] = c < 0x80 ? (c >= 0x41 && c <= 0x5a ? c + 0x20 : c) : lowerUnit(c);
       from[len] = i;
-      to[len++] = i + 1;
-      i++;
+      to[len++] = ++i;
       continue;
     }
     const cp = text.codePointAt(i)!;
@@ -120,15 +131,20 @@ export function fold(text: string): Folded {
     let j = i + ch.length;
     // base character plus combining marks (macOS file names are NFD)
     while (j < n && isMarkAt(text, j)) {
-      const next = String.fromCodePoint(text.codePointAt(j)!);
-      ch += next;
-      j += next.length;
+      const mark = String.fromCodePoint(text.codePointAt(j)!);
+      ch += mark;
+      j += mark.length;
     }
     const composed = ch.length > 1 ? ch.normalize('NFC') : ch;
     for (const cc of composed) {
       const l = lowerChar(cc);
       for (let k = 0; k < l.length; k++) {
-        if (len === cap) grow();
+        if (len === cap) {
+          cap *= 2;
+          units = grown16(units, cap);
+          from = grown32(from, cap);
+          to = grown32(to, cap);
+        }
         units[len] = l.charCodeAt(k);
         from[len] = i;
         to[len++] = j;
@@ -261,17 +277,26 @@ export class Matcher<T> {
     const hits: Hit<T>[] = [];
     const root = this.root;
     const fail = this.fail;
+    const out = this.out;
     let s = 0;
     for (let i = 0; i < n; i++) {
-      const ch = f.charCodeAt(i);
-      let nx = -1;
-      while (s !== 0) {
-        nx = this.step(s, ch);
-        if (nx >= 0) break;
-        s = fail[s]!;
+      if (s === 0) {
+        // at the root: skip ahead to the next unit that starts a pattern
+        let nx = root[f.charCodeAt(i)]!;
+        while (nx === 0 && ++i < n) nx = root[f.charCodeAt(i)]!;
+        if (nx === 0) break;
+        s = nx;
+      } else {
+        const ch = f.charCodeAt(i);
+        let nx = -1;
+        while (s !== 0) {
+          nx = this.step(s, ch);
+          if (nx >= 0) break;
+          s = fail[s]!;
+        }
+        s = nx >= 0 ? nx : root[ch]!;
       }
-      s = nx >= 0 ? nx : root[ch]!;
-      const outs = this.out[s]!;
+      const outs = out[s]!;
       if (!outs.length) continue;
       const fe = i + 1;
       for (const pi of outs) {
