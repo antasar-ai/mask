@@ -6,7 +6,7 @@
 import type * as Mupdf from 'mupdf';
 import type { Edit, FormatHandler, HandlerContext, VerifyResult } from '@antasar/mask-core';
 import { SkipFileError } from '@antasar/mask-core';
-import { loadMupdf, type MuPDF } from './mupdf.ts';
+import { loadMupdf, resetMupdf, type MuPDF } from './mupdf.ts';
 import { pageText, rethrowTrap, type PdfBlock } from './text.ts';
 import { editPage, type FontCache } from './redact.ts';
 import { annotations, embeddedFiles, formFields, info, outlines, refreshWidgets, sweep, xmp, type Walk } from './objects.ts';
@@ -327,9 +327,9 @@ function check(mu: MuPDF, output: Uint8Array): VerifyResult {
 }
 
 /**
- * A WebAssembly trap (out-of-bounds access, abort) leaves MuPDF's memory in an unknown state, and the
- * module cannot be re-instantiated inside the same realm. Every later call fails fast; the app should
- * run this plugin in a worker and restart the worker when it sees PdfEngineError.
+ * A WebAssembly trap (out-of-bounds access, abort) leaves MuPDF's memory in an unknown state. The file
+ * that caused it fails with PdfEngineError; the engine is dropped and the next file gets a fresh one.
+ * PdfEngineError also reports an engine that cannot be loaded; the app can then restart its worker.
  */
 export class PdfEngineError extends Error {
   constructor(message: string) {
@@ -338,11 +338,12 @@ export class PdfEngineError extends Error {
   }
 }
 
-let crashed: string | undefined;
-
 async function engine(): Promise<MuPDF> {
-  if (crashed) throw new PdfEngineError(`The PDF engine stopped after an earlier error (${crashed}); restart it`);
-  return loadMupdf();
+  try {
+    return await loadMupdf();
+  } catch (e) {
+    throw new PdfEngineError(`The PDF engine could not be loaded: ${(e as Error).message}`);
+  }
 }
 
 async function guard<T>(fn: () => Promise<T>): Promise<T> {
@@ -350,8 +351,8 @@ async function guard<T>(fn: () => Promise<T>): Promise<T> {
     return await fn();
   } catch (e) {
     if (e instanceof WebAssembly.RuntimeError) {
-      crashed = e.message;
-      throw new PdfEngineError(`The PDF engine crashed: ${e.message}`);
+      resetMupdf();
+      throw new PdfEngineError(`The PDF engine crashed on this file: ${e.message}`);
     }
     throw e;
   }
