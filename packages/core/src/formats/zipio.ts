@@ -4,16 +4,20 @@
 
 import { deflateSync, inflateSync } from 'fflate';
 import { SkipFileError } from '../types.ts';
-import { fromUtf8 } from './encoding.ts';
+import { fromUtf8, utf8 } from './encoding.ts';
 
 /** Limits against zip bombs. */
 export const ZIP_LIMITS = {
   /** Sum of the uncompressed sizes of all entries. */
   maxTotal: 1024 * 1024 * 1024,
   maxEntries: 20_000,
-  /** Compression ratio above which an entry larger than ratioMinSize counts as a bomb. */
+  /**
+   * An archive that expands to more than ratioMinTotal and to more than maxRatio times its compressed
+   * size counts as a bomb. Per archive, not per entry: one EMF drawing packs 600 to 1 and is harmless
+   * in a 3 MB slide deck.
+   */
   maxRatio: 200,
-  ratioMinSize: 1024 * 1024,
+  ratioMinTotal: 100 * 1024 * 1024,
 };
 
 export interface ZipEntry {
@@ -36,6 +40,8 @@ export interface ZipEntry {
   comment: Uint8Array;
   /** Compressed data as stored. */
   data: Uint8Array;
+  /** The stored name was replaced by the one in its Unicode Path field: the archive must be written anew. */
+  renamed?: true;
 }
 
 export interface ZipArchive {
@@ -64,6 +70,17 @@ function decodeName(raw: Uint8Array, utf8Flag: boolean): string {
     for (const b of raw) s += b < 0x80 ? String.fromCharCode(b) : CP437[b - 0x80]!;
     return s;
   }
+}
+
+/** The name in a valid Unicode Path extra field (0x7075, version 1, CRC of the stored name). */
+function unicodePath(extra: Uint8Array, rawName: Uint8Array): string | undefined {
+  for (let i = 0; i + 4 <= extra.length; i += 4 + u16(extra, i + 2)) {
+    const len = u16(extra, i + 2);
+    if (u16(extra, i) !== 0x7075 || len < 5 || i + 4 + len > extra.length || extra[i + 4] !== 1) continue;
+    if (u32(extra, i + 5) !== crc32(rawName)) return undefined;
+    return fromUtf8(extra.subarray(i + 9, i + 4 + len));
+  }
+  return undefined;
 }
 
 /** Removes extra fields by header id. */
@@ -122,14 +139,15 @@ export function readZip(b: Uint8Array): ZipArchive {
   const entries: ZipEntry[] = [];
   let p = cdOffset + shift;
   let total = 0;
+  let packed = 0;
   for (let k = 0; k < count; k++) {
     if (u32(b, p) !== 0x02014b50) corrupt('bad central directory entry');
     const nameLen = u16(b, p + 28);
     const extraLen = u16(b, p + 30);
     const commentLen = u16(b, p + 32);
-    const flags = u16(b, p + 8);
-    const rawName = b.slice(p + 46, p + 46 + nameLen);
-    const centralExtra = b.slice(p + 46 + nameLen, p + 46 + nameLen + extraLen);
+    let flags = u16(b, p + 8);
+    let rawName: Uint8Array = b.slice(p + 46, p + 46 + nameLen);
+    let centralExtra: Uint8Array = b.slice(p + 46 + nameLen, p + 46 + nameLen + extraLen);
     let usize = u32(b, p + 24);
     let csize = u32(b, p + 20);
     let localOffset = u32(b, p + 42);
@@ -148,13 +166,21 @@ export function readZip(b: Uint8Array): ZipArchive {
     }
     localOffset += shift;
     const method = u16(b, p + 10);
-    const name = decodeName(rawName, (flags & 0x800) !== 0);
+    let name = decodeName(rawName, (flags & 0x800) !== 0);
+    // Info-ZIP Unicode Path: the name 7-Zip, Python and POI show. One that differs from the stored name
+    // becomes the stored name, so no reader sees a part under a name we did not check.
+    const unicode = unicodePath(centralExtra, rawName);
+    const renamed = unicode !== undefined && unicode !== name;
+    if (renamed) {
+      name = unicode;
+      rawName = utf8(unicode);
+      flags |= 0x800;
+      centralExtra = stripExtra(centralExtra, [0x7075]);
+    }
     if (flags & 0x1 || method === 99) throw new SkipFileError('zip-password', `ZIP entry ${name} is encrypted`);
     total += usize;
+    packed += csize;
     if (total > ZIP_LIMITS.maxTotal) throw new SkipFileError('zip-too-large', 'ZIP expands to more than 1 GB');
-    if (usize > ZIP_LIMITS.ratioMinSize && usize / Math.max(csize, 1) > ZIP_LIMITS.maxRatio) {
-      throw new SkipFileError('zip-too-large', `ZIP entry ${name} has a suspicious compression ratio`);
-    }
     if (localOffset + 30 > b.length || u32(b, localOffset) !== 0x04034b50) corrupt(`bad local header for ${name}`);
     const lNameLen = u16(b, localOffset + 26);
     const lExtraLen = u16(b, localOffset + 28);
@@ -176,11 +202,16 @@ export function readZip(b: Uint8Array): ZipArchive {
       externalAttr: u32(b, p + 38),
       localOffset,
       centralExtra,
-      localExtra: b.slice(localOffset + 30 + lNameLen, dataAt),
+      localExtra: renamed ? stripExtra(b.slice(localOffset + 30 + lNameLen, dataAt), [0x7075]) : b.slice(localOffset + 30 + lNameLen, dataAt),
       comment: b.slice(p + 46 + nameLen + extraLen, p + 46 + nameLen + extraLen + commentLen),
       data: b.subarray(dataAt, dataAt + csize),
+      ...(renamed ? { renamed: true as const } : {}),
     });
     p += 46 + nameLen + extraLen + commentLen;
+  }
+  const ratio = total / Math.max(packed, 1);
+  if (total > ZIP_LIMITS.ratioMinTotal && ratio > ZIP_LIMITS.maxRatio) {
+    throw new SkipFileError('zip-too-large', `ZIP expands ${Math.round(ratio)} times: a suspicious compression ratio`);
   }
   return { entries, comment };
 }

@@ -1,7 +1,7 @@
 // HTML, plus the markup walker shared with generic XML: text runs are grouped per block element,
 // so "Max <b>Mustermann</b>" is one segment; edits are spread back onto the text tokens.
 
-import type { FormatHandler, HandlerContext, SegmentContext, VerifyResult } from '../types.ts';
+import { applyEdits, type FormatHandler, type HandlerContext, type SegmentContext, type VerifyResult } from '../types.ts';
 import { decodeBytes, encodeString, extOf } from './encoding.ts';
 import type { DecodedText, TextEncodingName } from './encoding.ts';
 import { checkSize, editPieces, representable, verifyDecodes, withLimits } from './text.ts';
@@ -71,7 +71,24 @@ export function walkMarkup(tokens: XmlToken[], opts: MarkupOptions, rewrite: Han
   let changed = false;
   let p = 0;
   let a = 0;
+  let c = 0;
   const skipped = () => stack.some((n) => opts.isSkipped(n));
+
+  // A comment is a segment of its own and does not end the text around it. Conditional comments and
+  // commented-out markup are code, as in mail bodies (msg/html-text.ts).
+  const doComment = (ti: number) => {
+    const tok = tokens[ti]!;
+    const tail = tok.raw.endsWith('-->') ? 3 : 0;
+    const inner = tok.raw.slice(4, tok.raw.length - tail);
+    if (inner.startsWith('[') || inner.includes('<') || !/\p{L}{2}/u.test(inner)) return;
+    const lead = inner.length - inner.trimStart().length;
+    const edits = rewrite({ text: inner.trim(), loc: `#c${++c}`, ctx: { kind: 'text', field: 'comment' } });
+    if (!edits || !edits.length) return;
+    // "--" ends a comment early, ">" can too
+    const safe = edits.map((e) => ({ start: e.start + lead, end: e.end + lead, text: e.text.replace(/-{2,}/g, '-').replace(/>/g, ' ') }));
+    tok.raw = `<!--${applyEdits(inner, safe)}${tail ? '-->' : ''}`;
+    changed = true;
+  };
 
   const flush = () => {
     const pieces = group;
@@ -154,6 +171,8 @@ export function walkMarkup(tokens: XmlToken[], opts: MarkupOptions, rewrite: Han
       if (!skipped()) addPiece(ti, opts.decodeText(t.raw), false);
     } else if (t.type === 'cdata') {
       if (!skipped()) addPiece(ti, t.raw.slice(9, -3), true);
+    } else if (t.type === 'comment') {
+      if (!skipped()) doComment(ti);
     }
   });
   flush();

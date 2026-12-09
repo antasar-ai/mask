@@ -14,6 +14,7 @@ import { nameKey, spellings } from './text/normalize.ts';
 import type { MaskGroup } from './types.ts';
 
 export interface SweepLeak {
+  /** The part of a container (/word/document.xml), or "line N" in a file that is one text. */
   part: string;
   text: string;
 }
@@ -84,6 +85,7 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
           const content = f.content instanceof Uint8Array ? f.content : Uint8Array.from(f.content as ArrayLike<number>);
           const path = doc.FullPaths[i] ?? f.name;
           if (path.includes('__substg1.0_1009')) return; // compressed RTF: checked by the handler's own re-scan
+          if (isAddressType(path, content)) return; // "SMTP" or "EX", whatever a detector thought of it
           const name = `${part}/${path}`;
           check(name, withoutFonts(utf16(content)));
           check(name, withoutFonts(latin1(content)));
@@ -96,7 +98,8 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
     }
     if (data[0] === 0x25 && data[1] === 0x50 && data[2] === 0x44 && data[3] === 0x46) return; // PDF: text is compressed; the handler re-scan covers it
     const t = markupText(decodeBytes(data.length > 64 * 1024 * 1024 ? data.subarray(0, 64 * 1024 * 1024) : data).text);
-    check(part, t.includes('&') ? decodeEntities(t) : t);
+    // decoded entities can be markup again (Word 2003 XML keeps equations as escaped XML in an attribute)
+    check(part, t.includes('&') ? withoutFonts(decodeEntities(t)) : t);
   };
   const digit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
   const check = (part: string, text: string) => {
@@ -105,7 +108,7 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
       if (kept.some((k) => k.start <= h.start && h.end <= k.end)) continue; // "Live" in "Go-Live"
       // a number inside a longer number is another number: 471100 in 14711009
       if ((digit(text[h.start]) && digit(text[h.start - 1])) || (digit(text[h.end - 1]) && digit(text[h.end]))) continue;
-      leaks.push({ part, text: h.pattern.value });
+      leaks.push({ part: part || `line ${lineAt(text, h.start)}`, text: h.pattern.value });
       if (leaks.length > 20) return;
     }
   };
@@ -113,13 +116,21 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
   return leaks;
 }
 
-// Font names are not content: every Office theme lists Euphemia, Shruti, Latha and Kartika as typefaces.
-const FONT_ATTR = /\s(?:typeface|panose|w:ascii|w:hAnsi|w:eastAsia|w:cs)\s*=\s*(?:"[^"]*"|'[^']*')/g;
-const FONT_ELEMENT = /(<(?:w:font|w:altName|(?:\w+:)?name|(?:\w+:)?rFont)\s+(?:w:name|w:val|val)\s*=\s*)(?:"[^"]*"|'[^']*')/g;
+// Font and style names are not content: every Office theme lists Euphemia, Shruti, Latha and Kartika as
+// typefaces, every Word file has a style "footer". Word 2003 XML spells w:h-ansi and w:fareast, and has wx:font.
+const FONT_ATTR = /\s(?:typeface|panose|w:ascii|w:hAnsi|w:h-ansi|w:eastAsia|w:fareast|w:cs|w:styleId)\s*=\s*(?:"[^"]*"|'[^']*')/g;
+const FONT_ELEMENT =
+  /(<(?:w:font|wx:font|w:altName|(?:\w+:)?name|(?:\w+:)?rFont|w:pStyle|w:rStyle|w:tblStyle|w:link|w:basedOn|w:next|w:lsdException)\s+(?:w:name|w:val|wx:val|val)\s*=\s*)(?:"[^"]*"|'[^']*')/g;
 const FONT_CSS = /font-family\s*:(?:&quot;|&#39;|&apos;|[^;}<>\n])*/gi;
 
+/** Blanks a match but keeps the line breaks it covers, so a hit in a flat file keeps its line number. */
+const blank = (m: string) => ' ' + m.replace(/[^\n]/g, '');
+
 function withoutFonts(t: string): string {
-  return t.replace(FONT_ATTR, ' ').replace(FONT_ELEMENT, '$1""').replace(FONT_CSS, 'font-family:');
+  return t
+    .replace(FONT_ATTR, blank)
+    .replace(FONT_ELEMENT, (_m, head: string) => `${head}""`)
+    .replace(FONT_CSS, 'font-family:');
 }
 
 /** The text of an XML or HTML part without font names and without element and attribute names
@@ -128,15 +139,34 @@ function withoutFonts(t: string): string {
 export function markupText(t: string): string {
   if (!/^\uFEFF?\s*</.test(t)) return withoutFonts(t);
   return withoutFonts(t)
-    .replace(STRUCTURE_ATTR, ' ')
-    .replace(INTERNAL_TARGET, ' ')
-    .replace(/<\/?[\w:.-]+|\s[\w:.-]+(?=\s*=\s*["'])/g, ' ');
+    .replace(STRUCTURE_ATTR, blank)
+    .replace(INTERNAL_TARGET, blank)
+    .replace(TIMESTAMP, ' ')
+    .replace(/<\/?[\w:.-]+|\s[\w:.-]+(?=\s*=\s*["'])/g, blank);
 }
 
 // Package structure, not content: part names, content types and namespaces ("/word/footer1.xml" must not match a person "Footer").
 const STRUCTURE_ATTR = /\s(?:ContentType|PartName|Extension|Type|xmlns(?::[\w.-]+)?|mc:Ignorable|Requires)\s*=\s*(?:"[^"]*"|'[^']*')/g;
 // Relationship targets inside the package (no scheme, no @); mailto: and web links stay
 const INTERNAL_TARGET = /\sTarget\s*=\s*"(?![^"]*[:@])[^"]*"/g;
+// Machine timestamps (dcterms:created, w:date): a masked year 2010 is not in 2010-03-09T21:38:35Z
+const TIMESTAMP = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?(?![\w:])/g;
+
+// The address type of a mail address (PR_ADDRTYPE and its kin) is never part of one.
+const ADDRESS_TYPE_STREAM = /__substg1\.0_(?:3002|0064|0066|0075|0077|0C1E)001[EF]$/i;
+const ADDRESS_TYPES = /^(?:SMTP|EX|X400|X500|MAPIPDL|FAX|NOTES|SYSTEM)$/i;
+
+function isAddressType(path: string, content: Uint8Array): boolean {
+  if (!ADDRESS_TYPE_STREAM.test(path)) return false;
+  const v = (/001F$/i.test(path) ? utf16(content) : latin1(content)).replace(/\0+$/, '').trim();
+  return ADDRESS_TYPES.test(v);
+}
+
+function lineAt(text: string, at: number): number {
+  let n = 1;
+  for (let i = text.indexOf('\n'); i >= 0 && i < at; i = text.indexOf('\n', i + 1)) n++;
+  return n;
+}
 
 function utf16(b: Uint8Array): string {
   return new TextDecoder('utf-16le').decode(b.length % 2 ? b.subarray(0, b.length - 1) : b);

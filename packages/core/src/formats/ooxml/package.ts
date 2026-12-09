@@ -31,6 +31,7 @@ export class OoxmlPackage {
     if (isCompoundFile(input)) throw new SkipFileError('encrypted', 'The file is password-protected (encrypted Office package)');
     if (!isZip(input)) throw new SkipFileError('corrupt', 'Not an Office Open XML package (no ZIP signature)');
     this.entries = readZip(input);
+    this.dirty = this.entries.some((e) => e.renamed); // written back under the one name we read
     for (const e of this.entries) {
       if (isDir(e.name)) continue;
       const key = e.name.toLowerCase();
@@ -260,10 +261,16 @@ export function parseRels(px: XmlPart, source: string): Relationship[] {
   return out;
 }
 
-/** Elements that are meaningless without their relationship and are removed with it. */
-const REMOVE_WITH_REL = new Set(['w:attachedTemplate', 'p:custData', 'w:dataSource', 'w:headerSource', 'w:src', 'x:customPr']);
+/**
+ * Elements that are meaningless without their relationship and are removed with it. An embedded object
+ * in Word or Excel goes, its picture stays; PowerPoint's p:oleObj only loses its r:id (optional there),
+ * as the picture is inside it.
+ */
+const REMOVE_WITH_REL = new Set(['w:attachedTemplate', 'p:custData', 'w:dataSource', 'w:headerSource', 'w:src', 'x:customPr', 'o:OLEObject', 'w:objectEmbed', 'x:oleObject']);
 /** Containers that must not stay empty once their children went with a relationship. */
-const REMOVE_IF_EMPTY = new Set(['x:customProperties']);
+const REMOVE_IF_EMPTY = new Set(['x:customProperties', 'x:oleObjects', 'mc:AlternateContent']);
+/** Judged by their mc:AlternateContent: emptied, all of them go with it. */
+const MC_BRANCH = new Set(['mc:Choice', 'mc:Fallback']);
 
 /** Removes references to the given relationship IDs from a source part. */
 export function removeReferences(px: XmlPart, ids: ReadonlySet<string>): void {
@@ -277,8 +284,11 @@ export function removeReferences(px: XmlPart, ids: ReadonlySet<string>): void {
       if (!a.canon.startsWith('r:') || !ids.has(decodeEntities(a.value))) continue;
       if (REMOVE_WITH_REL.has(px.canon[i]!)) {
         px.removeElement(i);
-        const parent = px.parent[i]!;
-        if (parent >= 0 && REMOVE_IF_EMPTY.has(px.canon[parent]!) && !hasElementChildren(px, parent)) px.removeElement(parent);
+        for (let up = px.parent[i]!; up >= 0; up = px.parent[up]!) {
+          if (MC_BRANCH.has(px.canon[up]!)) continue;
+          if (!REMOVE_IF_EMPTY.has(px.canon[up]!) || hasElementContent(px, up)) break;
+          px.removeElement(up);
+        }
         break;
       }
       px.removeAttr(i, a.name);
@@ -286,11 +296,12 @@ export function removeReferences(px: XmlPart, ids: ReadonlySet<string>): void {
   }
 }
 
-function hasElementChildren(px: XmlPart, open: number): boolean {
+/** Whether an element still holds an element other than empty mc:Choice and mc:Fallback branches. */
+function hasElementContent(px: XmlPart, open: number): boolean {
   const end = px.match[open]!;
   for (let k = open + 1; k < end; k++) {
     const t = px.tokens[k]!;
-    if (px.parent[k] === open && (t.type === 'open' || t.type === 'selfclose') && t.raw) return true;
+    if ((t.type === 'open' || t.type === 'selfclose') && t.raw && !MC_BRANCH.has(px.canon[k]!)) return true;
   }
   return false;
 }

@@ -13,9 +13,18 @@ import { SkipFileError } from '../types.ts';
 const CELL_MAX = 200;
 
 const SKIP_ATTRS = /^(xmlns(:.*)?|xml:space|xml:lang|xsi:.*|version|encoding|standalone)$/;
+// Word 2003 XML: font and style names ("Calibri Light", style "footer") and revision ids
+// (wsp:rsidR="00AD706C", read as a company "00 AD") are not content, and a changed one breaks the
+// layout. The raw sweep ignores the same names (sweep.ts FONT_ATTR, FONT_ELEMENT).
+const FONT_ATTRS = /^(w:ascii|w:hAnsi|w:h-ansi|w:eastAsia|w:fareast|w:cs|w:styleId|\w+:rsid\w*)$/;
+const FONT_ELEMENTS = /^(w:font|wx:font|w:altName|w:name|w:rFonts?|w:pStyle|w:rStyle|w:tblStyle|w:link|w:basedOn|w:next|w:lsdException)$/;
+const FONT_VALUE = /^(w:val|wx:val|w:name)$/;
+const isFontOrStyle = (el: string, at: string) => FONT_ATTRS.test(at) || (FONT_VALUE.test(at) && FONT_ELEMENTS.test(el));
 
 /** Elements whose content is code, styling or binary data. */
 const SKIPPED = new Set(['script', 'style', 'binData', 'BinData', 'base64Binary']);
+/** Word 2003 XML font table (names, panose, code page bits) and revision id table. */
+const SKIPPED_WORD = new Set(['w:fonts', 'w:rsids', 'wsp:rsids']);
 
 export function xmlEncodingHint(bytes: Uint8Array) {
   const m = /^(?:\xef\xbb\xbf)?\s*<\?xml[^>]*encoding\s*=\s*["']([\w.:-]+)["']/.exec(asciiHead(bytes, 512));
@@ -43,7 +52,7 @@ async function processXml(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
       encodeAttr: (v, q) => refsForUnrepresentable(encodeAttr(v, q === "'" ? "'" : '"'), enc),
       isInline: isInlineElement,
       isLineBreak: (n) => localName(n) === 'br',
-      isSkipped: (n) => SKIPPED.has(localName(n)),
+      isSkipped: (n) => SKIPPED.has(localName(n)) || SKIPPED_WORD.has(n),
       caseInsensitive: false,
       groupCtx: (g) => {
         const field = localName(g.element);
@@ -55,7 +64,7 @@ async function processXml(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
         }
         return segCtx;
       },
-      attrCtx: (_el, at) => (SKIP_ATTRS.test(at.name) ? undefined : { kind: 'attribute', field: localName(at.name) }),
+      attrCtx: (el, at) => (SKIP_ATTRS.test(at.name) || isFontOrStyle(el, at.name) ? undefined : { kind: 'attribute', field: localName(at.name) }),
     },
     withLimits(ctx.rewrite, dec),
   );

@@ -12,7 +12,7 @@
 //    else fails the file. TNEF (winmail.dat) fails the file. S/MIME signatures are removed, encryption skips the file.
 
 import type { Edit, FileIssue, FormatHandler, HandlerContext, SegmentContext, VerifyResult } from '../types.ts';
-import { SkipFileError } from '../types.ts';
+import { SkipFileError, UnsupportedPartError } from '../types.ts';
 import { decodeBytes, encodeString, extOf, sameBytes, startsWithBytes } from './encoding.ts';
 import {
   binaryToBytes,
@@ -236,9 +236,10 @@ const TEXT_EXT = new Set(['txt', 'text', 'log', 'md', 'csv', 'tsv', 'ics', 'vcs'
 
 /**
  * Processes one entity (a message or a body part). Returns the new raw text, or null when nothing changed.
- * `loc` is the prefix for segment locations, unique per entity.
+ * `loc` is the prefix for segment locations, unique per entity. `removable`: a part of a multipart, which
+ * can go as a whole when it is an attachment that cannot be checked.
  */
-async function processEntity(raw: string, loc: string, w: Walk, depth: number, defaultType = 'text/plain'): Promise<string | null> {
+async function processEntity(raw: string, loc: string, w: Walk, depth: number, defaultType = 'text/plain', removable = false): Promise<string | null> {
   if (depth > MAX_DEPTH) throw new SkipFileError('nested too deeply', 'MIME parts are nested too deeply');
   const ctx = w.ctx;
   const ent = parseEntity(raw);
@@ -326,7 +327,7 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
       }
       for (let k = 0; k < mp.parts.length; k++) {
         const p = mp.parts[k]!;
-        const r = await processEntity(p.content, `${loc}${k + 1}/`, w, depth + 1, childDefault);
+        const r = await processEntity(p.content, `${loc}${k + 1}/`, w, depth + 1, childDefault, true);
         if (r !== null && r !== p.content) {
           p.content = r;
           any = true;
@@ -379,8 +380,21 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
       // attachment or inline object
       const bytes = decodeCte(ent.body, info.cte);
       const recName = name || `attachment.${MIME_EXT[type] ?? 'bin'}`;
-      const result = await ctx.recurse(recName, bytes);
-      if (result) {
+      let result: Uint8Array | null;
+      let refused = false;
+      try {
+        result = await ctx.recurse(recName, bytes);
+      } catch (e) {
+        // an attachment its handler refuses (encrypted, scanned, an older format) cannot be checked
+        if (!removable || !(e instanceof SkipFileError || e instanceof UnsupportedPartError)) throw e;
+        result = null;
+        refused = true;
+      }
+      if (refused) {
+        // no file name in the message: it goes into the report
+        issue(w, 'warn', 'attachment-removed', 'An attachment was removed: it cannot be checked', recName);
+        if (write) return '';
+      } else if (result) {
         if (write && !sameBytes(result, bytes)) {
           const enc = encodeCte(result, info.cte, ent.eol, type.startsWith('text/'), ent.body);
           setCte(enc.cte);
@@ -391,6 +405,9 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
       } else if (type.startsWith('text/') || TEXT_EXT.has(ext) || type === 'application/json' || type === 'application/xml' || LINE_TYPES.has(type)) {
         const t = ext === 'html' || ext === 'htm' ? 'text/html' : LINE_EXT.has(ext) || LINE_TYPES.has(type) ? 'text/calendar' : CSV_EXT.has(ext) || type === 'text/csv' ? 'text/csv' : type === 'text/html' ? 'text/html' : 'text/plain';
         newBody = rewriteTextBody(ent.body, info, `${loc}text`, w, t, setCharset, setCte);
+      } else if (removable) {
+        issue(w, 'warn', 'attachment-removed', 'An attachment was removed: it cannot be checked', recName);
+        if (write) return '';
       } else {
         issue(w, 'fail', 'unsupported-attachment', `No handler for attachment ${recName} (${type})`, recName);
       }

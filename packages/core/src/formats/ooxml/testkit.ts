@@ -74,6 +74,14 @@ export function zipParts(parts: Record<string, string | Uint8Array>): Uint8Array
   return zipSync(files, { level: 6 });
 }
 
+/** The archive with every central directory entry claiming `size` uncompressed bytes: a bomb without packing one. */
+export function claimSize(zip: Uint8Array, size: number): Uint8Array {
+  const out = zip.slice();
+  const dv = new DataView(out.buffer);
+  for (let i = 0; i + 46 <= out.length; i++) if (dv.getUint32(i, true) === 0x02014b50) dv.setUint32(i + 24, size, true);
+  return out;
+}
+
 export function unzipParts(bytes: Uint8Array): Record<string, Uint8Array> {
   return unzipSync(bytes);
 }

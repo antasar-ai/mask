@@ -363,6 +363,7 @@ const BINARY_SIGNATURES: readonly (readonly number[])[] = [
   [0x1f, 0x8b], // gzip
   [0x7f, 0x45, 0x4c, 0x46], // ELF
   [0x4d, 0x5a], // MZ executables
+  [0x7b, 0x5c, 0x72, 0x74, 0x66], // {\rtf: escapes hide the text from the checks (legacy.ts refuses it)
 ];
 
 /** Whether the first bytes look like text: no NUL bytes, few control characters, valid UTF-8 or windows-1252. */

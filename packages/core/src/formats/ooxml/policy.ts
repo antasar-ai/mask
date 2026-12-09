@@ -38,6 +38,8 @@ export interface PartRule {
   policy: PartPolicy;
   /** Processor for 'rewrite' parts. */
   as?: PartKind;
+  /** A 'recurse' part no handler can read (or that its handler refuses) is removed with its references, and the file says so. */
+  removable?: boolean;
   note?: string;
 }
 
@@ -70,7 +72,7 @@ export const COMMON_POLICY: readonly PartRule[] = [
   { pattern: 'docProps/app.xml', policy: 'rewrite', as: 'app' },
   { pattern: '**/media/*.svg', policy: 'rewrite', as: 'generic', note: 'SVG icons and diagrams: text like any XML' },
   { pattern: '**/media/**', policy: 'copy', note: 'photo metadata is removed on write' },
-  { pattern: '**/embeddings/**', policy: 'recurse' },
+  { pattern: '**/embeddings/**', policy: 'recurse', removable: true, note: 'OLE objects and embedded files; the picture that shows them stays' },
   { pattern: '**/theme/*.xml', policy: 'copy' },
   { pattern: '**/charts/chart*.xml', policy: 'rewrite', as: 'chart' },
   { pattern: '**/charts/chartEx*.xml', policy: 'rewrite', as: 'chart' },

@@ -286,10 +286,41 @@ describe('docx handler', () => {
     await expect(collectSegments(docxHandler, buildDocx({ macros: true }))).rejects.toMatchObject({ reason: 'macros' });
   });
 
-  it('fails on a part without policy and names it', async () => {
-    const input = buildDocx({ extra: { 'word/unknownThing.xml': '<x/>' } });
+  it('fails on a part without policy that a relationship points to, and names it', async () => {
+    const input = buildDocx({ extra: { 'word/unknownThing.xml': '<x/>', 'word/_rels/footer1.xml.rels': rels([{ id: 'r1', type: 'http://example.com/unknown', target: 'unknownThing.xml' }]) } });
     await expect(collectSegments(docxHandler, input)).rejects.toBeInstanceOf(UnsupportedPartError);
     await expect(collectSegments(docxHandler, input)).rejects.toMatchObject({ part: 'word/unknownThing.xml' });
+  });
+
+  it('drops an entry without policy that nothing points to: Office never reads it', async () => {
+    // poi unicode-path.docx: a copy of the document text in a stray entry
+    const input = buildDocx({ droppable: false, extra: { 'zip-test-additional-file': wdoc('<w:p><w:r><w:t>Anna Schmidt</w:t></w:r></w:p>') } });
+    const { output } = await rewriteWith(docxHandler, input, NAMES);
+    expect(unzipParts(output)['zip-test-additional-file']).toBeUndefined();
+    expect(allText(output)).not.toContain('Schmidt');
+    expect((await docxHandler.verify(output, null as never)).ok).toBe(true);
+  });
+
+  it('removes an embedded object it cannot read, keeps its picture, and says so', async () => {
+    const reg = new HandlerRegistry([docxHandler, xlsxHandler]);
+    const object =
+      '<w:p><w:r><w:object><v:shape id="_x0000_i1025" o:ole="" xmlns:o="urn:schemas-microsoft-com:office:office"><v:imagedata r:id="rIdImg"/></v:shape>' +
+      '<o:OLEObject xmlns:o="urn:schemas-microsoft-com:office:office" Type="Embed" ProgID="Package" ShapeID="_x0000_i1025" r:id="rIdEmb"/></w:object></w:r></w:p>';
+    const cfb = new Uint8Array(512);
+    cfb.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    const input = buildDocx({ droppable: false, embed: { name: 'oleObject1.bin', bytes: cfb }, extra: { 'word/document.xml': wdoc(object + body) } });
+    const { output, issues } = await rewriteWith(docxHandler, input, NAMES, 'doc.docx', reg);
+    expect(issues).toEqual([expect.objectContaining({ level: 'warn', code: 'embedded-removed' })]);
+    const parts = unzipParts(output);
+    expect(parts['word/embeddings/oleObject1.bin']).toBeUndefined();
+    expect(partText(output, 'word/_rels/document.xml.rels')).not.toContain('rIdEmb');
+    const doc = partText(output, 'word/document.xml')!;
+    expect(doc).not.toContain('OLEObject');
+    expect(doc).toContain('<v:imagedata r:id="rIdImg"/>');
+    expect((await docxHandler.verify(output, null as never)).ok).toBe(true);
+    // an embedded file its handler refuses goes the same way
+    const macro = buildDocx({ droppable: false, embed: { name: 'Book1.xlsx', bytes: buildXlsx({ droppable: false, extra: { 'xl/vbaProject.bin': new Uint8Array([1, 2, 3]) } }) } });
+    expect((await rewriteWith(docxHandler, macro, NAMES, 'doc.docx', reg)).issues).toEqual([expect.objectContaining({ code: 'embedded-removed' })]);
   });
 
   it('skips password-protected files', async () => {
@@ -300,7 +331,7 @@ describe('docx handler', () => {
     await expect(collectSegments(docxHandler, cfb)).rejects.toMatchObject({ reason: 'encrypted' });
   });
 
-  it('recurses into embedded workbooks and fails on unknown embedded objects', async () => {
+  it('recurses into embedded workbooks', async () => {
     const reg = new HandlerRegistry([docxHandler, xlsxHandler]);
     const embedded = buildXlsx({ droppable: false });
     const input = buildDocx({ droppable: false, embed: { name: 'Microsoft_Excel_Worksheet.xlsx', bytes: embedded } });
@@ -309,8 +340,6 @@ describe('docx handler', () => {
     const { output } = await rewriteWith(docxHandler, input, NAMES, 'doc.docx', reg);
     expect(allText(output)).not.toContain('Anna Schmidt');
 
-    const ole = buildDocx({ droppable: false, embed: { name: 'oleObject1.bin', bytes: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]) } });
-    await expect(collectSegments(docxHandler, ole, 'doc.docx', reg)).rejects.toMatchObject({ part: 'word/embeddings/oleObject1.bin' });
     const img = buildDocx({ droppable: false, embed: { name: 'image9.png', bytes: new Uint8Array([0x89, 0x50]) } });
     await expect(collectSegments(docxHandler, img, 'doc.docx', reg)).resolves.toBeDefined();
   });

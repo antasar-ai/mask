@@ -5,7 +5,11 @@ import { collectSegments, rewriteWith } from '../testing.ts';
 import { fromUtf8, utf8 } from './encoding.ts';
 import { textFamilyHandlers, textFallbackHandler } from './text-family.ts';
 import { readZip, ZIP_LIMITS, zipHandler } from './zip.ts';
+import { crc32 } from './zipio.ts';
+
+const latin1Text = (b: Uint8Array) => new TextDecoder('latin1').decode(b);
 import { SkipFileError } from '../types.ts';
+import { claimSize } from './ooxml/testkit.ts';
 
 const registry = new HandlerRegistry([...textFamilyHandlers, textFallbackHandler]);
 const mtime = new Date(2021, 4, 6, 10, 20, 30);
@@ -73,11 +77,16 @@ describe('zip handler', () => {
     expect((await rewriteWith(zipHandler, input, { Nobody: 'x' }, 'a.zip', registry)).output).toBe(input);
   });
 
-  it('fails entries no handler accepts', async () => {
-    const input = zipSync({ 'a.bin': new Uint8Array([0, 1, 2, 0, 5]), 'b.txt': utf8('Max') });
+  it('leaves out entries no handler accepts or their handler refuses, and says so without their names', async () => {
+    const input = zipSync({ 'a.bin': new Uint8Array([0, 1, 2, 0, 5]), 'Max.rtf': utf8('{\\rtf1 Max}'), 'b.txt': utf8('Max') });
     const { output, issues } = await rewriteWith(zipHandler, input, { Max: 'Ben' }, 'a.zip', registry);
-    expect(issues).toEqual([expect.objectContaining({ level: 'fail', part: 'a.bin' })]);
+    expect(issues).toEqual([expect.objectContaining({ level: 'warn', code: 'entry-left-out', message: '2 files in the archive were left out: they cannot be checked' })]);
     expect(Object.keys(unzipSync(output))).toEqual(['b.txt']);
+    expect(fromUtf8(unzipSync(output)['b.txt']!)).toBe('Ben');
+    // nesting too deep still fails the archive
+    let deep = zipSync({ 'x.txt': utf8('Max') });
+    for (let i = 0; i < 5; i++) deep = zipSync({ 'in.zip': deep });
+    expect((await rewriteWith(zipHandler, deep, { Max: 'Ben' }, 'a.zip', registry)).issues.some((i) => i.level === 'fail' && i.code === 'nesting')).toBe(true);
   });
 
   it('skips encrypted archives and zip bombs', async () => {
@@ -86,9 +95,35 @@ describe('zip handler', () => {
     const cd = enc.findIndex((_, i) => enc[i] === 0x50 && enc[i + 1] === 0x4b && enc[i + 2] === 1 && enc[i + 3] === 2);
     enc[cd + 8]! |= 1;
     await expect(collectSegments(zipHandler, enc, 'a.zip', registry)).rejects.toMatchObject({ reason: 'zip-password' });
-    const bomb = zipSync({ 'zeros.txt': new Uint8Array(ZIP_LIMITS.ratioMinSize * 4) });
+    const bomb = claimSize(zipSync({ 'zeros.txt': new Uint8Array(100_000) }), ZIP_LIMITS.ratioMinTotal + 1);
     const err = await collectSegments(zipHandler, bomb, 'a.zip', registry).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(SkipFileError);
     expect((err as SkipFileError).reason).toBe('zip-too-large');
+  });
+
+  it('reads the Unicode Path name of an entry and writes the entry back under that one name', async () => {
+    const unicodePath = (stored: string, name: string) => {
+      const n = utf8(name);
+      const f = new Uint8Array(5 + n.length);
+      f[0] = 1;
+      new DataView(f.buffer).setUint32(1, crc32(utf8(stored)), true);
+      f.set(n, 5);
+      return { 0x7075: f };
+    };
+    const input = zipSync({ 'a.txt': [utf8('Hallo'), { mtime, extra: unicodePath('a.txt', 'Max Mustermann.txt') }], 'b.txt': [utf8('x'), { mtime, extra: unicodePath('B.TXT', 'wrong.txt') }] });
+    expect(readZip(input).entries.map((e) => e.name)).toEqual(['Max Mustermann.txt', 'b.txt']);
+    const { output } = await rewriteWith(zipHandler, input, { Mustermann: 'Kurz' }, 'a.zip', registry);
+    expect(readZip(output).entries.map((e) => [e.name, fromUtf8(e.rawName), e.centralExtra.length])).toEqual([['Max Kurz.txt', 'Max Kurz.txt', 0], ['b.txt', 'b.txt', 4 + 5 + 9]]);
+    expect(latin1Text(output)).not.toContain('Mustermann');
+    // nothing to mask: written anew all the same, so no reader sees the stored name
+    const same = await rewriteWith(zipHandler, input, {}, 'a.zip', registry);
+    expect(latin1Text(same.output)).not.toContain('a.txt');
+  });
+
+  it('accepts an entry that packs very well in an archive that stays small', () => {
+    // a 4 MB EMF drawing of mostly empty records packs to a few KB
+    const z = zipSync({ 'ppt/media/image2.emf': new Uint8Array(4 * 1024 * 1024) }, { level: 9 });
+    expect(readZip(z).entries[0]!.usize / readZip(z).entries[0]!.csize).toBeGreaterThan(ZIP_LIMITS.maxRatio);
+    expect(readZip(z).entries).toHaveLength(1);
   });
 });

@@ -54,6 +54,20 @@ describe('xml file handler', () => {
     expect(fromUtf8(output)).toBe('<ac:confluence><p>Hallo <strong>Person A</strong></p><p>Zweiter</p></ac:confluence>');
   });
 
+  it('leaves font and style names of Word 2003 XML alone', async () => {
+    const xml =
+      '<?xml version="1.0"?><w:wordDocument><w:fonts><w:font w:name="Light"><w:charset w:val="00"/><w:sig w:usb-0="E0002EFF"/></w:font></w:fonts><w:styles><w:style w:styleId="Light"><w:name w:val="Light"/></w:style></w:styles>' +
+      '<w:docPr><wsp:rsids><wsp:rsidRoot wsp:val="00AD706C"/><wsp:rsid wsp:val="00AD706C"/></wsp:rsids></w:docPr><w:body><w:p wsp:rsidR="00AD706C" wsp:rsidRDefault="00AD706C"><w:pPr><w:pStyle w:val="Light"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri Light" w:h-ansi="Calibri Light"/><wx:font wx:val="Calibri Light"/></w:rPr><w:t>Frau Light</w:t></w:r></w:p></w:body></w:wordDocument>';
+    const segs = await collectSegments(xmlFileHandler, utf8(xml), 'a.xml');
+    expect(segs.map((s) => s.text)).toEqual(['Frau Light']);
+  });
+
+  it('masks names in comments', async () => {
+    const xml = '<?xml version="1.0"?>\n<!-- exported by Max Mustermann -->\n<a><b>x</b></a>\n';
+    const { output } = await rewriteWith(xmlFileHandler, utf8(xml), { Mustermann: 'Kurz' }, 'a.xml');
+    expect(fromUtf8(output)).toBe(xml.replace('Mustermann', 'Kurz'));
+  });
+
   it('keeps a declared windows-1252 / ISO-8859-1 encoding', async () => {
     const xml = '<?xml version="1.0" encoding="ISO-8859-1"?>\n<a><n>Jürgen Müller</n></a>';
     const input = encodeString(xml, 'windows-1252');
