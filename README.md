@@ -14,9 +14,11 @@ Concept and decisions: [docs/CONCEPT.md](docs/CONCEPT.md).
 | Word, Excel, PowerPoint (.docx .xlsx .pptx) | `packages/core/src/formats/{docx,xlsx,pptx}.ts` | Every part has a rule: rewrite, drop or recurse; a part without a rule fails the file. Macro files are skipped. |
 | Outlook .msg, .eml | `packages/core/src/formats/msg/`, `eml.ts` | Headers, bodies (plain, HTML, RTF), attachments through the other handlers. Transport headers are dropped. |
 | PDF | `packages/pdf` (MuPDF, AGPL) | Text, metadata, annotations, form fields, bookmarks, embedded files. Left out of the enterprise build. |
-| CSV, JSON (Jira, Azure DevOps), XML, HTML, Markdown, text, ICS/VCF, ZIP | `packages/core/src/formats/` | |
+| CSV, JSON (Jira, Azure DevOps), XML, HTML, Markdown, text, ICS/VCF, ZIP | `packages/core/src/formats/` | Jira account IDs, `[~user]` mentions, DevOps identities and @mentions become `[id]` or the person's substitute. |
 
-Pictures, audio and video are not checked and not copied; the app lists them.
+Not copied, and listed with the reason: pictures, audio and video; PDFs with a scanned page or an OCR layer
+over a page image (the image would still show the names); encrypted files; Office files with macros; system
+files (.DS_Store, Thumbs.db). Pictures inside documents are copied unchecked; the done screen says so.
 
 ## How it decides
 
@@ -27,7 +29,13 @@ Pictures, audio and video are not checked and not copied; the app lists them.
 3. **Decide:** sure names are masked; unsure ones that occur often become questions (at most 20); the rest are
    masked. Without a graphics card the app runs on lists and patterns only and says so.
 4. **Write:** every match of the register is replaced, in every file. Each written file is opened again: its own
-   check, a second masking pass that must change nothing, and a raw search of all its parts.
+   check, a second masking pass that must change nothing, and a raw search of all its parts and its path.
+
+Substitutes are drawn with a random seed per job, so the public tool cannot be used to confirm who a substitute
+stands for. A follow-up job that is given the earlier restore file reuses its seed and substitutes.
+
+The report (CSV) states the version and commit, whether the AI model ran, the settings, the answers given in the
+review, and each file's outcome under its masked name. It holds no real name and no substitute.
 
 ## Run it
 
@@ -45,6 +53,7 @@ pnpm bench --no-model         # generated project folder, masked and checked by 
 pnpm bench --seed 7           # the same with the model (Node, CPU)
 pnpm e2e                      # the app in headless Chromium: folder in, ZIP out, leak check, names back
 node probes/model-eval.ts     # model and rules on labelled German and English sentences
+node probes/precision.ts      # the other error: words replaced or asked about that are not names
 ```
 
 `tools/fixtures` generates realistic project folders (Jira and DevOps exports, status reports, mails, contracts,
@@ -57,6 +66,14 @@ A static site. On Cloudflare (`apps/web/wrangler.jsonc`): the built app as stati
 25 MiB asset limit (ONNX Runtime and the model) in R2, served by `apps/web/worker/index.ts`, which also sets the
 security headers (CSP `connect-src 'self'`, cross-origin isolation). Upload the large files with
 `apps/web/scripts/upload-large.sh`, then `npx wrangler deploy` in `apps/web`.
+
+## PDF engine
+
+MuPDF (AGPL) stays: it removes text from content streams, which redaction needs, and passes the leak checker on
+generated and real PDFs. Checked alternatives: PDFium through EmbedPDF (MIT/Apache) claims redaction but removal
+from content streams is unverified; pdf.js with pdf-lib cannot remove text; open-redact-pdf is early. Apryse and
+Nutrient would work but are commercial. A permissive second engine can join behind a flag once it passes the same
+leak check. The enterprise build leaves PDF out, which keeps that build free of AGPL code.
 
 ## Licences
 

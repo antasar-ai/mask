@@ -263,3 +263,52 @@ describe('surnames with particles', () => {
     expect(out).toMatch(/van den \p{Lu}\p{L}+ das Team/u);
   });
 });
+
+describe('adding a missed name in the review', () => {
+  it('masks a person the scan did not find, and a word that is not a name', async () => {
+    const lex = testLexicon();
+    const job = new MaskJob(lex, registry(), { detection: 'basic' });
+    const note = 'Rinaldis Team übernimmt die Datenmigration. Projekt Falkenauge startet.';
+    await job.scanFile(file('a.txt', note));
+    await job.classify(undefined);
+    expect(job.getMasker().maskText(note)).toContain('Rinaldis');
+    expect(job.addName('Rinaldis')).toBe('person');
+    expect(job.addName('Falkenauge')).toBe('person');
+    expect(job.addName('projekt falkenauge')).toBe('word');
+    expect(job.addName('SharePoint')).toBe('word');
+    expect(job.getMasker().maskText('Ablage in SharePoint')).not.toContain('SharePoint');
+    const out = job.getMasker().maskText(note);
+    expect(out).not.toContain('Rinaldis');
+    expect(out).not.toContain('Falkenauge');
+  });
+});
+
+describe('register tokens that are not names', () => {
+  it('drops ID fragments and keeps the name of a glued file name', async () => {
+    const { Register } = await import('./register.ts');
+    const lex = { ...(await import('./testing.ts')).TEST_LEXICON };
+    lex.dictionary = [...lex.dictionary, 'protokoll'];
+    const { Lexicon } = await import('./lexicon.ts');
+    const reg = new Register(new Lexicon(lex));
+    expect(reg.addToken('MjNjZDhkM', 'last', 'model', 0.9)).toBeUndefined();
+    expect(reg.addToken('ProtokollGlasmeier', 'last', 'model', 0.9)?.text).toBe('Glasmeier');
+    expect(reg.addToken('McDonald', 'last', 'model', 0.9)?.text).toBe('McDonald');
+    expect(reg.addToken('MÜLLER', 'last', 'model', 0.9)).toBeDefined();
+  });
+});
+
+describe('model spans on ticket keys', () => {
+  it('keeps a Jira key the model calls an account number', async () => {
+    const job = new MaskJob(testLexicon(), registry());
+    const text = 'PLM-748 wurde von Kunde 4711-883 gemeldet.';
+    await job.scanFile(file('a.txt', text));
+    const ner = { id: 'fake', detect: async (ts: string[]) => ts.map((t) => [
+      { label: 'account' as const, start: t.indexOf('PLM'), end: t.indexOf('PLM') + 7, score: 0.99 },
+      { label: 'account' as const, start: t.indexOf('4711'), end: t.indexOf('4711') + 8, score: 0.99 },
+    ]) };
+    await job.classify(ner as never);
+    const out = job.getMasker().maskText(text);
+    expect(out).toContain('PLM-748');
+    expect(out).not.toContain('4711-883');
+  });
+});

@@ -87,6 +87,8 @@ export async function classifyCandidates(scanner: Scanner, model: NerModel, onPr
 }
 
 const HONORIFIC = /^(herrn?|frau|hr|fr|mr|mrs|ms|miss|dr|prof|dipl|ing)\.?$/i;
+/** A ticket key: PLM-748, ABC2-17, AB#1234, #4711. */
+const TICKET_KEY = /^(?:[A-Z][A-Z0-9]{1,9}-\d{1,7}|(?:AB)?#\d{1,7})$/;
 // signature labels the model reads as part of a name: "Max Müller Tel. +49 …"
 const LABEL = /^(tel|telefon|fon|fax|mobil|mob|handy|phone|mobile|cell|web|www|e-?mail|mail|str|nr|abt|raum|zi|geb)\.?$/i;
 const isWordChar = (c: string | undefined) => !!c && /[\p{L}\p{M}]/u.test(c);
@@ -147,6 +149,8 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
         }
         if (!s.soft && s.score >= threshold) scanner.reg.addName(p.first, p.last, 'model', s.score);
       } else if (!s.soft && s.score >= threshold && (s.label === 'phone' || s.label === 'account' || s.label === 'secret')) {
+        // a Jira or DevOps key (PLM-748, AB#1234) names a ticket, not an account: the project needs it to stay
+        if (TICKET_KEY.test(surface)) continue;
         scanner.reg.addLiteral(s.label === 'phone' ? 'phone' : s.label === 'secret' ? 'secret' : 'id', surface, scanner.texts[i]!.path);
       }
     }
@@ -167,6 +171,9 @@ export function decide(scanner: Scanner, opts: DecideOptions): void {
     }
     const score = c.modelScore ?? 0;
     if (c.modelLabel === 'address' && score >= opts.threshold) continue; // streets are handled as addresses
+    // a common word used as a column header (Rolle, Attendees) or only ever standing alone is a word, not a name
+    const header = c.contexts.some((x) => x.kind === 'header-cell') || c.contexts.every((x) => x.text.trim() === c.text);
+    if (c.contexts.length > 0 && header && lex.isCommonWord(c.text) && score < opts.threshold) continue;
     if (score >= opts.threshold) add(reg, c, role, score, 'mask');
     // a known name that is also a word (Best, Kind, May) needs some sign from the model
     else if (score >= opts.low || (c.lexicon && !lex.isWord(c.text))) add(reg, c, role, score, frequent ? 'ask' : 'mask');

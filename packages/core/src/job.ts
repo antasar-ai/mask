@@ -9,7 +9,8 @@ import type { Lexicon } from './lexicon.ts';
 import { Masker, type MaskOptions, type RestoreEntry } from './mask.ts';
 import { Register, type Context, type Decision } from './register.ts';
 import type { RestoreData } from './restore.ts';
-import { splitCamel } from './detect/names.ts';
+import { parsePersonName, splitCamel } from './detect/names.ts';
+import { nameKey } from './text/normalize.ts';
 import { rawSweep } from './sweep.ts';
 import { SkipFileError, UnsupportedPartError, type Edit, type FileIssue, type MaskGroup, type Rewrite, type Segment } from './types.ts';
 
@@ -213,6 +214,31 @@ export class MaskJob {
     e.decision = decision;
     e.answered = true;
     this.masker = undefined;
+  }
+
+  /**
+   * A name the scan missed, added in the review: a person when it reads as one ("Rinaldi", "Ana Rinaldi"),
+   * otherwise a word to mask everywhere. Returns what it became.
+   */
+  addName(text: string): 'person' | 'word' | undefined {
+    const t = text.trim();
+    if (!t) return undefined;
+    this.masker = undefined;
+    const p = /^\p{Lu}/u.test(t) && t.split(/\s+/).length <= 4 ? parsePersonName(t, this.lex) : undefined;
+    if (p && (p.first || p.last)) {
+      this.reg.addName(p.first, p.last, 'custom', 1);
+      let found = false;
+      for (const [map, part] of [[this.reg.first, p.first], [this.reg.last, p.last]] as const) {
+        for (const w of part?.split(/[\s-]+/) ?? []) {
+          const tok = map.get(nameKey(w));
+          if (tok) (tok.decision = 'mask'), (tok.answered = true), (found = true);
+        }
+      }
+      // a word the lists protect (Lenkungskreis, a city) gives no name token: what the person typed still wins
+      if (found) return 'person';
+    }
+    if (!this.options.customWords.includes(t)) this.options.customWords = [...this.options.customWords, t];
+    return 'word';
   }
 
   /** Every question not answered falls back to the default: mask. */

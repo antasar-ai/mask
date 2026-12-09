@@ -168,7 +168,7 @@ async function write(out: FileSystemDirectoryHandle | undefined, restore: boolea
     result = await sink.close();
   }
   const restoreBytes = restore ? (await writeRestoreFile(j.restoreData(), password || undefined)).slice().buffer : undefined;
-  post({ type: 'written', summary: j.summary(), files: [...j.files.values()], ...result, restore: restoreBytes }, [result.zip, restoreBytes].filter((b): b is ArrayBuffer => !!b));
+  post({ type: 'written', summary: j.summary(), files: [...j.files.values()].map((f) => ({ ...f, outPath: f.outPath ?? j.outPath(f.path) })), ...result, restore: restoreBytes }, [result.zip, restoreBytes].filter((b): b is ArrayBuffer => !!b));
 }
 
 async function saveTo(root: FileSystemDirectoryHandle, path: string, bytes: Uint8Array) {
@@ -206,6 +206,9 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
     }
     else if (m.type === 'decide') {
       job!.answer(m.key, m.decision);
+      post({ type: 'entries', entries: job!.entries(), overview: job!.overview() });
+    } else if (m.type === 'add') {
+      job!.addName(m.text);
       post({ type: 'entries', entries: job!.entries(), overview: job!.overview() });
     } else if (m.type === 'entries') post({ type: 'entries', entries: job!.entries(), overview: job!.overview() });
     else if (m.type === 'preview') {

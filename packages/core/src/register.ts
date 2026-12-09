@@ -163,12 +163,18 @@ export class Register {
     // an English possessive is the name itself: Papadakis's → Papadakis
     const t = text.trim().replace(/[.,;:]+$/, '').replace(/['’]s$/, '');
     if (t.length < 2 || /\d/.test(t)) return undefined;
+    // Base64 and IDs (MjNjZDhkM) are not names: a name has at most one capital inside (McDonald), unless all capitals
+    if (/\p{Ll}/u.test(t) && !/[-\s]/.test(t) && (t.slice(1).match(/\p{Lu}/gu)?.length ?? 0) > 1) return undefined;
+    // ProtokollGlasmeier, from a glued file name: the name is the part after the word
+    const glued = /^(\p{Lu}\p{Ll}{3,})(\p{Lu}\p{Ll}+)$/u.exec(t);
+    if (glued && this.lex.isOrdinary(glued[1]!) && !this.lex.isLexiconName(t)) return this.addToken(glued[2]!, role, source, confidence, ctx, paired);
     const key = nameKey(t);
     if (this.kept.has(key) || this.lex.isNeverMask(t) || this.lex.isHonorific(t) || this.lex.isLegalForm(t)) return undefined;
     // von, de, van are parts of a surname, never a name of their own (a first name like "Al" stays possible)
     if (isParticle(t) && !(role === 'first' && /^\p{Lu}/u.test(t) && this.lex.firstGender(t))) return undefined;
     // a city name is a surname only with strong evidence: Herr Eschenbach, Rami von Eschenbach
-    if (this.lex.isCity(t) && !(confidence >= 0.9 || (paired && confidence >= 0.8))) return undefined;
+    // the model alone is not enough: it reads "Workshop in Krefeld" as a person at 0.99
+    if (this.lex.isCity(t) && !(paired ? confidence >= 0.8 : confidence >= 0.9 && source !== 'model')) return undefined;
     const map = role === 'first' ? this.first : this.last;
     let tok = map.get(key);
     if (!tok) {

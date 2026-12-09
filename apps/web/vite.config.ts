@@ -2,6 +2,7 @@
 // a CDN; the model files come from /models (the repo's models/ folder in dev and preview, a separate
 // route in production).
 
+import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, extname, join, resolve } from 'node:path';
@@ -11,6 +12,15 @@ import { CSP, SECURITY_HEADERS } from './security.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const edition = process.env.MASK_EDITION === 'enterprise' ? 'enterprise' : 'standard';
+// the version in reports: package version and commit, so a run can be traced to its source
+const commit = (() => {
+  try {
+    return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  } catch {
+    return 'unknown';
+  }
+})();
+const version = `${JSON.parse(readFileSync(join(import.meta.dirname, 'package.json'), 'utf8')).version}+${commit}`;
 
 function ortDist(): string {
   const req = createRequire(realpathSync(join(ROOT, 'packages/model/node_modules/@huggingface/transformers/package.json')));
@@ -70,7 +80,7 @@ const headers = SECURITY_HEADERS;
 
 export default defineConfig({
   plugins: [react(), localAssets()],
-  define: { __EDITION__: JSON.stringify(edition) },
+  define: { __EDITION__: JSON.stringify(edition), __VERSION__: JSON.stringify(version) },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@huggingface/transformers', 'onnxruntime-web', 'mupdf'] },
   server: { headers: { ...headers, 'Content-Security-Policy': CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'") }, port: 5173 },

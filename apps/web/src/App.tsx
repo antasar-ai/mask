@@ -5,7 +5,10 @@ import type { FromWorker, InputFile, Overview, Phase, RestoreInput, Summary, ToW
 
 type Step = { done: number; total: number; detail?: string };
 type Progress = Partial<Record<Phase, Step>>;
-type Saved = { summary: Summary; files: FileResult[]; where: string; restore?: ArrayBuffer };
+type Saved = { summary: Summary; files: FileResult[]; where: string; restore?: ArrayBuffer; run: Run };
+/** What the report states about the run: settings and answers, no names. */
+type Run = { settings: Settings; model: boolean; answers: { mask: number; keep: number; added: number } };
+declare const __VERSION__: string;
 type View = 'start' | 'setup' | 'model' | 'scan' | 'review' | 'save' | 'done' | 'restore';
 
 interface Settings {
@@ -95,6 +98,10 @@ export function App() {
   const [pmode, setPmode] = useState<'before' | 'after'>('after');
   const [restore, setRestore] = useState<{ file?: RestoreInput & { name: string }; text: string; out?: { text: string; edits: Edit[] } }>({ text: '' });
   const target = useRef<string>('');
+  const answers = useRef({ mask: 0, keep: 0, added: 0 });
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const usedModelRef = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
 
   const send = (m: ToWorker) => worker.current!.postMessage(m);
@@ -108,6 +115,8 @@ export function App() {
       else if (m.type === 'progress') setProgress((p) => ({ ...p, [m.phase]: m }));
       else if (m.type === 'model') setModelState(m.device === 'none' ? 'none' : 'ready');
       else if (m.type === 'scanned') {
+        usedModelRef.current = m.usedModel;
+        answers.current = { mask: 0, keep: 0, added: 0 };
         setScanned(m);
         setOverview(m.overview);
         setQ(0);
@@ -121,7 +130,7 @@ export function App() {
         if (m.zipFile) void downloadStored(m.zipFile, `masked-${today()}.zip`);
         else if (m.zip) download(new Blob([m.zip], { type: 'application/zip' }), `masked-${today()}.zip`);
         if (!where) where = `Downloads / masked-${today()}.zip`;
-        setSaved({ summary: m.summary, files: m.files, where, restore: m.restore });
+        setSaved({ summary: m.summary, files: m.files, where, restore: m.restore, run: { settings: settingsRef.current, model: usedModelRef.current, answers: { ...answers.current } } });
         setView('done');
       } else if (m.type === 'pasted') setPaste((p) => ({ ...p, out: { text: m.text, edits: m.edits } }));
       else if (m.type === 'unmasked') {
@@ -174,7 +183,14 @@ export function App() {
 
   const decide = (key: string, decision: 'mask' | 'keep') => {
     send({ type: 'decide', key, decision });
+    answers.current[decision]++;
     if (doc) openDoc(doc.path);
+  };
+  const addName = (text: string) => {
+    send({ type: 'add', text });
+    answers.current.added++;
+    if (doc) openDoc(doc.path);
+    showToast(`${text} is masked in every file`);
   };
 
   const save = async (toFolder: boolean) => {
@@ -496,6 +512,7 @@ export function App() {
                   </div>
                 ))}
                 {!overview.length && <p className="mut">Nothing to mask was found.</p>}
+                <AddName onAdd={addName} />
                 {scanned.skipped.length > 0 && <span className="small top-gap">{en(scanned.skipped.length)} files are not copied; the list follows after saving.</span>}
                 <button
                   className="link small left top-gap"
@@ -793,6 +810,25 @@ function Ask({ q, n, total, onAnswer }: { q: Question; n: number; total: number;
   );
 }
 
+function AddName({ onAdd }: { onAdd: (text: string) => void }) {
+  const [text, setText] = useState('');
+  return (
+    <form
+      className="row tight top-gap"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (text.trim()) onAdd(text.trim());
+        setText('');
+      }}
+    >
+      <input type="text" aria-label="A name the scan missed" placeholder="Missed a name? Type it here" value={text} onChange={(e) => setText(e.target.value)} />
+      <button className="ghost slim" disabled={!text.trim()}>
+        Mask it
+      </button>
+    </form>
+  );
+}
+
 function Entries({ entries, onDecide }: { entries: Entry[]; onDecide: (key: string, d: 'mask' | 'keep') => void }) {
   const [filter, setFilter] = useState('');
   const shown = entries.filter((e) => !filter || e.text.toLowerCase().includes(filter.toLowerCase()) || e.substitute.toLowerCase().includes(filter.toLowerCase()));
@@ -975,12 +1011,39 @@ function Done({ saved, password, onRestore, onAgain }: { saved: Saved; password:
   );
 }
 
-/** A table for the record: every file, what happened, how many replacements. No names in it. */
-function saveReport(saved: { summary: Summary; files: FileResult[] }) {
+/**
+ * The record of a run for whoever signs off the sharing: how it ran, what it masked, and every file with its
+ * outcome. A CSV Excel opens (semicolons, BOM). It holds no real name and no substitute.
+ */
+function saveReport(saved: Saved) {
   const cell = (s: string | number | undefined) => `"${String(s ?? '').replace(/"/g, '""')}"`;
-  const rows = [['File', 'Saved as', 'Status', 'Reason', 'Replacements'].map(cell).join(';')];
-  for (const f of saved.files) rows.push([f.path, f.outPath, f.status === 'written' ? 'masked' : 'not copied', f.reason ? (REASON[f.reason] ?? f.reason) : '', f.replacements ?? ''].map(cell).join(';'));
-  download(new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv' }), `masking-report-${today()}.csv`);
+  const row = (...cells: (string | number | undefined)[]) => cells.map(cell).join(';');
+  const { settings: st, model, answers: a } = saved.run;
+  const groups = GROUPS.filter(([g]) => st.groups[g]).map(([, label]) => label.toLowerCase());
+  const skipped = saved.files.filter((f) => f.status === 'skipped').length;
+  const rows = [
+    row('antasar Mask report'),
+    row('Created', new Date().toLocaleString('de-DE')),
+    row('Version', __VERSION__),
+    row('Detection', model ? 'AI model (Privacy Filter, on this computer), word lists and patterns' : 'Word lists and patterns only, without the AI model'),
+    row('Masked', groups.join(', ')),
+    row('Names become', st.style === 'realistic' ? 'realistic names' : 'placeholders'),
+    row('Always mask', `${list(st.always).length} words`),
+    row('Never mask', `${list(st.keep).length} words`),
+    row('Extra careful', st.careful ? 'yes' : 'no'),
+    row('Answers in the review', `${a.mask} masked, ${a.keep} kept, ${a.added} added`),
+    row('Files', `${saved.files.length} read, ${saved.summary.written} masked and checked, ${skipped} not copied`),
+    row('Replacements', saved.summary.replacements),
+    row('Not checked', 'Pictures and drawings inside documents; scanned PDF pages are not copied'),
+    '',
+    // masked file names only: an original name can hold a person's name
+    row('File (masked name)', 'Status', 'Reason or note', 'Replacements'),
+  ];
+  for (const f of saved.files) {
+    const note = f.status === 'skipped' ? (REASON[f.reason ?? 'error'] ?? f.reason) : f.issues.filter((i) => i.level === 'warn').map((i) => i.message).join('; ');
+    rows.push(row(f.outPath, f.status === 'written' ? 'masked and checked' : 'not copied', note, f.replacements));
+  }
+  download(new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv' }), `masking-report-${today()}.csv`);
 }
 
 function applyAll(text: string, edits: Edit[]): string {

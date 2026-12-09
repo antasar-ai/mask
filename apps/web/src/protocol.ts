@@ -31,6 +31,7 @@ export type ToWorker =
   | { type: 'model' }
   | { type: 'scan'; files: InputFile[]; options: Partial<JobOptions>; previous?: RestoreInput }
   | { type: 'decide'; key: string; decision: 'mask' | 'keep' }
+  | { type: 'add'; text: string }
   | { type: 'entries' }
   | { type: 'preview'; path: string }
   | { type: 'write'; out?: FileSystemDirectoryHandle; restorePassword?: string; restore: boolean }

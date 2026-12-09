@@ -182,15 +182,32 @@ export function Page({ segments, mode }: { segments: PreviewSegment[]; mode: 'be
   );
 }
 
-/** A file input styled as a button. Folders: webkitdirectory works in Chrome, Edge, Firefox and Safari. */
+/**
+ * A button that picks files or a folder. Chrome and Edge read a folder through the File System Access API,
+ * which asks "let this site view files?" instead of the input's "upload 18,000 files to this site?".
+ * Other browsers use the input (webkitdirectory works in Chrome, Edge, Firefox and Safari).
+ */
 export function PickButton({ folder, primary, label, onFiles, accept }: { folder?: boolean; primary?: boolean; label: string; onFiles: (f: InputFile[]) => void; accept?: string }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (folder) ref.current?.setAttribute('webkitdirectory', '');
   }, [folder]);
+  const pick = async () => {
+    const picker = (window as unknown as { showDirectoryPicker?: (o: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
+    if (!folder || !picker) return ref.current?.click();
+    let dir: FileSystemDirectoryHandle;
+    try {
+      dir = await picker({ mode: 'read', id: 'source' });
+    } catch {
+      return; // cancelled
+    }
+    onFiles(await filesFromHandle(dir));
+  };
   return (
-    <label className={`button ${primary ? 'pri' : 'ghost'}`}>
-      {label}
+    <>
+      <button type="button" className={primary ? 'pri' : 'ghost'} onClick={pick}>
+        {label}
+      </button>
       <input
         ref={ref}
         type="file"
@@ -203,8 +220,21 @@ export function PickButton({ folder, primary, label, onFiles, accept }: { folder
           e.target.value = '';
         }}
       />
-    </label>
+    </>
   );
+}
+
+/** Every file below a folder chosen with the File System Access API, paths starting with the folder's name. */
+async function filesFromHandle(dir: FileSystemDirectoryHandle): Promise<InputFile[]> {
+  const out: InputFile[] = [];
+  const walk = async (d: FileSystemDirectoryHandle, path: string): Promise<void> => {
+    for await (const h of (d as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
+      if (h.kind === 'file') out.push({ path: path + h.name, file: await (h as FileSystemFileHandle).getFile() });
+      else await walk(h as FileSystemDirectoryHandle, `${path}${h.name}/`);
+    }
+  };
+  await walk(dir, `${dir.name}/`);
+  return out.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Files and folders dropped on the page, with their paths. */
