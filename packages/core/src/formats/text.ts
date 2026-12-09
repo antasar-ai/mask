@@ -1,7 +1,7 @@
 // Plain text and Markdown, plus the shared helpers of the text family:
 // decoding with a faithful way back, splicing changed spans, and spreading edits over several pieces.
 
-import { applyEdits, SkipFileError } from '../types.ts';
+import { applyEdits, distributeEdits, SkipFileError } from '../types.ts';
 import type { Edit, FormatHandler, HandlerContext, Rewrite, SegmentContext, VerifyResult } from '../types.ts';
 import { decodeBytes, encode1252, encodeString, extOf, startsWithBytes } from './encoding.ts';
 import type { DecodedText, TextEncodingName } from './encoding.ts';
@@ -122,46 +122,14 @@ export interface Piece {
 }
 
 /**
- * Spreads edits on the concatenated text of several pieces back onto the pieces.
- * The replacement goes into the piece where the edit starts; covered text in later pieces is removed.
- * Returns the new text of every piece.
+ * Spreads edits on the concatenated text of several pieces back onto the pieces (see distributeEdits);
+ * pieces that are not editable stay as they are. Returns the new text of every piece.
  */
-export function distributeEdits(pieces: readonly Piece[], edits: readonly Edit[]): string[] {
-  const starts: number[] = [];
+export function editPieces(pieces: readonly Piece[], edits: readonly Edit[]): string[] {
   let pos = 0;
-  for (const p of pieces) {
-    starts.push(pos);
-    pos += p.text.length;
-  }
-  const local: Edit[][] = pieces.map(() => []);
-  for (const e of edits) {
-    let owner = -1;
-    for (let i = 0; i < pieces.length; i++) {
-      const p = pieces[i]!;
-      if (p.editable && starts[i]! <= e.start && e.start < starts[i]! + p.text.length) {
-        owner = i;
-        break;
-      }
-    }
-    if (owner < 0) owner = pieces.findIndex((p, i) => p.editable && starts[i]! >= e.start);
-    if (owner < 0) {
-      for (let i = pieces.length - 1; i >= 0; i--) if (pieces[i]!.editable) {
-        owner = i;
-        break;
-      }
-    }
-    if (owner < 0) continue;
-    for (let i = 0; i < pieces.length; i++) {
-      const p = pieces[i]!;
-      if (!p.editable) continue;
-      const len = p.text.length;
-      const s = Math.min(Math.max(e.start - starts[i]!, 0), len);
-      const en = Math.min(Math.max(e.end - starts[i]!, 0), len);
-      if (i === owner) local[i]!.push({ start: s, end: Math.max(s, en), text: e.text });
-      else if (en > s) local[i]!.push({ start: s, end: en, text: '' });
-    }
-  }
-  return pieces.map((p, i) => applyEdits(p.text, local[i]));
+  const spans = pieces.map((p) => ({ start: pos, end: (pos += p.text.length), editable: p.editable }));
+  const local = distributeEdits(spans, edits, (p) => p.editable);
+  return pieces.map((p, i) => (p.editable ? applyEdits(p.text, local.get(i)) : p.text));
 }
 
 export interface Line {

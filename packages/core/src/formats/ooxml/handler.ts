@@ -2,9 +2,9 @@
 // apply the part policy (drop, rewrite, recurse, copy, or fail), and write the package back.
 
 import { SkipFileError, UnsupportedPartError, type FormatHandler, type HandlerContext, type VerifyResult } from '../../types.ts';
-import { decodeBytes, extOf } from '../encoding.ts';
+import { decodeBytes, extOf, sameBytes } from '../encoding.ts';
 import { checkBalanced } from '../xml.ts';
-import { CONTENT_TYPES, OoxmlPackage, parseRels, relType, sourceOfRels } from './package.ts';
+import { CONTENT_TYPES, OoxmlPackage, parseRels, relType, safeDecode, sourceOfRels } from './package.ts';
 import { appUnits, chartUnits, coreUnits, drawingUnits, emitUnits, genericUnits, relsUnits, vmlUnits } from './parts.ts';
 import { DROPPED_RELATIONSHIP_TYPES, findRule, isMacroPart, type PartKind, type PartRule } from './policy.ts';
 import type { Unit, XmlPart } from './xmlpart.ts';
@@ -126,13 +126,6 @@ async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx
   }
 }
 
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
 // --- verify ---------------------------------------------------------------------------------------------
 
 export function verifyPackage(bytes: Uint8Array, format: OoxmlFormat): VerifyResult {
@@ -195,12 +188,4 @@ export function verifyPackage(bytes: Uint8Array, format: OoxmlFormat): VerifyRes
     problems.push(`verify failed: ${(e as Error).message}`);
   }
   return { ok: problems.length === 0, problems };
-}
-
-function safeDecode(s: string): string {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
 }

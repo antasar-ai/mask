@@ -3,7 +3,8 @@ import { strToU8, zipSync } from 'fflate';
 import { colName, parseRef, rewriteFormula, stringLiterals, tokenizeFormula } from './formula.ts';
 import { relsPartFor, resolveTarget, sourceOfRels } from './package.ts';
 import { DOCX_POLICY, findRule, globToRegExp, isMacroPart, normalizePartName, PPTX_POLICY, XLSX_POLICY } from './policy.ts';
-import { decodeXstr, distributeEdits, encodeXstr, type Piece } from './xmlpart.ts';
+import { distributeEdits } from '../../types.ts';
+import { decodeXstr, encodeXstr, isTextPiece, type Piece } from './xmlpart.ts';
 import { crc32, inflateEntry, readZip, writeZip } from './zip.ts';
 
 describe('zip', () => {
@@ -69,18 +70,18 @@ describe('edit distribution', () => {
     });
   };
   it('puts the replacement where the edit starts and removes the rest', () => {
-    const local = distributeEdits(pieces('An', 'na Sch', 'midt'), [{ start: 0, end: 12, text: 'Petra Wagner' }]);
+    const local = distributeEdits(pieces('An', 'na Sch', 'midt'), [{ start: 0, end: 12, text: 'Petra Wagner' }], isTextPiece);
     expect(local.get(0)).toEqual([{ start: 0, end: 2, text: 'Petra Wagner' }]);
     expect(local.get(1)).toEqual([{ start: 0, end: 6, text: '' }]);
     expect(local.get(2)).toEqual([{ start: 0, end: 4, text: '' }]);
   });
   it('moves an edit starting on an atom into the next text piece and removes covered atoms', () => {
-    const local = distributeEdits(pieces('a', null, 'bc'), [{ start: 1, end: 3, text: 'X' }]);
+    const local = distributeEdits(pieces('a', null, 'bc'), [{ start: 1, end: 3, text: 'X' }], isTextPiece);
     expect(local.get(1)).toEqual([{ start: 0, end: 1, text: '' }]);
     expect(local.get(2)).toEqual([{ start: 0, end: 1, text: 'X' }]);
   });
   it('handles insertions', () => {
-    const local = distributeEdits(pieces('ab', 'cd'), [{ start: 2, end: 2, text: 'X' }]);
+    const local = distributeEdits(pieces('ab', 'cd'), [{ start: 2, end: 2, text: 'X' }], isTextPiece);
     expect(local.get(0)).toEqual([{ start: 2, end: 2, text: 'X' }]);
   });
 });

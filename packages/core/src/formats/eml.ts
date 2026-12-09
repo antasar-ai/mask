@@ -13,10 +13,9 @@
 
 import type { Edit, FileIssue, FormatHandler, HandlerContext, SegmentContext, VerifyResult } from '../types.ts';
 import { SkipFileError } from '../types.ts';
-import { decodeBytes, encodeString, extOf, startsWithBytes } from './encoding.ts';
+import { decodeBytes, encodeString, extOf, sameBytes, startsWithBytes } from './encoding.ts';
 import {
   binaryToBytes,
-  bytesEqual,
   bytesToBinary,
   decodeBase64,
   decodeCharset,
@@ -382,7 +381,7 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
       const recName = name || `attachment.${MIME_EXT[type] ?? 'bin'}`;
       const result = await ctx.recurse(recName, bytes);
       if (result) {
-        if (write && !bytesEqual(result, bytes)) {
+        if (write && !sameBytes(result, bytes)) {
           const enc = encodeCte(result, info.cte, ent.eol, type.startsWith('text/'), ent.body);
           setCte(enc.cte);
           newBody = enc.body;

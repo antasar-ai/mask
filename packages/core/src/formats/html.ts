@@ -4,7 +4,7 @@
 import type { FormatHandler, HandlerContext, SegmentContext, VerifyResult } from '../types.ts';
 import { decodeBytes, encodeString, extOf } from './encoding.ts';
 import type { DecodedText, TextEncodingName } from './encoding.ts';
-import { checkSize, distributeEdits, representable, verifyDecodes, withLimits } from './text.ts';
+import { checkSize, editPieces, representable, verifyDecodes, withLimits } from './text.ts';
 import type { Piece } from './text.ts';
 import type { XmlToken } from './xml.ts';
 import { decodeHtmlEntities } from './entities.ts';
@@ -86,7 +86,7 @@ export function walkMarkup(tokens: XmlToken[], opts: MarkupOptions, rewrite: Han
     if (!segCtx) return;
     const edits = rewrite({ text, loc: `#p${++p}`, ctx: segCtx });
     if (!edits || !edits.length) return;
-    const out = distributeEdits(pieces, edits);
+    const out = editPieces(pieces, edits);
     pieces.forEach((piece, i) => {
       if (!piece.editable || out[i] === piece.text) return;
       let t = out[i]!;
@@ -120,7 +120,7 @@ export function walkMarkup(tokens: XmlToken[], opts: MarkupOptions, rewrite: Han
       const text = at.value.replace(/\r\n?/g, '\n');
       const edits = rewrite({ text, loc: `#a${++a}`, ctx: segCtx });
       if (!edits || !edits.length) continue;
-      const out = distributeEdits([{ text, editable: true }], edits)[0]!;
+      const out = editPieces([{ text, editable: true }], edits)[0]!;
       if (out !== text) repl.push({ at, value: out });
     }
     for (let k = repl.length - 1; k >= 0; k--) {
