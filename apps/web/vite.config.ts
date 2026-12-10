@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, extname, join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import { CSP, SECURITY_HEADERS } from './security.ts';
@@ -32,7 +33,12 @@ const MOUNTS: Record<string, () => string> = {
   '/ort/': ortDist,
   '/models/': () => join(ROOT, 'models'),
 };
-const TYPES: Record<string, string> = { '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.wasm': 'application/wasm', '.mjs': 'text/javascript', '.onnx': 'application/octet-stream', '.onnx_data': 'application/octet-stream' };
+const TYPES: Record<string, string> = { '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.wasm': 'application/wasm', '.mjs': 'text/javascript', '.gz': 'application/gzip' };
+/** The one runtime the app loads, for the processor and the graphics card alike: the build with WebGPU. Its .wasm
+ * (27 MB) is over Cloudflare's 25 MiB a file, so it ships gzipped (6.6 MB) and the job worker unpacks it. */
+const RUNTIME = 'ort-wasm-simd-threaded.asyncify';
+const packed = new Map<string, Buffer>();
+const gzipped = (file: string) => packed.get(file) ?? packed.set(file, gzipSync(readFileSync(file), { level: 9 })).get(file)!;
 
 /** Same-origin data: word lists, ONNX Runtime, and (dev and preview only) the model. */
 function localAssets(): Plugin {
@@ -42,17 +48,22 @@ function localAssets(): Plugin {
       if (!url.startsWith(prefix)) continue;
       const base = dir();
       const file = resolve(base, url.slice(prefix.length));
-      if (!file.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
+      // the runtime as the build ships it: gzipped here from the package's own file
+      const pack = prefix === '/ort/' && file.endsWith('.wasm.gz') && !existsSync(file) ? file.slice(0, -3) : undefined;
+      const real = pack ?? file;
+      if (!real.startsWith(base) || !existsSync(real) || !statSync(real).isFile()) {
         res.statusCode = 404;
         res.end();
         return;
       }
+      const body = pack ? gzipped(pack) : undefined;
       res.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream');
-      res.setHeader('Content-Length', String(statSync(file).size));
+      res.setHeader('Content-Length', String(body?.length ?? statSync(file).size));
       // all of them, as in production: the runtime's thread workers start from /ort/ and get shared memory
       // only when their own script is cross-origin isolated too; without COEP they wait forever
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
-      createReadStream(file).pipe(res);
+      if (body) res.end(body);
+      else createReadStream(file).pipe(res);
       return;
     }
     next();
@@ -62,18 +73,14 @@ function localAssets(): Plugin {
     configureServer: (s) => void s.middlewares.use(middleware),
     configurePreviewServer: (s) => void s.middlewares.use(middleware),
     generateBundle() {
-      // word lists and the runtime ship with the app; the model does not (309 MB)
-      for (const prefix of ['/data/', '/ort/']) {
-        const dir = MOUNTS[prefix]!();
-        for (const name of readdirSync(dir)) {
-          // the plain threaded build: CPU only, half the size of the asyncify build WebGPU would need
-          if (prefix === '/ort/' && !/^ort-wasm-simd-threaded\.(mjs|wasm)$/.test(name)) continue;
-          if (prefix === '/data/' && !/\.(json|txt)$/.test(name)) continue;
-          this.emitFile({ type: 'asset', fileName: `${prefix.slice(1)}${name}`, source: readFileSync(join(dir, name)) });
-        }
-      }
-      // Cloudflare static assets stop at 25 MiB: the runtime (14 MB) is one, the model comes from R2
-      // (worker/index.ts). Vite's own copy of the runtime is never loaded, as the app passes wasmPaths.
+      // word lists and the runtime ship with the app; the model does not (309 and 616 MB)
+      const data = MOUNTS['/data/']!();
+      for (const name of readdirSync(data)) if (/\.(json|txt)$/.test(name)) this.emitFile({ type: 'asset', fileName: `data/${name}`, source: readFileSync(join(data, name)) });
+      const ort = ortDist();
+      this.emitFile({ type: 'asset', fileName: `ort/${RUNTIME}.mjs`, source: readFileSync(join(ort, `${RUNTIME}.mjs`)) });
+      this.emitFile({ type: 'asset', fileName: `ort/${RUNTIME}.wasm.gz`, source: gzipped(join(ort, `${RUNTIME}.wasm`)) });
+      // Cloudflare static assets stop at 25 MiB: the model comes from R2 (worker/index.ts). Vite's own copy of the
+      // runtime is never loaded, as the app passes the runtime itself.
       this.emitFile({ type: 'asset', fileName: '.assetsignore', source: 'assets/ort-wasm-*.wasm\n*.map\n' });
     },
   };

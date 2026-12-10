@@ -5,7 +5,7 @@ import { isParticle, splitCamel } from './detect/names.ts';
 import { findPatterns, RESERVED_DOMAIN, splitEmail } from './detect/patterns.ts';
 import { monthsInDates } from './detect/scan.ts';
 import type { Lexicon } from './lexicon.ts';
-import { PLACEHOLDER_GROUP, type NameToken, type PairEntry, type Register } from './register.ts';
+import { PLACEHOLDER_GROUP, type LiteralType, type NameToken, type PairEntry, type Register } from './register.ts';
 import { ABBREVIATIONS, amountEdits, asciiName, isReplyPrefix, MADE_UP, MADE_UP_RE, readsAsInitials, readsAsInitialsStrict, streetBase, streetVariants, STRICT_OK, withGenitive } from './mask-shapes.ts';
 import { Draw, hash, surnameHead } from './standins.ts';
 export { readsAsInitialsStrictForTest } from './mask-shapes.ts';
@@ -55,6 +55,14 @@ const MONTHS = new Set(['january', 'march', 'april', 'may', 'june', 'july', 'aug
 const MONTH_CUES = new Set(['in', 'im', 'of', 'since', 'seit', 'bis', 'until', 'by', 'anfang', 'mitte', 'ende', 'early', 'mid', 'late', 'next', 'last', 'nächsten', 'letzten', 'kommenden']);
 const PHRASE_AFTER = new Set(['regards', 'wishes', 'practice', 'practices', 'case', 'effort', 'grüße', 'gruesse']);
 
+
+/** The group a stand-in belongs to, for the preview's colours. */
+const GROUP_OF: Record<Rep['kind'], string> = { first: 'person', last: 'person', name: 'person', initials: 'person', org: 'org', domain: 'org', street: 'address', custom: 'words', literal: 'ids' };
+const LITERAL_GROUP: Record<LiteralType, string> = { email: 'person', phone: 'person', date: 'person', iban: 'ids', id: 'ids', secret: 'ids', address: 'address', custom: 'words' };
+
+/** A word of a company name, and a run of them joined by hyphens: Nordwerk-Flux is one distinctive word. */
+const WORD = /[\p{L}\p{N}&'’.]+/gu;
+const WORD_RUN = /[\p{L}\p{N}&'’.]+(?:-[\p{L}\p{N}&'’.]+)*/gu;
 export class Masker {
   readonly reg: Register;
   readonly lex: Lexicon;
@@ -354,7 +362,8 @@ export class Masker {
         const sub = (s: string) =>
           this.opts.style === 'placeholder'
             ? (this.orgMap.get(nameKey(org.distinctive[0]!)) ?? 'Org')
-            : s.replace(/[\p{L}\p{N}&'’.]+/gu, (w) => this.orgMap.get(nameKey(w)) ?? (g.person && w.length > 2 ? person(w) : undefined) ?? w);
+            : // a distinctive word can hold a hyphen (Nordwerk-Flux): it is looked up whole, then by its parts
+              s.replace(WORD_RUN, (run) => this.orgMap.get(nameKey(run)) ?? run.replace(WORD, (w) => this.orgMap.get(nameKey(w)) ?? (g.person && w.length > 2 ? person(w) : undefined) ?? w));
         add([org.name], { kind: 'org', to: sub(org.name), ambiguous: false });
         const bare = org.legalForm ? org.name.slice(0, org.name.lastIndexOf(org.legalForm)).trim() : org.name;
         if (bare && bare !== org.name) add(spellings(bare), { kind: 'org', to: sub(bare), ambiguous: false });
@@ -454,7 +463,7 @@ export class Masker {
     const type = cue && cueValue(cue, text) ? cue : kind === 'json-value' && trackerIdField(field, text) ? 'id' : undefined;
     if (!type || !g[PLACEHOLDER_GROUP[type]!]) return undefined;
     const start = text.length - text.trimStart().length;
-    return { start, end: text.trimEnd().length, text: `[${type}]` };
+    return { start, end: text.trimEnd().length, text: `[${type}]`, group: PLACEHOLDER_GROUP[type] };
   }
 
   /** Where the stand-ins go; with mark, names and companies come out as [[Jonas Becker]]. */
@@ -466,11 +475,11 @@ export class Masker {
       if (h.type === 'email') {
         if (!g.person && !g.org) continue;
         const to = this.email(h.text);
-        if (to !== h.text) fixed.push({ start: h.start, end: h.end, text: to });
-      } else if (h.type === 'phone' && g.person) fixed.push({ start: h.start, end: h.end, text: '[phone]' });
-      else if ((h.type === 'iban' || h.type === 'id' || h.type === 'secret') && g.ids) fixed.push({ start: h.start, end: h.end, text: `[${h.type}]` });
+        if (to !== h.text) fixed.push({ start: h.start, end: h.end, text: to, group: 'person' });
+      } else if (h.type === 'phone' && g.person) fixed.push({ start: h.start, end: h.end, text: '[phone]', group: 'person' });
+      else if ((h.type === 'iban' || h.type === 'id' || h.type === 'secret') && g.ids) fixed.push({ start: h.start, end: h.end, text: `[${h.type}]`, group: 'ids' });
     }
-    if (g.amount) fixed.push(...amountEdits(text));
+    if (g.amount) for (const e of amountEdits(text)) fixed.push({ ...e, group: 'amount' });
     const folded = fold(text);
     const kept = this.protector.size ? this.protector.find(text, folded) : [];
     // names are searched with emails, phones and IDs blanked out, so a longer name pattern that runs into one
@@ -517,7 +526,8 @@ export class Masker {
       }
       // already marked (a masked file masked again): no second pair of brackets
       const marked = mark && this.opts.style === 'realistic' && MARKED_KINDS.has(rep.kind) && !(text.startsWith('[[', h.start - 2) && text.startsWith(']]', h.end));
-      edits.push(marked ? { start: h.start, end, text: `[[${core}]]${tail}`, core, tail } : { start: h.start, end, text: core + tail });
+      const group = rep.kind === 'literal' ? (LITERAL_GROUP[rep.to.slice(1, -1) as LiteralType] ?? 'ids') : GROUP_OF[rep.kind];
+      edits.push(marked ? { start: h.start, end, text: `[[${core}]]${tail}`, core, tail, group } : { start: h.start, end, text: core + tail, group });
     }
     const out = [...edits, ...all]
       .sort((a, b) => a.start - b.start)
@@ -828,8 +838,8 @@ function mergeMarks(text: string, edits: (Edit & { core?: string; tail?: string 
     const prev = out[out.length - 1];
     if (prev?.core !== undefined && !prev.tail && e.core !== undefined && /^[ \u00A0]+$/.test(text.slice(prev.end, e.start))) {
       const core = prev.core + text.slice(prev.end, e.start) + e.core;
-      out[out.length - 1] = { start: prev.start, end: e.end, text: `[[${core}]]${e.tail}`, core, tail: e.tail };
+      out[out.length - 1] = { start: prev.start, end: e.end, text: `[[${core}]]${e.tail}`, core, tail: e.tail, group: prev.group };
     } else out.push(e);
   }
-  return out.map(({ start, end, text }) => ({ start, end, text }));
+  return out.map(({ start, end, text, group }) => ({ start, end, text, group }));
 }

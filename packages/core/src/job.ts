@@ -74,13 +74,18 @@ export interface FileResult {
   detail?: string;
   issues: FileIssue[];
   replacements?: number;
+  /** Failed a check after masking; its masked bytes are kept, so the user can save it anyway (MaskJob.held). */
+  held?: boolean;
 }
 
-/** What rewriteFile() made of one file: the result (no output path yet) and, when written, the bytes. */
+/** What rewriteFile() made of one file: the result (no output path yet) and, when written or held, the bytes. */
 export interface FileOutcome {
   result: FileResult;
   bytes?: Uint8Array;
 }
+
+/** A file that failed a check is kept for Save anyway up to this size; a larger one is only left out. */
+const HOLD_LIMIT = 64 * 1024 * 1024;
 
 /** MaskJob.writeSnapshot(): structured-cloneable. */
 export interface WriteSnapshot {
@@ -293,6 +298,9 @@ export class MaskJob {
       .join('/');
   }
 
+  /** Masked files that failed a check, by input path: Save anyway takes one from here. */
+  readonly held = new Map<string, Uint8Array>();
+
   private readonly outPaths = new Map<string, string>();
 
   /** Two files must never be written to the same place: "LK_03.pptx" and "LK_09.pptx" can both become "WG_x.pptx". */
@@ -323,6 +331,7 @@ export class MaskJob {
   record(outcome: FileOutcome): { path: string; bytes: Uint8Array } | null {
     const r = outcome.result;
     if (r.status !== 'written' || !outcome.bytes) {
+      if (r.status === 'skipped' && outcome.bytes) this.held.set(r.path, outcome.bytes);
       this.files.set(r.path, r);
       return null;
     }
@@ -355,7 +364,7 @@ export class MaskJob {
       if (e) replacements += e.length;
       return e;
     };
-    let out: Uint8Array;
+    let out: Uint8Array | undefined;
     try {
       out = await h.process(bytes, this.handlers.context(file.path, 'write', rewrite, (i) => issues.push(i)));
       if (issues.some((i) => i.level === 'fail')) throw new SkipFileError('unsafe', issues.find((i) => i.level === 'fail')!.message);
@@ -381,7 +390,10 @@ export class MaskJob {
       const inPath = nameLeaks(this.outPath(file.path), m.sweep);
       if (inPath.length) throw new SkipFileError('unsafe', `found again in the output path: ${inPath.map((l) => l.text).join(', ')}`);
     } catch (e) {
-      return skipped(...this.reasonOf(e), issues);
+      const [reason, detail] = this.reasonOf(e);
+      // masked, but a check found something: kept, so the user can save it anyway once they have read what
+      if (reason === 'unsafe' && out && out.length <= HOLD_LIMIT) return { result: { ...skipped(reason, detail, issues).result, held: true }, bytes: out };
+      return skipped(reason, detail, issues);
     }
     return { result: { path: file.path, status: 'written', handler: h.id, issues, replacements }, bytes: out };
   }

@@ -254,6 +254,22 @@ describe('pdfHandler', () => {
     for (const kept of ['Project status report', 'Reviewed with', 'on Monday.', 'from the finance team.', 'Rotated page names']) expect(text).toContain(kept);
   });
 
+  it('masks an annotation that no page lists but another object still names', async () => {
+    const doc = new mu.PDFDocument();
+    const helv = doc.addSimpleFont(new mu.Font('Helvetica'), 'Latin');
+    doc.insertPage(-1, doc.addPage([0, 0, 595, 842], 0, doc.addObject({ Font: { F1: helv } }), 'BT /F1 12 Tf 72 720 Td (Prepared by the project office) Tj ET'));
+    // deleted from the page in Preview, still named by the structure tree: garbage collection keeps it
+    const note = doc.addObject({ Type: 'Annot', Subtype: 'FreeText', Rect: [70, 250, 245, 275], T: '(Max Mustermann)', Contents: '(Call Max Mustermann)' });
+    doc.getTrailer().get('Root').put('StructTreeRoot', doc.addObject({ Type: 'StructTreeRoot', K: doc.addObject({ Type: 'OBJR', Obj: note }) }));
+    const input = save(doc);
+    doc.destroy();
+    const segs = await collectSegments(pdfHandler, input);
+    expect(segs.map((x) => x.text)).toEqual(expect.arrayContaining(['Max Mustermann', 'Call Max Mustermann']));
+    const { output } = await rewriteWith(pdfHandler, input, MAP);
+    expect(rawText(output)).not.toContain('Mustermann');
+    expect(rawText(output)).toContain('Call Jan Schmidt');
+  });
+
   it('drops older revisions of an incrementally updated file', async () => {
     const doc = new mu.PDFDocument();
     const helv = doc.addSimpleFont(new mu.Font('Helvetica'), 'Latin');

@@ -1,31 +1,30 @@
-// Set up: what to mask, the words to treat specially, the AI model. Then the scan, with its progress.
+// Set up: the files to read, on the left; what to mask, the AI model and the stand-ins on the right. Then the scan.
 
 import { useRef, type ReactNode } from 'react';
 import type { Progress, Ui } from './App.tsx';
-import { about, Bar, download, en, Example, Head, Icon, MAX_SIZE, mb, isMedia, Note, plural, Problem, Segmented, Spinner, Tree, useTimeLeft, type Key } from './parts.tsx';
-import type { InputFile, Probe } from './protocol.ts';
+import { about, Bar, download, Example, Head, Icon, mb, Note, plural, Problem, Segmented, Spinner, useTimeLeft, type Key } from './parts.tsx';
+import type { Device, InputFile, Probe } from './protocol.ts';
 import { KeySlot } from './restore.tsx';
-import { DEFAULTS, GROUPS, readSettings, shown, type Settings } from './settings.ts';
+import { DEFAULTS, GROUPS, readSettings, runOn, shown, type Settings } from './settings.ts';
+import { FileTree, leftOut, picked } from './tree.tsx';
 
 /**
  * How long a scan takes, measured in headless Chromium on a laptop (fixtures-out/e2e-s7: 1.6 MB in 119 files).
  * Word lists read about 1 MB a second. The AI model, on four threads, starts in 5 s and reads about 1,000
  * characters a second: 2.5 min for that folder, about 10 KB of files a second (15 real project files, 5.6 MB:
  * 6 min). The core reads at most 500,000 characters of distinct text whole, then single words: about 10 min at
- * most. The download is not included.
+ * most. On the graphics card (Chrome on the same laptop) it reads about 11,000 characters a second and starts
+ * in about 8 s. The download is not included.
  */
-const estimate = (bytes: number, model: boolean) => 2 + bytes / 1e6 + (model ? 5 + Math.min(bytes / 1e4, 600) : 0);
+const estimate = (bytes: number, on?: Device) => 2 + bytes / 1e6 + (on === 'gpu' ? 8 + Math.min(bytes / 1e5, 60) : on === 'cpu' ? 5 + Math.min(bytes / 1e4, 600) : 0);
 
-export function Setup(p: { ui: Ui; files: InputFile[]; settings: Settings; setSettings: (f: (s: Settings) => Settings) => void; probe: Probe | null; previous?: Key; setPrevious: (k?: Key) => void; error: ReactNode; onScan: () => void }) {
+export function Setup(p: { ui: Ui; files: InputFile[]; unpicked: Set<string>; setUnpicked: (s: Set<string>) => void; settings: Settings; setSettings: (f: (s: Settings) => Settings) => void; probe: Probe | null; previous?: Key; setPrevious: (k?: Key) => void; error: ReactNode; onScan: () => void }) {
   const { files, settings, probe } = p;
   const set = (patch: Partial<Settings>) => p.setSettings((s) => ({ ...s, ...patch }));
-  const out = (f: InputFile) => isMedia(f.path) || f.file.size > MAX_SIZE;
-  const media = files.filter((f) => isMedia(f.path)).length;
-  const large = files.filter((f) => !isMedia(f.path) && f.file.size > MAX_SIZE).length;
-  const bytes = files.reduce((n, f) => n + (out(f) ? 0 : f.file.size), 0);
-  const folders = new Set(files.map((f) => f.path.split('/')).filter((x) => x.length > 2).map((x) => x[1])).size;
-  const model = settings.ai && !probe?.missing;
-  const none = media + large === files.length;
+  const read = picked(files, p.unpicked);
+  const bytes = read.reduce((n, f) => n + f.file.size, 0);
+  const on = runOn(settings, probe);
+  const none = files.every(leftOut);
   const opt = (g: (typeof GROUPS)[number]) => {
     const [group, label, before, real, ph] = g;
     const on = settings.groups[group];
@@ -33,94 +32,128 @@ export function Setup(p: { ui: Ui; files: InputFile[]; settings: Settings; setSe
       <label key={group} className="opt">
         <input type="checkbox" checked={on} onChange={(e) => set({ groups: { ...settings.groups, [group]: e.target.checked } })} />
         <span>{label}</span>
-        {on ? <Example was={before} now={shown(settings, group, settings.style === 'realistic' || group === 'ids' || group === 'amount' ? real : ph)} /> : <Example was={before} now={<span>stays</span>} />}
+        {on ? <Example was={before} group={group} now={shown(settings, group, settings.style === 'realistic' || group === 'ids' || group === 'amount' ? real : ph)} /> : <Example was={before} now={<span>stays</span>} />}
       </label>
     );
   };
   return (
-    <div className="col">
+    <div className="wide">
       <Head title="Choose what to mask" />
-      <details className="fold folder">
-        <summary>
-          <Icon name="folder" size={14} />
-          <span>
-            {plural(files.length, 'file', 'files')}
-            {folders > 0 && ` in ${plural(folders, 'folder', 'folders')}`}, {mb(bytes)}
-          </span>
-          <Icon name="chevron" size={14} className="caret" />
-        </summary>
-        <div className="fold-body">
-          <Tree files={files} />
-          <button className="link sm" onClick={() => p.ui.dispatch({ type: 'back' })}>
-            Choose other files
-          </button>
-        </div>
-      </details>
-      {media + large > 0 && !none && (
-        <p className="meta left-out">
-          {[media && `${plural(media, 'picture or video', 'pictures and videos')}`, large && `${plural(large, 'file', 'files')} larger than 512 MB`].filter(Boolean).join(' and ')} will be left out.
-        </p>
-      )}
       {p.error}
       {none && <Note tone="risk">None of these files can be masked: they are pictures, videos or larger than 512 MB. Choose other files.</Note>}
-      <section className="sect">
-        <h2>What to mask</h2>
-        <div className="opts">{GROUPS.filter(([g]) => g !== 'amount').map(opt)}</div>
-      </section>
-      <section className="sect">
-        <h2>Your words</h2>
-        <div className="two">
-          <label className="field">
-            <span>Words to hide too</span>
-            <input type="text" value={settings.always} placeholder="Phoenix, Nordstern" onChange={(e) => set({ always: e.target.value })} />
-          </label>
-          <label className="field">
-            <span>Words to leave alone</span>
-            <input type="text" value={settings.keep} placeholder="SAP, Jira" onChange={(e) => set({ keep: e.target.value })} />
-          </label>
-        </div>
-      </section>
-      <section className="sect">
-        <h2>AI model</h2>
-        <label className="opt">
-          <input type="checkbox" role="switch" className="switch" checked={model} disabled={!probe || probe.missing} onChange={(e) => set({ ai: e.target.checked })} />
-          <span>
-            Find names inside sentences too
-            <span className="meta block">
-              {!probe
-                ? 'Checking this browser'
-                : probe.missing
-                  ? 'The AI model is not on this site, so the scan uses word lists. Names inside sentences can be missed.'
-                  : !settings.ai
-                    ? 'Off. The scan uses word lists, and names inside sentences can be missed.'
-                    : `${probe.cached ? 'Runs on this computer' : `Downloads once (${mb(probe.modelBytes)}) and runs on this computer`}: ${about(estimate(bytes, true))} for these files, ${about(estimate(bytes, false)).slice(6)} without it.`}
-            </span>
-          </span>
-        </label>
-      </section>
-      <More {...p} set={set} opt={opt} />
-      <div className="row between">
-        <button className="btn ghost back" onClick={() => p.ui.dispatch({ type: 'back' })}>
-          <Icon name="back" size={14} />
-          Back
-        </button>
-        <div className="row">
-          {!none && (
-            <span className="meta">
-              {plural(files.length - media - large, 'file', 'files')}, {about(estimate(bytes, model))}
-              {model && !probe?.cached ? ' after the download' : ''}
-            </span>
-          )}
-          <button className="btn pri" disabled={!probe || none || (!!p.previous && p.previous.state !== 'ok')} onClick={p.onScan}>
-            Start scan
-          </button>
+      <div className="setup-split">
+        <FileTree files={files} unpicked={p.unpicked} onChange={p.setUnpicked} onOther={() => p.ui.dispatch({ type: 'back' })} />
+        <div className="choices-col">
+          <section className="sect">
+            <h2>
+              <span className="n">1</span>What to mask
+            </h2>
+            <div className="opts">{GROUPS.map(opt)}</div>
+            <label className="field">
+              <span>Words to hide too</span>
+              <input type="text" value={settings.always} placeholder="Phoenix, Nordstern" onChange={(e) => set({ always: e.target.value })} />
+            </label>
+            <label className="field">
+              <span>Words to leave alone</span>
+              <input type="text" value={settings.keep} placeholder="SAP, Jira" onChange={(e) => set({ keep: e.target.value })} />
+            </label>
+          </section>
+          <section className="sect">
+            <h2>
+              <span className="n">2</span>AI model
+            </h2>
+            <SystemCheck probe={probe} on={on} bytes={bytes} onChange={(v) => set(v === 'off' ? { ai: false } : { ai: true, device: v })} />
+          </section>
+          <section className="sect">
+            <h2>
+              <span className="n">3</span>Names become
+            </h2>
+            <Segmented
+              label="Names become"
+              value={settings.style}
+              options={[
+                ['realistic', 'Realistic names'],
+                ['placeholder', 'Placeholders'],
+              ]}
+              onChange={(style) => set({ style })}
+            />
+            {settings.style === 'realistic' && (
+              <label className="opt">
+                <input type="checkbox" checked={settings.markStandIns} onChange={(e) => set({ markStandIns: e.target.checked })} />
+                <span>
+                  Mark them
+                  <span className="meta block">Like [[Jonas Becker]], so the AI keeps them whole and the real names come back exactly.</span>
+                </span>
+              </label>
+            )}
+          </section>
+          <More {...p} set={set} />
+          <div className="row between">
+            <button className="btn ghost back" onClick={() => p.ui.dispatch({ type: 'back' })}>
+              <Icon name="back" size={14} />
+              Back
+            </button>
+            <div className="row foot-end">
+              {read.length > 0 && (
+                <span className="meta">
+                  {about(estimate(bytes, on))}
+                  {on && !probe?.[on].cached ? ' after the download' : ''}
+                </span>
+              )}
+              <button className="btn pri" disabled={!probe || !read.length || (!!p.previous && p.previous.state !== 'ok')} onClick={p.onScan}>
+                Start scan
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-function More({ ui, settings, setSettings, previous, setPrevious, set, opt }: Parameters<typeof Setup>[0] & { set: (p: Partial<Settings>) => void; opt: (g: (typeof GROUPS)[number]) => ReactNode }) {
+/** Where the AI model runs, chosen after a check of this computer: the graphics card when it can, before anything downloads. */
+function SystemCheck({ probe, on, bytes, onChange }: { probe: Probe | null; on?: Device; bytes: number; onChange: (v: Device | 'off') => void }) {
+  if (!probe)
+    return (
+      <p className="meta row">
+        <Spinner /> Checking this computer
+      </p>
+    );
+  if (probe.cpu.missing && probe.gpu.missing) return <p className="meta">The AI model is not on this site, so the scan uses word lists. Names inside sentences can be missed.</p>;
+  const g = probe.graphics;
+  const gpu = g.ok && !probe.gpu.missing;
+  const files = on && probe[on];
+  const short = files && !files.cached && probe.free !== undefined && probe.free < files.bytes * 1.1;
+  const row = (state: 'ok' | 'bad' | '', label: string, text: ReactNode) => (
+    <li className={state}>
+      <span className="st">{state === 'ok' ? <Icon name="check" size={14} /> : state === 'bad' ? <Icon name="warn" size={14} /> : null}</span>
+      <span>{label}</span>
+      <span>{text}</span>
+    </li>
+  );
+  return (
+    <>
+      <Segmented
+        label="Where the AI model runs"
+        value={on ?? 'off'}
+        options={[
+          ['gpu', 'Graphics card'],
+          ['cpu', 'Processor'],
+          ['off', 'Off'],
+        ]}
+        disabled={gpu ? [] : ['gpu']}
+        onChange={onChange}
+      />
+      <ul className="syscheck" aria-label="This computer">
+        {row(gpu ? 'ok' : 'bad', 'Graphics card', gpu ? `${g.name ? `${g.name}, r` : 'R'}eady` : g.ok ? 'This site does not have the model for it yet.' : g.why)}
+        {files && row(files.cached ? 'ok' : short ? 'bad' : '', 'Download', files.cached ? 'Done already' : short ? `${mb(files.bytes)}, but the browser has ${mb(probe.free!)} free` : `${mb(files.bytes)}, once`)}
+        {row('', 'These files', on ? `${about(estimate(bytes, on))}` : `${about(estimate(bytes))}, but names inside sentences can be missed`)}
+      </ul>
+    </>
+  );
+}
+
+function More({ ui, settings, setSettings, previous, setPrevious, set }: Parameters<typeof Setup>[0] & { set: (p: Partial<Settings>) => void }) {
   return (
     <details className="fold more" open={!!previous && previous.state !== 'ok' ? true : undefined}>
       <summary>
@@ -128,29 +161,6 @@ function More({ ui, settings, setSettings, previous, setPrevious, set, opt }: Pa
         <Icon name="chevron" size={14} className="caret" />
       </summary>
       <div className="fold-body">
-        <div className="opts">{opt(GROUPS.find(([g]) => g === 'amount')!)}</div>
-        <div className="opt">
-          <span />
-          <span>Stand-ins</span>
-          <Segmented
-            label="Stand-ins"
-            value={settings.style}
-            options={[
-              ['realistic', 'Realistic names'],
-              ['placeholder', 'Placeholders'],
-            ]}
-            onChange={(style) => set({ style })}
-          />
-        </div>
-        {settings.style === 'realistic' && (
-          <label className="opt">
-            <input type="checkbox" checked={settings.markStandIns} onChange={(e) => set({ markStandIns: e.target.checked })} />
-            <span>
-              Mark stand-ins
-              <span className="meta block">Like [[Jonas Becker]], so the AI keeps them whole and the real names come back exactly.</span>
-            </span>
-          </label>
-        )}
         <label className="opt">
           <input type="checkbox" checked={settings.careful} onChange={(e) => set({ careful: e.target.checked })} />
           <span>
@@ -202,7 +212,7 @@ function More({ ui, settings, setSettings, previous, setPrevious, set, opt }: Pa
 
 type Task = { label: string; state: 'wait' | 'run' | 'ok'; detail?: string; bar?: { done: number; total: number } };
 
-export function Scanning(p: { files: number; progress: Progress; model: boolean; cached: boolean; error?: string; onCancel: () => void; onRetry: () => void; onBasic: () => void; onBack: () => void }) {
+export function Scanning(p: { files: number; progress: Progress; model: boolean; device?: Device; cached: boolean; error?: string; onCancel: () => void; onRetry: () => void; onBasic: () => void; onBack: () => void }) {
   const { model: dl, prepare, read, detect } = p.progress;
   const readDone = !!read && read.done >= read.total;
   const modelDone = !!prepare || !!detect;
@@ -218,13 +228,14 @@ export function Scanning(p: { files: number; progress: Progress; model: boolean;
     tasks.push({
       label: p.cached ? 'Start the AI model' : 'Download the AI model, once',
       state: modelDone ? 'ok' : 'run',
-      detail: dl && !modelDone && !p.cached ? `${mb(dl.done)} of ${mb(dl.total)}` : undefined,
-      bar: !p.cached && dl && !modelDone ? dl : undefined,
+      // the download ends before the model is ready: a full bar that keeps spinning would look stuck
+      detail: modelDone || p.cached || !dl ? undefined : dl.done < dl.total ? `${mb(dl.done)} of ${mb(dl.total)}` : 'Starting',
+      bar: !p.cached && dl && !modelDone && dl.done < dl.total ? dl : undefined,
     });
-  tasks.push({ label: `Read ${plural(p.files, 'file', 'files')}`, state: readDone ? 'ok' : 'run', detail: read && !readDone ? `${en(read.done)} of ${en(read.total)}` : undefined, bar: read && !readDone ? read : undefined });
+  tasks.push({ label: `Read ${plural(p.files, 'file', 'files')}`, state: readDone ? 'ok' : 'run', detail: read && !readDone ? `${Math.floor((100 * read.done) / read.total)} %` : undefined, bar: read && !readDone ? read : undefined });
   // finding names ends with the scan: the screen moves on then
   const finding = p.model && !!detect?.total;
-  tasks.push({ label: p.model ? 'Find names with the AI model' : 'Find names with word lists', state: readDone && (!p.model || modelDone) ? 'run' : 'wait', detail: finding ? `${high.current} %` : undefined, bar: finding ? { done: high.current, total: 100 } : undefined });
+  tasks.push({ label: p.model ? `Find names with the AI model${p.device === 'gpu' ? ' on the graphics card' : ''}` : 'Find names with word lists', state: readDone && (!p.model || modelDone) ? 'run' : 'wait', detail: finding ? `${high.current} %` : undefined, bar: finding ? { done: high.current, total: 100 } : undefined });
   return (
     <div className="col">
       <Head title={p.error ? 'The scan stopped' : `Scanning ${plural(p.files, 'file', 'files')}`}>

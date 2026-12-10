@@ -28,6 +28,11 @@
   --risk: #dd2f1e;
   --risk-soft: #fbe4e1;
   --risk-ink: #ae2214;
+  /* the groups of stand-ins, low in colour: people blue, companies violet, streets green; numbers stay grey */
+  --g-org-soft: #efeafb;
+  --g-org-ink: #5a3cae;
+  --g-address-soft: #e3f2e9;
+  --g-address-ink: #1d6541;
 
   --shadow-e1: 0 0 0 1px rgb(24 25 27 / 0.08);
   --shadow-pane: 0 0 0 1px rgb(24 25 27 / 0.09), 0 1px 2px rgb(24 25 27 / 0.05);
@@ -74,8 +79,14 @@
     --risk: #ee5240;
     --risk-soft: rgb(221 47 30 / 0.24);
     --risk-ink: #f7a497;
+    --g-org-soft: rgb(130 100 230 / 0.26);
+    --g-org-ink: #c9bbf6;
+    --g-address-soft: rgb(50 160 100 / 0.24);
+    --g-address-ink: #a3d9ba;
     --shadow-e1: 0 0 0 1px rgb(255 255 255 / 0.1);
     --shadow-pane: 0 0 0 1px rgb(255 255 255 / 0.08);
+    --shadow-e2: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 24px rgb(0 0 0 / 0.5);
+    --shadow-e3: 0 0 0 1px rgb(255 255 255 / 0.12), 0 28px 56px -18px rgb(0 0 0 / 0.7);
     --scrim: rgb(0 0 0 / 0.55);
     color-scheme: dark;
   }
@@ -216,7 +227,7 @@ button {
   border-top: 1px solid var(--border);
 }
 /* grey surfaces */
-:is(.well, .note, .example, .drop, .guide section, .result, .viewer-body, .ask blockquote) {
+:is(.well, .note, .example, .guide section, .result, .viewer-body, .ask blockquote) {
   border-radius: var(--radius);
   background: var(--muted);
 }
@@ -327,7 +338,17 @@ main.start {
 .head-end {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+/* the check's buttons again under the files, where a phone ends up after reading them */
+.check-foot {
+  display: none;
+}
+/* Start scan and its estimate keep to the right when the footer wraps */
+.foot-end {
+  flex: 1 1 auto;
+  justify-content: flex-end;
 }
 .sect,
 .stack,
@@ -367,6 +388,12 @@ main.start {
   opacity: 0.4;
   cursor: default;
 }
+/* a disabled primary turns flat grey: at 40 % it still looked like a button to press */
+.btn.pri:disabled {
+  opacity: 1;
+  background: var(--accent);
+  color: var(--ink-4);
+}
 .btn.sm {
   height: var(--ctl-sm);
   padding: 0 10px;
@@ -386,9 +413,15 @@ main.start {
 :is(.btn.outline, .btn.ghost, .picker-btn, .icon-btn, .pop-item):hover:not(:disabled) {
   background: var(--hover);
 }
-/* a ghost button that starts a row lines its text up with the content edge */
+/* a ghost button that starts or ends a row lines its text up with the content edge */
 .btn.back {
   margin-left: -12px;
+}
+.btn.ghost.end {
+  margin-right: -12px;
+}
+.head-end .btn.back {
+  margin-left: 0;
 }
 .icon-btn {
   display: inline-grid;
@@ -499,6 +532,12 @@ input.switch:disabled {
   color: var(--foreground);
   box-shadow: var(--shadow-e1);
 }
+@media (prefers-color-scheme: dark) {
+  /* the page is darker than the track: the chosen half gets lighter instead */
+  .seg button.on {
+    background: rgb(255 255 255 / 0.14);
+  }
+}
 
 .field > :first-child {
   font-weight: 500;
@@ -597,6 +636,24 @@ input.switch:disabled {
   gap: 8px;
   padding: 4px 0 8px;
 }
+.paths.held {
+  max-height: 320px;
+  padding-left: 0;
+  list-style: none;
+}
+.paths.held li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+.paths.held li + li {
+  border-top: 1px solid var(--border);
+}
+.paths.held .link {
+  flex: none;
+}
 .paths {
   max-height: 160px;
   overflow: auto;
@@ -676,11 +733,17 @@ dialog textarea {
 
 /* ---- stand-ins in text --------------------------------------------------------------------------------------- */
 
+/* the originals the app found: a highlighter mark, the one use of amber besides warnings */
 mark {
   padding: 0 2px;
   border-radius: var(--radius-xs);
   background: var(--watch-soft);
   color: inherit;
+}
+/* a mark that breaks over two lines keeps its padding and corners on both */
+:is(mark, .sub, .tag) {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .sub {
   padding: 0 2px;
@@ -691,6 +754,31 @@ mark {
 .sub i {
   font-style: normal;
   opacity: 0.55;
+}
+/* each group keeps its tint before and after: the original and its stand-in read as one pair */
+.sub[data-g='org'] {
+  background: var(--g-org-soft);
+  color: var(--g-org-ink);
+}
+.sub[data-g='address'] {
+  background: var(--g-address-soft);
+  color: var(--g-address-ink);
+}
+.sub:is([data-g='ids'], [data-g='amount'], [data-g='words']) {
+  background: var(--accent);
+  color: var(--ink-2);
+}
+mark[data-g] {
+  background: var(--ok-soft);
+}
+mark[data-g='org'] {
+  background: var(--g-org-soft);
+}
+mark[data-g='address'] {
+  background: var(--g-address-soft);
+}
+mark:is([data-g='ids'], [data-g='amount'], [data-g='words']) {
+  background: var(--accent);
 }
 .tag {
   padding: 0 4px;
@@ -739,8 +827,9 @@ mark {
   align-items: center;
   gap: 6px;
   padding: 40px 24px;
-  border: 1px solid var(--border);
+  border: 1px dashed var(--input);
   border-radius: var(--radius-pane);
+  background: var(--background);
   text-align: center;
   transition:
     background-color 160ms var(--ease-out),
@@ -763,8 +852,9 @@ mark {
   justify-content: center;
   gap: 8px 24px;
 }
-.links .link {
-  text-decoration-color: transparent;
+.links .link[aria-expanded='true'] {
+  color: var(--foreground);
+  text-decoration-color: currentColor;
 }
 .guide {
   display: grid;
@@ -808,9 +898,10 @@ mark {
 }
 .result > header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 8px 8px 8px 16px;
   border-bottom: 1px solid var(--border);
 }
@@ -831,29 +922,122 @@ mark {
 
 /* ---- set up ------------------------------------------------------------------------------------------------ */
 
-.folder > summary {
-  color: var(--foreground);
+/* the files on the left, the choices on the right; one column on small screens */
+.setup-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+  align-items: start;
+  gap: 32px;
 }
-.left-out {
-  margin-top: -20px;
-}
-.tree {
+.choices-col {
   display: flex;
   flex-direction: column;
+  gap: 28px;
 }
-.node {
+/* in the narrow column each example goes under its label */
+.choices-col .opt {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.choices-col .opt .ex {
+  grid-column: 2;
+  width: auto;
+  margin-top: -6px;
+}
+.sect > h2 {
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: 420px;
-  padding: 3px 0 3px 22px;
+}
+.sect > h2 .n {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-xs);
+  background: var(--foreground);
+  color: var(--background);
+  font: 600 11px/1 var(--font-sans);
+}
+.filetree {
+  position: sticky;
+  top: var(--sticky-top);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-pane);
+  box-shadow: var(--shadow-pane);
+  background: var(--paper);
+}
+.tree-list {
+  max-height: calc(100vh - var(--sticky-top) - 120px);
+  overflow: auto;
+  padding: 6px;
+}
+.node {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 10px 0 calc(10px + var(--d, 0) * 20px);
+  border-radius: var(--radius);
   color: var(--ink-2);
 }
-.node > .icon {
-  color: var(--ink-3);
+label.node {
+  cursor: pointer;
+}
+.node:hover {
+  background: var(--hover);
+}
+.node input[type='checkbox'] {
+  margin: 0;
+}
+.node.root {
+  color: var(--foreground);
+  font-weight: 500;
 }
 .node.off {
-  opacity: 0.55;
+  color: var(--ink-4);
+}
+.node-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.node-name > .icon {
+  flex: none;
+  color: var(--ink-3);
+}
+.node-name > .caret {
+  transition: transform 160ms var(--ease-out);
+}
+.node-name[aria-expanded='false'] > .caret {
+  transform: rotate(-90deg);
+}
+.caret-space {
+  flex: none;
+  width: 14px;
+}
+.node.more-files {
+  display: block;
+  padding-left: calc(36px + var(--d, 0) * 20px);
+}
+.tree-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+.tree-foot .link {
+  margin-left: auto;
 }
 .opt {
   display: grid;
@@ -876,6 +1060,33 @@ mark {
 .more > .fold-body {
   gap: 16px;
   padding-left: 22px;
+}
+
+/* the system check under the AI model's choice: one line per thing checked */
+.syscheck {
+  display: grid;
+  grid-template-columns: 16px auto minmax(0, 1fr);
+  gap: 6px 10px;
+  padding: 0 0 0 2px;
+  list-style: none;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.syscheck li {
+  display: contents;
+}
+.syscheck li > span:nth-child(2) {
+  color: var(--ink-3);
+}
+.syscheck li.ok .st {
+  color: var(--ok);
+}
+.syscheck li.bad .st {
+  color: var(--watch-ink);
+}
+.seg button:disabled {
+  color: var(--ink-3);
+  cursor: not-allowed;
 }
 
 /* ---- scan and save ------------------------------------------------------------------------------------------ */
@@ -1448,17 +1659,33 @@ dialog.names[open] {
   .split,
   .guide,
   .two,
-  .choices {
+  .choices,
+  .setup-split {
     grid-template-columns: 1fr;
+  }
+  .filetree {
+    position: static;
+  }
+  .tree-list {
+    max-height: 50vh;
   }
   .panel {
     position: static;
   }
+  /* one column: the preview grows with the page instead of scrolling inside it */
   .viewer-body {
-    max-height: 70vh;
+    max-height: none;
   }
+  .check .head-end {
+    display: none;
+  }
+  .check-foot {
+    display: flex;
+  }
+  /* the top bar names the step and counts: Check 4 of 5 */
   .steps li:not(.on),
-  .steps li::before {
+  .steps li::before,
+  .steps .on .dot {
     display: none;
   }
   .steps .of {
@@ -1475,14 +1702,14 @@ dialog.names[open] {
   .steps {
     flex: 1;
   }
-  .steps .step-name,
   .top-end .btn span {
     display: none;
   }
   .top-end .btn {
     padding: 0 8px;
   }
-  main {
+  main,
+  main.start {
     padding: 24px 16px 64px;
   }
   h1 {
@@ -1510,6 +1737,45 @@ dialog.names[open] {
   }
   .example dd + dt {
     margin-top: 8px;
+  }
+  /* each step's button goes under its words */
+  .next li {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .next li > .grow {
+    flex: 1 1 calc(100% - 32px);
+  }
+  .next li > .btn {
+    margin-left: 32px;
+  }
+  /* every name as two lines: the name and its stand-in, Mask or Keep beside them */
+  dialog.names {
+    padding: 16px;
+  }
+  .names .grid table {
+    width: 100%;
+  }
+  .names .grid :is(thead, td.num) {
+    display: none;
+  }
+  .names .grid tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    align-items: center;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .names .grid td {
+    max-width: none;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+  }
+  .names .grid td.end {
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
 }
 

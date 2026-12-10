@@ -145,7 +145,7 @@ function blockEdits(ctx: HandlerContext, blocks: PdfBlock[], pageNo: number): { 
 
 async function run(mu: MuPDF, doc: Mupdf.PDFDocument, ctx: HandlerContext): Promise<Expectation | undefined> {
   const write = ctx.mode === 'write';
-  const w: Walk = { mu, doc, ctx, write, dropped: new Map() };
+  const w: Walk = { mu, doc, ctx, write, dropped: new Map(), annots: new Set() };
   if (doc.wasRepaired()) ctx.issue({ level: 'info', code: 'pdf-repaired', message: 'The PDF was damaged and has been repaired' });
   const restoreLayers = showAllLayers(doc);
   const pages = doc.countPages();

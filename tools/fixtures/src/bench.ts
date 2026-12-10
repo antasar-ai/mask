@@ -1,7 +1,7 @@
 // The benchmark: generate a corpus, mask it the way the app does, then let the independent leak
 // checker search the output for every planted value.
 //
-//   node tools/fixtures/src/bench.ts [--seed 1] [--scale 1] [--no-model] [--threshold 0.3] [--min-person 0.99]
+//   node tools/fixtures/src/bench.ts [--seed 1] [--scale 1] [--no-model] [--dtype q8|fp16|q4f16|fp32] [--threshold 0.3] [--min-person 0.99]
 //     [--max-leaks 0] [--min-keep 1]   (CI: fail on any leak or any lost keep term)
 //
 // Exits 1 when a target is missed. Output goes to fixtures-out/ (gitignored).
@@ -104,7 +104,7 @@ let model: NerModel | undefined;
 if (useModel) {
   const t0 = performance.now();
   const { PiiModel } = await import(join(ROOT, 'packages/model/src/index.ts'));
-  model = await PiiModel.load({ localModelPath: join(ROOT, 'models') + '/' });
+  model = await PiiModel.load({ localModelPath: join(ROOT, 'models') + '/', dtype: arg('dtype', 'q8') });
   t('model', t0);
 }
 

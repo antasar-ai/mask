@@ -14,6 +14,8 @@ export interface Walk {
   write: boolean;
   /** Counts for the report: what was dropped or removed, by issue code. */
   dropped: Map<string, number>;
+  /** Annotations the page walk handled; the object sweep takes the rest (one no page lists any more). */
+  annots: Set<number>;
 }
 
 export function count(w: Walk, code: string, n = 1): void {
@@ -258,6 +260,7 @@ export async function annotations(w: Walk, page: Mupdf.PDFPage, pageNo: number):
     const sub = obj.get('Subtype');
     const type = sub.isName() ? sub.asName() : '';
     const loc = `p${pageNo}#a${i}`;
+    if (obj.isIndirect()) w.annots.add(obj.asIndirect());
     action(w, obj.get('A'), loc);
     if (type === 'Widget') continue;
     const annot = obj.isIndirect() ? byNum.get(obj.asIndirect()) : undefined;
@@ -493,6 +496,16 @@ export function sweep(w: Walk): void {
     const type = obj.get('Type');
     const isStructElem = (type.isName() && type.asName() === 'StructElem') || (type.isNull() && obj.get('S').isName() && !obj.get('P').isNull() && !obj.get('K').isNull());
     if (isStructElem) for (const k of STRUCT_KEYS) stringEntry(w, obj, k, `obj${num}/${k}`, 'text', k);
+    // an annotation no page lists (deleted in Preview, still named by the structure tree) is kept by garbage
+    // collection: its author and text are masked like any other, and its appearance, shown nowhere, goes
+    const sub = obj.get('Subtype');
+    const annot = !w.annots.has(num) && sub.isName() && sub.asName() !== 'Widget' && ((type.isName() && type.asName() === 'Annot') || obj.get('Rect').isArray());
+    if (annot) {
+      stringEntry(w, obj, 'T', `obj${num}/T`, 'author');
+      stringEntry(w, obj, 'Contents', `obj${num}/Contents`, 'pdf-text');
+      stringEntry(w, obj, 'Subj', `obj${num}/Subj`, 'text', 'Subj');
+      if (w.write) for (const k of ['RC', 'AP']) if (!obj.get(k).isNull()) obj.delete(k);
+    }
     if (!w.write) continue;
     for (const [key, code] of DROP_KEYS) {
       if (obj.get(key).isNull()) continue;

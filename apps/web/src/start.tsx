@@ -4,9 +4,9 @@ import { useState, type ReactNode } from 'react';
 import type { Edit } from '@antasar/mask-core';
 import type { Progress, Ui } from './App.tsx';
 import { AddName, changed } from './check.tsx';
-import { applied, Bar, filesFromDrop, Head, Icon, Marked, mb, Note, PickButton, Result, Spinner } from './parts.tsx';
+import { applied, Bar, filesFromDrop, Head, Icon, Marked, mb, Note, PickButton, Result, Spinner, useReveal } from './parts.tsx';
 import type { FromWorker, InputFile, Probe } from './protocol.ts';
-import { jobOptions, prompt, shown, type Settings } from './settings.ts';
+import { jobOptions, prompt, runOn, shown, type Settings } from './settings.ts';
 
 const GUIDE: [string, string[]][] = [
   ['Jira', ['Open the issue search with your filter.', 'Export › Export Excel CSV (all fields).', 'Put the file in a folder, then drop the folder here.']],
@@ -21,12 +21,13 @@ const exampleEdits = (s: Settings): Edit[] =>
     ['Max Müller', shown(s, 'person', 'Jonas Becker')],
     ['max.mueller@helix.de', 'jonas.becker@corvana.example'],
     ['+49 89 123456-78', '[phone]'],
-  ].map(([a, b]) => ({ start: EXAMPLE.indexOf(a!), end: EXAMPLE.indexOf(a!) + a!.length, text: b! }));
+  ].map(([a, b]) => ({ start: EXAMPLE.indexOf(a!), end: EXAMPLE.indexOf(a!) + a!.length, text: b!, group: 'person' }));
 
 export function Start({ ui, settings, probe, progress, error, onFiles }: { ui: Ui; settings: Settings; probe: Probe | null; progress: Progress; error: ReactNode; onFiles: (f: Promise<InputFile[]>) => void }) {
   const [open, setOpen] = useState<'' | 'paste' | 'guide'>('');
   const edits = exampleEdits(settings);
   const toggle = (what: 'paste' | 'guide') => setOpen(open === what ? '' : what);
+  const guide = useReveal<HTMLDivElement>(open === 'guide');
   return (
     <div className="col">
       <Head
@@ -53,11 +54,11 @@ export function Start({ ui, settings, probe, progress, error, onFiles }: { ui: U
           Put real names back (needs your key file)
         </button>
         <button className="link" aria-expanded={open === 'guide'} onClick={() => toggle('guide')}>
-          How to export from Jira or Azure DevOps
+          How to export from Jira, Azure DevOps or Outlook
         </button>
       </nav>
       {open === 'guide' && (
-        <div className="guide">
+        <div className="guide" ref={guide}>
           {GUIDE.map(([name, steps]) => (
             <section key={name}>
               <h2>{name}</h2>
@@ -110,13 +111,14 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
   const [answer, setAnswer] = useState('');
   const [back, setBack] = useState<{ text: string; edits: Edit[] } | null>(null);
   const [busy, setBusy] = useState<'' | 'mask' | 'back'>('');
-  const model = settings.ai && !probe?.missing;
+  const device = runOn(settings, probe);
+  const model = !!device;
   const mask = async (add: string[]) => {
     ui.toast(''); // new work: an earlier Start over can no longer be undone
     ui.dispatch({ type: 'dismiss' });
     setBusy('mask');
     try {
-      const r = await ui.call({ type: 'paste', text, options: jobOptions(settings, !model), add });
+      const r = await ui.call({ type: 'paste', text, options: jobOptions(settings, !model), device: device ?? 'cpu', add });
       setNames(add);
       setOut(r);
       setBack(null);
@@ -129,12 +131,14 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
   };
   const dl = progress.model;
   const masked = out && out.edits.length > 0;
+  const result = useReveal<HTMLDivElement>(out);
+  const restored = useReveal<HTMLDivElement>(back);
   return (
     <div className="stack">
       <div className="composer">
-        <textarea aria-label="Text to mask" placeholder="Paste an email, notes or a table" value={text} onChange={(e) => (setText(e.target.value), setOut(null))} />
+        <textarea autoFocus aria-label="Text to mask" placeholder="Paste an email, notes or a table" value={text} onChange={(e) => (setText(e.target.value), setOut(null))} />
         <div className="composer-bar">
-          <span className="meta">{busy === 'mask' && dl && !progress.prepare ? `Downloading the AI model, once: ${mb(dl.done)} of ${mb(dl.total)}` : model && probe && !probe.cached ? `The first time, the AI model downloads (${mb(probe.modelBytes)}).` : ''}</span>
+          <span className="meta">{busy === 'mask' && dl && !progress.prepare ? `Downloading the AI model, once: ${mb(dl.done)} of ${mb(dl.total)}` : device && probe && !probe[device].cached ? `The first time, the AI model downloads (${mb(probe[device].bytes)}).` : ''}</span>
           <button className="btn pri" disabled={!text.trim() || !!busy} onClick={() => mask(names)}>
             {busy === 'mask' && <Spinner />}
             Mask text
@@ -150,6 +154,7 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
               {out.modelError && <span className="meta block">{out.modelError}</span>}
             </Note>
           )}
+          <div ref={result}>
           <Result title={masked ? `What changed: ${changed(out.overview)}` : 'Nothing to mask was found'} text={out.text} edits={out.edits} mode={mode} onMode={setMode} onCopy={() => ui.copy(applied(out.text, out.edits))}>
             <footer className="result-foot">
               <AddName where="this text" onAdd={async (t) => (await mask([...names, ...t]))?.added.slice(names.length) ?? []} />
@@ -164,6 +169,7 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
               )}
             </footer>
           </Result>
+          </div>
           {masked && (
             <div className="composer">
               <textarea aria-label="AI answer" placeholder="Then paste the AI’s answer here to get the real names back" value={answer} onChange={(e) => (setAnswer(e.target.value), setBack(null))} />
@@ -184,7 +190,11 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
               </div>
             </div>
           )}
-          {back && <Result title={back.edits.length ? 'With the real names' : 'No stand-ins found in this answer'} text={back.text} edits={back.edits} onCopy={() => ui.copy(applied(back.text, back.edits))} />}
+          {back && (
+            <div ref={restored}>
+              <Result title={back.edits.length ? 'With the real names' : 'No stand-ins found in this answer'} text={back.text} edits={back.edits} onCopy={() => ui.copy(applied(back.text, back.edits))} />
+            </div>
+          )}
         </>
       )}
     </div>

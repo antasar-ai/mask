@@ -126,11 +126,15 @@ export const FileIcon = ({ path }: { path: string }) => <Icon name={KIND_ICON[fi
 
 const TAG = /^\[[a-z-]+\]$/;
 
-/** A stand-in as the copy shows it: [phone] as a tag, [[Jonas Becker]] with quiet brackets. */
-export function StandIn({ text }: { text: string }) {
+/** A stand-in as the copy shows it: [phone] as a tag, [[Jonas Becker]] with quiet brackets, tinted by its group. */
+export function StandIn({ text, group }: { text: string; group?: string }) {
   if (TAG.test(text)) return <span className="tag">{text}</span>;
   const m = /^\[\[([\s\S]*)\]\]$/.exec(text);
-  return <span className="sub">{m ? (<><i>[[</i>{m[1]}<i>]]</i></>) : text}</span>;
+  return (
+    <span className="sub" data-g={group}>
+      {m ? (<><i>[[</i>{m[1]}<i>]]</i></>) : text}
+    </span>
+  );
 }
 
 /** Text with its edits: the originals marked (before) or the stand-ins shown (after). */
@@ -139,7 +143,15 @@ export function Marked({ text, edits, mode }: { text: string; edits: Edit[]; mod
   let at = 0;
   edits.forEach((e, i) => {
     out.push(text.slice(at, e.start));
-    out.push(mode === 'before' ? <mark key={i}>{text.slice(e.start, e.end)}</mark> : <StandIn key={i} text={e.text} />);
+    out.push(
+      mode === 'before' ? (
+        <mark key={i} data-g={e.group}>
+          {text.slice(e.start, e.end)}
+        </mark>
+      ) : (
+        <StandIn key={i} text={e.text} group={e.group} />
+      ),
+    );
     at = e.end;
   });
   out.push(text.slice(at));
@@ -154,11 +166,11 @@ export function applied(text: string, edits: Edit[]): string {
 }
 
 /** Before → after, as the set up, the overview and the start page show an example. */
-export const Example = ({ was, now }: { was: string; now: ReactNode }) => (
+export const Example = ({ was, now, group }: { was: string; now: ReactNode; group?: string }) => (
   <span className="ex">
     <span className="was">{was}</span>
     <Icon name="arrow" size={14} />
-    {typeof now === 'string' ? <StandIn text={now} /> : now}
+    {typeof now === 'string' ? <StandIn text={now} group={group} /> : now}
   </span>
 );
 
@@ -199,11 +211,11 @@ export function Head({ title, lead, children }: { title: string; lead?: ReactNod
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string>({ value, options, onChange, label, disabled }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string; disabled?: T[] }) {
   return (
     <div className="seg" role="group" aria-label={label}>
       {options.map(([v, text]) => (
-        <button key={v} type="button" className={v === value ? 'on' : ''} aria-pressed={v === value} onClick={() => onChange(v)}>
+        <button key={v} type="button" className={v === value ? 'on' : ''} aria-pressed={v === value} disabled={disabled?.includes(v)} onClick={() => onChange(v)}>
           {text}
         </button>
       ))}
@@ -223,6 +235,13 @@ export function Bar({ done, total, label }: { done: number; total: number; label
       <i style={{ width: `${pct}%` }} />
     </div>
   );
+}
+
+/** A ref that scrolls its element into view whenever `when` turns to something new: a result, an opened guide. */
+export function useReveal<T extends HTMLElement>(when: unknown) {
+  const ref = useRef<T>(null);
+  useEffect(() => void (when && ref.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })), [when]);
+  return ref;
 }
 
 /** Time left in a phase, from its rate since the phase started. Empty until there is a rate to go by. */
@@ -314,8 +333,9 @@ export const REASON: Record<string, [string, string]> = {
 };
 
 /** The files left out, grouped by why, behind one line that says how many. A file that failed a check says what
- * failed: that can name a real value, so it is shown here, on this computer, and never in the list of changes. */
-export function LeftOut({ list }: { list: FileResult[] }) {
+ * failed: that can name a real value, so it is shown here, on this computer, and never in the list of changes.
+ * With onSave, such a file can be saved anyway: the user reads what the check found and decides. */
+export function LeftOut({ list, onSave }: { list: FileResult[]; onSave?: (path: string) => void }) {
   if (!list.length) return null;
   const by = new Map<string, FileResult[]>();
   for (const f of list) by.set(f.reason ?? 'error', [...(by.get(f.reason ?? 'error') ?? []), f]);
@@ -333,7 +353,27 @@ export function LeftOut({ list }: { list: FileResult[] }) {
               <span>{REASON[reason]?.[0] ?? reason}</span>
               <span className="meta num">{en(fs.length)}</span>
             </div>
-            <Paths list={fs.map((f) => (f.detail && (reason === 'unsafe' || reason === 'error') ? `${f.path}: ${f.detail}` : f.path))} />
+            {onSave && fs.some((f) => f.held) ? (
+              <>
+                <p className="meta">Save one anyway only if what the check found is not personal data, such as a product name.</p>
+                <ul className="paths held">
+                  {fs.map((f) => (
+                    <li key={f.path}>
+                      <span>
+                        {f.path}: {f.detail}
+                      </span>
+                      {f.held && (
+                        <button className="link sm" onClick={() => onSave(f.path)}>
+                          Save anyway
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <Paths list={fs.map((f) => (f.detail && (reason === 'unsafe' || reason === 'error') ? `${f.path}: ${f.detail}` : f.path))} />
+            )}
           </div>
         ))}
       </div>
@@ -349,35 +389,6 @@ export const Paths = ({ list }: { list: string[] }) => (
     {list.length > 50 && <li>and {en(list.length - 50)} more, all in the list of changes</li>}
   </ul>
 );
-
-// ---- the chosen folder ------------------------------------------------------------------------------------------
-
-/** The chosen folder as a short tree: top folders with their file counts; folders of pictures and videos are left out. */
-export function Tree({ files }: { files: InputFile[] }) {
-  const root = files[0]?.path.includes('/') ? files[0].path.split('/')[0]! : '';
-  const folders = new Map<string, { n: number; media: number }>();
-  for (const f of files) {
-    const parts = f.path.split('/');
-    const key = parts.length > 2 ? parts[1]! : parts.length === 2 && root ? '' : parts[0]!;
-    const e = folders.get(key) ?? { n: 0, media: 0 };
-    e.n++;
-    if (isMedia(f.path)) e.media++;
-    folders.set(key, e);
-  }
-  const rows = [...folders].sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
-  return (
-    <div className="tree">
-      {rows.slice(0, 40).map(([name, e]) => (
-        <div key={name} className={`node ${e.media === e.n ? 'off' : ''}`}>
-          {name !== '' && (!!root || e.n > 1) ? <Icon name="folder" /> : <FileIcon path={name} />}
-          <span className="clip grow">{name || 'Files in the top folder'}</span>
-          <span className="meta num">{e.media === e.n ? 'left out' : en(e.n)}</span>
-        </div>
-      ))}
-      {rows.length > 40 && <div className="node meta">and {rows.length - 40} more folders</div>}
-    </div>
-  );
-}
 
 // ---- file picker for the preview ----------------------------------------------------------------------------------
 
@@ -408,7 +419,7 @@ export function FilePicker({ files, value, onPick, skipped, pictures }: { files:
         {value ? <FileIcon path={value} /> : <Icon name="file" />}
         <span className="clip">
           {baseName(value) || 'Choose a file'}
-          {folderOf(value) && <span className="meta"> {baseName(folderOf(value))}</span>}
+          {folderOf(value) && <span className="meta"> in {baseName(folderOf(value))}</span>}
         </span>
         <Icon name="chevron" size={14} />
       </button>

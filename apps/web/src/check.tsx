@@ -15,10 +15,12 @@ const OVERVIEW: Record<string, [string, string, string]> = {
   phones: ['phone number', 'phone numbers', 'replaced by a tag'],
   companies: ['company', 'companies', 'realistic names'],
   addresses: ['street address', 'street addresses', 'another street'],
-  ids: ['IBAN, ID or key', 'IBANs, IDs and keys', 'replaced by a tag'],
+  ids: ['IBAN, ID or password', 'IBANs, IDs and passwords', 'replaced by a tag'],
   words: ['word you listed', 'words you listed', 'other words'],
 };
 const kindName = (kind: string, n: number) => OVERVIEW[kind]?.[n === 1 ? 0 : 1] ?? kind;
+/** The colour group of each kind, as the preview tints its stand-ins. */
+const KIND_GROUP: Record<string, string> = { people: 'person', emails: 'person', phones: 'person', companies: 'org', addresses: 'address', ids: 'ids', words: 'words' };
 
 /** 3 people, 2 email addresses: what a text or folder has that changes. */
 export const changed = (o: Overview) => o.map((r) => `${en(r.count)} ${kindName(r.kind, r.count)}`).join(', ');
@@ -117,26 +119,46 @@ export function Check({ ui, files, scan, settings, error, onDecide, onAdd, onNam
     return () => void (live = false);
   }, [path, scan.version]);
   const nothing = files.length === scan.skipped.length;
-  const off = [!settings.groups.amount && 'amounts', !settings.groups.person && 'people', !settings.groups.org && 'companies', !settings.groups.address && 'street addresses', !settings.groups.ids && 'bank and ID numbers'].filter(Boolean);
+  const off = [!settings.groups.amount && 'amounts', !settings.groups.person && 'people', !settings.groups.org && 'companies', !settings.groups.address && 'street addresses', !settings.groups.ids && 'IBANs, IDs and passwords'].filter(Boolean);
   const kept = [...off, 'product names such as SAP and Jira', 'city names', ...words(settings.keep).slice(0, 6)].join(', ');
+  const rescan = (
+    <button className="btn ghost back" onClick={() => ui.dispatch({ type: 'back' })}>
+      <Icon name="back" size={14} />
+      Change settings and scan again
+    </button>
+  );
+  const questions = scan.questions.length > 0 && (
+    <button className="btn ghost" onClick={() => ui.dispatch({ type: 'questions' })}>
+      Questions
+    </button>
+  );
+  const next = (
+    <button className="btn pri" disabled={nothing} onClick={() => ui.dispatch({ type: 'continue' })}>
+      Continue
+    </button>
+  );
   return (
     <div className="wide">
       <Head title="Check that no real names are left" lead="Open 3 or 4 files. Before is your original, After is what you share.">
         <div className="head-end">
-          {scan.questions.length > 0 && (
-            <button className="btn ghost" onClick={() => ui.dispatch({ type: 'questions' })}>
-              Questions
-            </button>
-          )}
-          <button className="btn outline" onClick={() => ui.dispatch({ type: 'back' })}>
-            Change settings and scan again
-          </button>
-          <button className="btn pri" disabled={nothing} onClick={() => ui.dispatch({ type: 'continue' })}>
-            Continue
-          </button>
+          {rescan}
+          {questions}
+          {next}
         </div>
       </Head>
       {error}
+      {!scan.usedModel && (
+        <Note tone="watch">
+          {scan.modelError ? 'The AI model could not start' : 'The AI model was not used'}, so names inside sentences can be missed. Open 3 or 4 files, look for real names, and add any you find below.
+          {scan.modelError && <span className="meta block">{scan.modelError}</span>}
+        </Note>
+      )}
+      {scan.usedModel && scan.gpuError && (
+        <Note tone="watch">
+          The graphics card did not work, so the AI model ran on the processor. The result is the same, the scan took longer.
+          <span className="meta block">{scan.gpuError}</span>
+        </Note>
+      )}
       <div className="split">
         <section className="viewer">
           <div className="viewer-bar">
@@ -161,20 +183,21 @@ export function Check({ ui, files, scan, settings, error, onDecide, onAdd, onNam
           </div>
         </section>
         <aside className="panel">
-          {!scan.usedModel && (
-            <Note tone="watch">
-              {scan.modelError ? 'The AI model could not start' : 'The AI model was not used'}, so names inside sentences can be missed. Open 3 or 4 files, look for real names, and add any you find below.
-              {scan.modelError && <span className="meta block">{scan.modelError}</span>}
-            </Note>
-          )}
           {nothing && <Note tone="risk">None of the files could be read, so there is nothing to copy. Go back and choose other files.</Note>}
-          <h2>What changes</h2>
+          <div className="row between">
+            <h2>What changes</h2>
+            {scan.overview.length > 0 && (
+              <button className="link sm" onClick={() => (onNames(), setNames(true))}>
+                See all names
+              </button>
+            )}
+          </div>
           <div className="rules">
             {scan.overview.map((r) => (
               <div key={r.kind} className="rule">
                 <span className="count num">{en(r.count)}</span>
                 <span>{kindName(r.kind, r.count)}</span>
-                {r.before && r.after ? <Example was={r.before} now={shown(settings, r.kind, r.after)} /> : <span className="ex">{settings.style === 'placeholder' && /people|companies|addresses|words/.test(r.kind) ? 'placeholders' : OVERVIEW[r.kind]?.[2]}</span>}
+                {r.before && r.after ? <Example was={r.before} group={KIND_GROUP[r.kind]} now={shown(settings, r.kind, r.after)} /> : <span className="ex">{settings.style === 'placeholder' && /people|companies|addresses|words/.test(r.kind) ? 'placeholders' : OVERVIEW[r.kind]?.[2]}</span>}
               </div>
             ))}
             {!scan.overview.length && <p className="meta">Nothing to mask was found.</p>}
@@ -183,12 +206,16 @@ export function Check({ ui, files, scan, settings, error, onDecide, onAdd, onNam
           <p className="meta">Stays as it is: {kept}.</p>
           <LeftOut list={scan.skipped} />
           {scan.pictures.size > 0 && <Pictures list={[...scan.pictures]} />}
-          <button className="link sm" onClick={() => (onNames(), setNames(true))}>
-            See all names found
-          </button>
         </aside>
       </div>
-      {names && <Names entries={scan.entries} onDecide={onDecide} onClose={() => setNames(false)} />}
+      <div className="row between check-foot">
+        {rescan}
+        <div className="row">
+          {questions}
+          {next}
+        </div>
+      </div>
+      {names && <Names entries={scan.entries} settings={settings} onDecide={onDecide} onClose={() => setNames(false)} />}
     </div>
   );
 }
@@ -250,7 +277,7 @@ export function AddName({ where, onAdd }: { where: string; onAdd: (texts: string
 }
 
 /** Every name found, with its stand-in: Mask or Keep per row. */
-function Names({ entries, onDecide, onClose }: { entries: Entry[] | null; onDecide: (key: string, d: 'mask' | 'keep') => void; onClose: () => void }) {
+function Names({ entries, settings, onDecide, onClose }: { entries: Entry[] | null; settings: Settings; onDecide: (key: string, d: 'mask' | 'keep') => void; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [filter, setFilter] = useState('');
   useEffect(() => ref.current?.showModal(), []);
@@ -260,11 +287,12 @@ function Names({ entries, onDecide, onClose }: { entries: Entry[] | null; onDeci
   return (
     <dialog ref={ref} className="names" onClose={onClose} aria-labelledby="names-h">
       <div className="row between">
-        <h2 id="names-h">{entries ? `${plural(entries.length, 'name', 'names')} the app changes` : 'Names the app changes'}</h2>
+        <h2 id="names-h">All names found</h2>
         <button className="icon-btn" aria-label="Close" onClick={() => ref.current?.close()}>
           <Icon name="x" size={14} />
         </button>
       </div>
+      <p className="meta">{entries ? `${plural(entries.length, 'first name, surname or company', 'first names, surnames and companies')}, each on its own row. Keep one, and it stays in every file.` : 'Loading the names'}</p>
       <label className="search">
         <Icon name="search" size={14} />
         <input type="search" aria-label="Find a name" placeholder="Find a name" value={filter} onChange={(e) => setFilter(e.target.value)} />
@@ -285,7 +313,7 @@ function Names({ entries, onDecide, onClose }: { entries: Entry[] | null; onDeci
                 <td>
                   {e.text} <span className="meta">{kind[e.kind]}</span>
                 </td>
-                <td>{e.decision === 'keep' ? <span className="meta">stays</span> : <StandIn text={e.substitute} />}</td>
+                <td>{e.decision === 'keep' ? <span className="meta">stays</span> : <StandIn group={e.kind === 'org' ? 'org' : 'person'} text={shown(settings, e.kind === 'org' ? 'org' : 'person', e.substitute)} />}</td>
                 <td className="num">{en(e.mentions)}</td>
                 <td className="end">
                   <Segmented
@@ -302,7 +330,6 @@ function Names({ entries, onDecide, onClose }: { entries: Entry[] | null; onDeci
             ))}
           </tbody>
         </table>
-        {!entries && <p className="meta grid-more">Loading the names</p>}
         {entries && !rows.length && <p className="meta grid-more">{entries.length ? 'No names match.' : 'No names were found.'}</p>}
       </div>
       {rows.length > 300 && <p className="meta">The list shows 300 of {en(rows.length)}. Type to find the others.</p>}

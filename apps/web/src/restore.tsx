@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Edit } from '@antasar/mask-core';
 import type { Ui } from './App.tsx';
-import { applied, download, Head, Icon, keyLine, plural, realNamesName, Result, Spinner, type Key } from './parts.tsx';
+import { applied, download, Head, Icon, keyLine, plural, realNamesName, Result, Spinner, useReveal, type Key } from './parts.tsx';
 
 /**
  * A key file and its password. The worker checks it when chosen and again once typing pauses, so what
@@ -67,15 +67,14 @@ export function Restore({ ui, session, error }: { ui: Ui; session: boolean; erro
   const [text, setText] = useState('');
   const [out, setOut] = useState<{ text: string; edits: Edit[] } | null>(null);
   const [busy, setBusy] = useState<'' | 'text' | 'file'>('');
-  const result = useRef<HTMLDivElement>(null);
+  const result = useReveal<HTMLDivElement>(out);
   const ready = key ? key.state === 'ok' : session;
   const k = key && { bytes: key.bytes, password: key.password };
   // anything changed: an old error no longer applies
   const fresh = () => ui.dispatch({ type: 'dismiss' });
-  useEffect(() => void (out && result.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })), [out]);
   return (
     <div className="col">
-      <Head title="Put the real names back" lead="Choose your key file. Then add the AI’s answer, as a file or as pasted text." />
+      <Head title="Put the real names back" lead={session ? 'Add the AI’s answer, as a file or as pasted text.' : 'Choose your key file. Then add the AI’s answer, as a file or as pasted text.'} />
       {error}
       <KeySlot ui={ui} value={key} onChange={(v) => (fresh(), setKey(v), setOut(null))} empty={session ? 'Not needed for the files masked in this tab.' : 'The file that ends in .antasar, saved with the masked copy.'} />
       <label className={`slot doc ${ready ? '' : 'off'}`} aria-disabled={!ready}>
@@ -84,6 +83,7 @@ export function Restore({ ui, session, error }: { ui: Ui; session: boolean; erro
           <strong>Choose the AI’s answer as a file</strong>
           <span className="meta">Word, Excel, PowerPoint, text or mail. A copy with the real names downloads.</span>
         </span>
+        <span className="btn outline sm">Choose</span>
         <input
           type="file"
           className="sr-only"

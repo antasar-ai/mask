@@ -1,5 +1,6 @@
 // bardsai/eu-pii-anonimization-multilang-v3 on this machine: a ModernBERT token classifier for the 24 EU
-// languages (Apache-2.0, int8 309 MB). Node runs it on onnxruntime-node, the browser on WebAssembly.
+// languages (Apache-2.0). Two files of it: int8 (309 MB) for the processor, fp16 (616 MB, scripts/make-gpu-model.py)
+// for the graphics card. Node runs it on onnxruntime-node, the browser on WebAssembly or WebGPU.
 //
 // Decoding is the model card's word-level decoder (pii_detector.py): per token, probabilities pooled by
 // entity type; per word, the mean over its tokens; one type per word; neighbouring words of one type
@@ -7,6 +8,7 @@
 
 import { AutoConfig, AutoModelForTokenClassification, AutoTokenizer, env, Tensor } from '@huggingface/transformers';
 import type { NerLabel, NerModel, NerSpan } from '@antasar/mask-core';
+import { GPU_PARTS, type ModelDtype } from './files.ts';
 
 export const MODEL_ID = 'bardsai/eu-pii-anonimization-multilang-v3';
 
@@ -31,13 +33,17 @@ const LABEL: Record<string, NerLabel> = {
 export interface PiiModelOptions {
   /** Folder (Node) or same-origin URL prefix (browser) that holds <MODEL_ID>/config.json etc. */
   localModelPath: string;
-  device?: 'wasm' | 'cpu';
+  device?: 'wasm' | 'cpu' | 'webgpu';
+  /** Which ONNX file: q8 (int8, onnx/model_quantized.onnx) runs well on the CPU, fp16 on WebGPU. */
+  dtype?: ModelDtype;
   /** Tokens per forward pass, padding included. */
   maxTokens?: number;
   /** Words whose entity mass is at least this, but below O, come back as soft spans. */
   minSoft?: number;
   /** Browser: where the ONNX Runtime .wasm and .mjs files are served. Without it transformers.js uses a CDN. */
   wasmPaths?: { mjs: string; wasm: string };
+  /** Browser: the runtime's .wasm itself, when the page fetched it (the app ships it compressed). */
+  wasmBinary?: ArrayBuffer;
   numThreads?: number;
   onLoad?: (p: { file?: string; progress?: number; loaded?: number; total?: number; status: string }) => void;
 }
@@ -52,7 +58,7 @@ const OPEN = '([{<"\'«„';
 const CLOSE = ')]}>"\'».,;:!?';
 
 export class PiiModel implements NerModel {
-  readonly id = `${MODEL_ID}@q8`;
+  readonly id: string;
   readonly stats = { tokens: 0, passes: 0, ms: 0 };
   private readonly types: string[]; // entity types; index types.length is O
   private readonly typeOf: Int32Array; // class id → type index
@@ -64,7 +70,8 @@ export class PiiModel implements NerModel {
   private readonly model: Model;
   private readonly opts: { maxTokens: number; minSoft: number };
 
-  private constructor(tok: Tokenizer, model: Model, id2label: Record<string, string>, opts: { maxTokens: number; minSoft: number }) {
+  private constructor(tok: Tokenizer, model: Model, id2label: Record<string, string>, opts: { maxTokens: number; minSoft: number; id: string }) {
+    this.id = opts.id;
     this.tok = tok;
     this.model = model;
     this.opts = opts;
@@ -82,18 +89,20 @@ export class PiiModel implements NerModel {
     env.allowRemoteModels = false;
     env.allowLocalModels = true;
     env.localModelPath = o.localModelPath;
-    const onnx = (env.backends as { onnx?: { wasm?: { wasmPaths?: unknown; numThreads?: number } } }).onnx;
+    const onnx = (env.backends as { onnx?: { wasm?: { wasmPaths?: unknown; wasmBinary?: ArrayBuffer; numThreads?: number } } }).onnx;
     if (o.wasmPaths && onnx?.wasm) {
       onnx.wasm.wasmPaths = o.wasmPaths;
       // the cache path imports the runtime from a blob: URL, which the app's CSP does not allow
       (env as { useWasmCache?: boolean }).useWasmCache = false;
     }
+    if (o.wasmBinary && onnx?.wasm) onnx.wasm.wasmBinary = o.wasmBinary;
     if (o.numThreads && onnx?.wasm) onnx.wasm.numThreads = o.numThreads;
     const progress_callback = o.onLoad as never;
     const config = (await AutoConfig.from_pretrained(MODEL_ID)) as unknown as { id2label: Record<string, string> };
     const tok = await AutoTokenizer.from_pretrained(MODEL_ID, { progress_callback });
-    const model = await AutoModelForTokenClassification.from_pretrained(MODEL_ID, { dtype: 'q8', device: o.device ?? 'cpu', progress_callback } as never);
-    return new PiiModel(tok, model, config.id2label, { maxTokens: o.maxTokens ?? 4096, minSoft: o.minSoft ?? 0.05 });
+    const dtype = o.dtype ?? 'q8';
+    const model = await AutoModelForTokenClassification.from_pretrained(MODEL_ID, { dtype, device: o.device ?? 'cpu', progress_callback, use_external_data_format: dtype === 'fp16' ? GPU_PARTS : 0 } as never);
+    return new PiiModel(tok, model, config.id2label, { maxTokens: o.maxTokens ?? 4096, minSoft: o.minSoft ?? 0.05, id: `${MODEL_ID}@${o.dtype ?? 'q8'}` });
   }
 
   async detect(texts: string[], onProgress?: (done: number, total: number) => void): Promise<NerSpan[][]> {

@@ -64,6 +64,8 @@ export interface Edit {
   start: number;
   end: number;
   text: string;
+  /** What the replaced text is, for the preview's colours: person, org, address, ids, amount or words. */
+  group?: string;
 }
 
 /**

@@ -1,7 +1,7 @@
 // Names in running text: short German and English documents where {{marked}} values must go and nothing else may change.
 // The folder benchmark plants every person in a column, header or email too; here a lone surname has only its sentence.
 //
-//   node probes/sense.ts [--no-model] [--folder] [--show] [--dir other/texts]
+//   node probes/sense.ts [--no-model] [--dtype q8|fp16|q4f16|fp32] [--folder] [--show] [--dir other/texts]
 //
 // leak: a marked value the masker leaves; over-masked: a replacement outside every marked value (Monatsabo → Adams).
 
@@ -16,7 +16,8 @@ const lex = new Lexicon(parseLexiconFiles(Object.fromEntries(LEXICON_FILES.map((
 let model: NerModel | undefined;
 if (!process.argv.includes('--no-model')) {
   const { PiiModel } = await import(join(ROOT, 'packages/model/src/index.ts'));
-  model = await PiiModel.load({ localModelPath: join(ROOT, 'models') + '/' });
+  const d = process.argv.indexOf('--dtype');
+  model = await PiiModel.load({ localModelPath: join(ROOT, 'models') + '/', dtype: d > 0 ? process.argv[d + 1] : 'q8' });
 }
 
 // what kind of value a marked span is, for the per-kind count

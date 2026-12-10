@@ -30,15 +30,23 @@ export interface KeyInput {
 /** What a key file is: ok (with the day it was made), locked without its password, the wrong password, or not a key file. */
 export type KeyState = { state: 'ok'; created: string } | { state: 'locked' | 'wrong' | 'invalid' };
 
-/** The model as the setup shows it: in the browser's cache, to download (bytes), or not on this site. */
-export type Probe = { cached: boolean; modelBytes: number; missing: boolean };
+/** Where the AI model runs: the graphics card (fp16, about ten times faster) or the processor (int8). */
+export type Device = 'gpu' | 'cpu';
 
-/** Whether a scan used the model; when it could not load or run, why. */
-export type ModelUse = { usedModel: boolean; modelError?: string };
+/** One way to run the model: its download, whether the browser has it already, whether this site has it. */
+export type ModelFiles = { bytes: number; cached: boolean; missing: boolean };
+
+/** The system check, before anything is downloaded: both ways to run the model, whether the graphics card can
+ * (its maker's name when the browser gives it, why not otherwise), and the space left for this site, when known. */
+export type Probe = { cpu: ModelFiles; gpu: ModelFiles; graphics: { ok: boolean; name?: string; why?: string }; free?: number };
+
+/** Whether a scan used the model, and where; when it could not load or run, why; when the graphics card failed and
+ * the processor took over, why the card failed. */
+export type ModelUse = { usedModel: boolean; modelError?: string; device?: Device; gpuError?: string };
 
 export type ToWorker = { id?: number } & (
   | { type: 'probe' }
-  | { type: 'scan'; files: InputFile[]; options: Partial<JobOptions>; previous?: KeyInput }
+  | { type: 'scan'; files: InputFile[]; options: Partial<JobOptions>; device: Device; previous?: KeyInput }
   | { type: 'decide'; key: string; decision: 'mask' | 'keep' }
   | { type: 'add'; texts: string[] }
   | { type: 'entries' }
@@ -49,7 +57,9 @@ export type ToWorker = { id?: number } & (
   | { type: 'stop' }
   /** Deletes the masked ZIP from the browser's private storage once it is downloaded. */
   | { type: 'forget'; name: string }
-  | { type: 'paste'; text: string; options: Partial<JobOptions>; add: string[] }
+  /** The masked bytes of a file that failed a check, for Save anyway. */
+  | { type: 'held'; path: string }
+  | { type: 'paste'; text: string; options: Partial<JobOptions>; device: Device; add: string[] }
   | { type: 'key'; key: KeyInput }
   | { type: 'unmask'; text: string; key?: KeyInput }
   | { type: 'unmask-file'; file: File; key?: KeyInput }
@@ -76,6 +86,7 @@ export type FromWorker = { id?: number } & (
   | ({ type: 'key' } & KeyState)
   | { type: 'unmasked'; text: string; edits: Edit[] }
   | { type: 'unmasked-file'; name: string; bytes: ArrayBuffer; count: number }
+  | { type: 'held'; name: string; bytes: ArrayBuffer }
   | { type: 'done' }
   | { type: 'error'; message: string }
 );
@@ -91,6 +102,7 @@ export type Reply = {
   write: 'written';
   stop: 'done';
   forget: 'done';
+  held: 'held';
   paste: 'pasted';
   key: 'key';
   unmask: 'unmasked';

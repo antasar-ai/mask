@@ -31,7 +31,7 @@ export function Save({ files, scan, keep, setKeep, copy, error, onSave, onBack }
   const out = files - scan.skipped.length;
   return (
     <div className="col">
-      <Head title="Save the masked copy" lead={`Up to ${plural(out, 'file goes', 'files go')} into the copy, in the same folders. Your own files stay as they are.`} />
+      <Head title="Save the masked copy" lead={`${plural(out, 'file goes', 'files go')} into the copy, in the same folders. Your own files stay as they are.`} />
       {error}
       <LeftOut list={scan.skipped} />
       <section className="sect">
@@ -39,7 +39,7 @@ export function Save({ files, scan, keep, setKeep, copy, error, onSave, onBack }
           <input type="checkbox" checked={keep.on} onChange={(e) => setKeep({ ...keep, on: e.target.checked })} />
           <span>
             Keep a key file
-            <span className="meta block">{keep.on ? 'The key file is the only way to get the real names back. Keep it. Do not send it to anyone.' : 'Without a key file, the real names cannot come back.'}</span>
+            <span className="meta block">{keep.on ? 'Needed to put the real names back later.' : 'Without a key file, the real names cannot come back.'}</span>
           </span>
         </label>
         {keep.on && (
@@ -51,8 +51,8 @@ export function Save({ files, scan, keep, setKeep, copy, error, onSave, onBack }
                 <Icon name="copy" size={14} />
                 Copy
               </button>
-              <button className="btn ghost" onClick={() => setKeep({ ...keep, password: suggestPassword() })}>
-                New
+              <button className="icon-btn" aria-label="New password" title="New password" onClick={() => setKeep({ ...keep, password: suggestPassword() })}>
+                <Icon name="retry" size={14} />
               </button>
             </div>
             {keep.password ? <span className="meta">Write this password down. If you lose it, the real names cannot come back.</span> : <Note tone="watch">Without a password, anyone with the key file can read every real name.</Note>}
@@ -165,7 +165,7 @@ export function Done({ ui, saved, pictures, error, onKeySaved, onAgain }: { ui: 
           </span>
         </div>
       </div>
-      {refused > 0 && <Note tone="watch">{plural(refused, 'file', 'files')} failed the check after writing and {refused === 1 ? 'is' : 'are'} left out. Notes below say why.</Note>}
+      {refused > 0 && <Note tone="watch">{plural(refused, 'file', 'files')} failed the check after writing and {refused === 1 ? 'is' : 'are'} left out. The list below says why.</Note>}
       {saved.restore &&
         (saved.keySaved ? (
           <div className="card">
@@ -199,6 +199,7 @@ export function Done({ ui, saved, pictures, error, onKeySaved, onAgain }: { ui: 
           <li>
             <div className="grow">
               Open the copy and look over a few files.
+              <span className="meta block">Word may show a yellow bar. Click Enable Editing.</span>
               {pics.length > 0 && <Pictures list={pics}>Pictures inside {plural(pics.length, 'file', 'files')} were not checked: look at those too</Pictures>}
             </div>
           </li>
@@ -217,13 +218,16 @@ export function Done({ ui, saved, pictures, error, onKeySaved, onAgain }: { ui: 
           </li>
         </ol>
       </section>
-      <details className="fold">
-        <summary>
-          <span>Notes</span>
-          <Icon name="chevron" size={14} className="caret" />
-        </summary>
-        <div className="fold-body">
-          <LeftOut list={skipped} />
+      {(skipped.length > 0 || noted.length > 0) && (
+        <div className="stack tight">
+          <LeftOut
+            list={skipped}
+            onSave={(path) =>
+              ui
+                .call({ type: 'held', path })
+                .then((r) => (download(new Blob([r.bytes]), r.name), ui.toast(`${r.name} saved to your downloads`)), ui.fail)
+            }
+          />
           {noted.length > 0 && (
             <details className="fold">
               <summary>
@@ -240,15 +244,16 @@ export function Done({ ui, saved, pictures, error, onKeySaved, onAgain }: { ui: 
               </ul>
             </details>
           )}
-          <p className="meta">Word may show a yellow bar when you open a file from the copy. Click Enable Editing.</p>
         </div>
-      </details>
-      <div className="row">
-        <button className="btn outline" onClick={() => saveReport(saved)}>
-          <Icon name="download" size={14} />
-          Save list of changes
-        </button>
-        <span className="meta">A CSV file. No real names inside.</span>
+      )}
+      <div className="row between done-foot">
+        <div className="row">
+          <button className="btn outline" onClick={() => saveReport(saved)}>
+            <Icon name="download" size={14} />
+            Save list of changes
+          </button>
+          <span className="meta">A CSV file. No real names inside.</span>
+        </div>
         <button className="btn ghost end" onClick={onAgain}>
           Mask another folder
         </button>

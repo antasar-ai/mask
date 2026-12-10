@@ -257,6 +257,34 @@ describe('mail addresses', () => {
   });
 });
 
+describe('company names', () => {
+  it('replace a hyphenated company word whole, so the file passes its check', async () => {
+    const { job, text } = await run([file('a.txt', 'Vertrag mit der Nordwerk-Flux AG.\nAnsprechpartner bei Nordwerk-Flux ist Jens Wolter.\n')]);
+    expect(job.files.get('a.txt')!.status).toBe('written');
+    expect(text('a.txt')).not.toMatch(/Nordwerk|Flux/);
+    expect(text('a.txt')).toMatch(/der \[\[\p{Lu}\p{Ll}+ AG\]\]\.\nAnsprechpartner bei \[\[\p{Lu}\p{Ll}+\]\]/u);
+  });
+
+  it('leave a date before the name out of it, in the text and in the file name', async () => {
+    const name = '202404-Dienstvertrag Wolkenbank AG.txt';
+    const { job } = await run([file(name, 'Siehe 202404-Dienstvertrag Wolkenbank AG.')]);
+    expect([...job.reg.orgs.values()].map((o) => o.name)).toEqual(['Wolkenbank AG']);
+    expect(job.files.get(name)!.status).toBe('written');
+    expect(job.files.get(name)!.outPath).toMatch(/^202404-Dienstvertrag \p{Lu}\p{Ll}+ AG\.txt$/u);
+  });
+
+  it('keep a version the model calls a company (GPT-4o), and the file passes', async () => {
+    const model: NerModel = {
+      id: 'orgs',
+      detect: async (texts) => texts.map((t) => [...t.matchAll(/GPT-4o|Wolkenbank/g)].map((m) => ({ start: m.index, end: m.index + m[0].length, label: 'org', score: 0.9 }))),
+    };
+    const { job, text } = await run([file('a.txt', 'Wolkenbank testet GPT-4o im Projekt. GPT-4o ist schnell, sagt Wolkenbank.')], {}, model);
+    expect(job.files.get('a.txt')!.status).toBe('written');
+    expect(text('a.txt')).toContain('testet GPT-4o im Projekt. GPT-4o ist');
+    expect(text('a.txt')).not.toContain('Wolkenbank');
+  });
+});
+
 describe('file and folder names', () => {
   it('masks a surname glued into a file name and keeps the separators', async () => {
     const team = file('team.csv', 'Name\nAnna Lehmann\n');
@@ -305,6 +333,19 @@ describe('file and folder names', () => {
     job.outPath = (p: string) => `Lehmann/${p}`;
     expect(await job.writeFile(team)).toBeNull();
     expect(job.files.get('team.csv')!.detail).toContain('output path');
+  });
+
+  it('keeps a file that failed a check, masked, so it can be saved anyway', async () => {
+    const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
+    const team = file('team.csv', 'Name\nAnna Lehmann\n');
+    await job.scanFile(team);
+    await job.classify(undefined);
+    job.outPath = (p: string) => `Lehmann/${p}`;
+    expect(await job.writeFile(team)).toBeNull();
+    expect(job.files.get('team.csv')).toMatchObject({ status: 'skipped', reason: 'unsafe', held: true });
+    const held = fromUtf8(job.held.get('team.csv')!);
+    expect(held).toMatch(/^Name\n\[\[\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+\]\]\n$/u);
+    expect(held).not.toContain('Lehmann');
   });
 
   it('scans each folder once', async () => {

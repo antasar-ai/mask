@@ -1,14 +1,15 @@
 // The app: the flow between the screens, the worker that does the work, and what the screens share.
 
-import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Entry, FileResult, Question } from '@antasar/mask-core';
 import { Check, Questions } from './check.tsx';
 import { Done, Save, Saving, type Saved } from './finish.tsx';
 import { BAR, barIndex, next, type Flow, type FlowEvent } from './flow.ts';
-import { download, Icon, Problem, isSystemFile, suggestPassword, today, useToast, type Key } from './parts.tsx';
-import type { Added, FromWorker, InputFile, Overview, Phase, Probe, Reply, Summary, ToWorker } from './protocol.ts';
+import { download, Icon, isSystemFile, Problem, suggestPassword, today, useToast, type Key } from './parts.tsx';
+import { picked } from './tree.tsx';
+import type { Added, Device, FromWorker, InputFile, Overview, Phase, Probe, Reply, Summary, ToWorker } from './protocol.ts';
 import { Restore } from './restore.tsx';
-import { DEFAULTS, jobOptions, type Settings } from './settings.ts';
+import { DEFAULTS, jobOptions, runOn, type Settings } from './settings.ts';
 import { Scanning, Setup } from './setup.tsx';
 import { Start } from './start.tsx';
 
@@ -33,6 +34,9 @@ export interface Scan {
   pictures: Set<string>;
   usedModel: boolean;
   modelError?: string;
+  /** Where the model ran, and why not on the graphics card when the processor took over. */
+  device?: Device;
+  gpuError?: string;
   overview: Overview;
   /** Every name found, once the check asks for them. */
   entries: Entry[] | null;
@@ -49,7 +53,10 @@ export const message = (e: unknown) => (e instanceof Error ? e.message : String(
 export function App() {
   const [flow, dispatch] = useReducer(next, { step: 'start' } as Flow);
   const { step } = flow;
-  const [files, setFiles] = useState<InputFile[]>([]);
+  const [all, setFiles] = useState<InputFile[]>([]);
+  /** Files the user unticked in the set up: they stay out of the scan and the copy. */
+  const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());
+  const files = useMemo(() => (unpicked.size ? all.filter((f) => !unpicked.has(f.path)) : all), [all, unpicked]);
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
   const [previous, setPrevious] = useState<Key>();
   const [probe, setProbe] = useState<Probe | null>(null);
@@ -131,7 +138,8 @@ export function App() {
   }, [unsaved]);
 
   // ---- files and scan ------------------------------------------------------------------------------------------
-  const useModel = settings.ai && !probe?.missing;
+  const device = runOn(settings, probe);
+  const useModel = !!device;
 
   const choose = async (picked: Promise<InputFile[]>) => {
     let list: InputFile[];
@@ -144,6 +152,7 @@ export function App() {
     showToast(''); // new work: an earlier Start over can no longer be undone
     dropZip();
     setFiles(list);
+    setUnpicked(new Set());
     setPrevious(undefined);
     setScan(null);
     setSaved(null);
@@ -155,7 +164,7 @@ export function App() {
     setScan(null);
     setProgress({});
     try {
-      const r = await call({ type: 'scan', files, options: jobOptions(settings, basic), previous: previous && { bytes: previous.bytes, password: previous.password } });
+      const r = await call({ type: 'scan', files, options: jobOptions(settings, basic), device: device ?? 'cpu', previous: previous && { bytes: previous.bytes, password: previous.password } });
       setScan({ ...r, pictures: new Set(r.pictures), entries: null, answers: {}, added: 0, version: 0 });
       dispatch({ type: 'scanned', questions: r.questions.length });
     } catch (e) {
@@ -263,10 +272,11 @@ export function App() {
   const startOver = () => {
     if (step === 'done' && saved?.restore && !saved.keySaved && !confirm('The key file is not saved. Without it, the real names cannot come back. Start over anyway?')) return;
     const busy = step === 'scan' || step === 'saving';
-    const snap = { flow, files, previous, scan, saved, keep };
+    const snap = { flow, all, unpicked, previous, scan, saved, keep };
     if (busy) boot();
     dropZip();
     setFiles([]);
+    setUnpicked(new Set());
     setPrevious(undefined);
     setScan(null);
     setSaved(null);
@@ -277,7 +287,8 @@ export function App() {
       label: 'Undo',
       run: () => {
         showToast('');
-        setFiles(snap.files);
+        setFiles(snap.all);
+        setUnpicked(snap.unpicked);
         setPrevious(snap.previous);
         setKeep(snap.keep);
         // a running scan or save was stopped: its files and settings come back, the work starts again from set up
@@ -294,8 +305,8 @@ export function App() {
   const restoreAfter = step === 'restore' && flow.from === 'done';
   let screen: ReactNode = null;
   if (step === 'start') screen = <Start ui={ui} settings={settings} probe={probe} progress={progress} error={error} onFiles={choose} />;
-  else if (step === 'setup') screen = <Setup ui={ui} files={files} settings={settings} setSettings={setSettings} probe={probe} previous={previous} setPrevious={setPrevious} error={error} onScan={() => (dispatch({ type: 'scan' }), void startScan())} />;
-  else if (step === 'scan') screen = <Scanning files={files.length} progress={progress} model={useModel} cached={!!probe?.cached} error={flow.error} onCancel={cancel} onRetry={() => retryScan()} onBasic={() => retryScan(true)} onBack={() => dispatch({ type: 'back' })} />;
+  else if (step === 'setup') screen = <Setup ui={ui} files={all} unpicked={unpicked} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} previous={previous} setPrevious={setPrevious} error={error} onScan={() => (dispatch({ type: 'scan' }), void startScan())} />;
+  else if (step === 'scan') screen = <Scanning files={picked(all, unpicked).length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} onCancel={cancel} onRetry={() => retryScan()} onBasic={() => retryScan(true)} onBack={() => dispatch({ type: 'back' })} />;
   else if (step === 'questions' && scan?.questions.length) screen = <Questions scan={scan} error={error} onAnswer={decide} onDone={() => dispatch({ type: 'answered' })} onBack={() => dispatch({ type: 'back' })} />;
   else if (step === 'check' && scan) screen = <Check ui={ui} files={files} scan={scan} settings={settings} error={error} onDecide={decide} onAdd={addNames} onNames={showNames} />;
   else if (step === 'save' && scan) screen = <Save files={files.length} scan={scan} keep={keep} setKeep={setKeep} copy={copy} error={error} onSave={save} onBack={() => dispatch({ type: 'back' })} />;
@@ -325,12 +336,12 @@ export function App() {
         )}
         <div className="top-end">
           {step !== 'start' && !(step === 'restore' && !restoreAfter) && (
-            <button className="btn ghost sm" aria-label="Start over" onClick={startOver}>
+            <button className="btn ghost sm" aria-label="Start over" title="Start over" onClick={startOver}>
               <Icon name="retry" size={14} />
               <span>Start over</span>
             </button>
           )}
-          <button className="btn ghost sm" aria-label="Runs locally" onClick={() => dialog.current?.showModal()}>
+          <button className="btn ghost sm" aria-label="Runs locally" title="Your files stay on this computer" onClick={() => dialog.current?.showModal()}>
             <Icon name="shield" size={14} />
             <span>Runs locally</span>
           </button>
@@ -343,7 +354,7 @@ export function App() {
         <ul>
           <li>The page reads your files here, in this browser. No server receives them.</li>
           <li>The browser lets the page connect to this site only.</li>
-          <li>The AI model downloads from this site once{probe?.modelBytes ? ` (${Math.round(probe.modelBytes / 1e6)} MB)` : ''} and runs on this computer.</li>
+          <li>The AI model downloads from this site once{device && probe?.[device].bytes ? ` (${Math.round(probe[device].bytes / 1e6)} MB)` : ''} and runs on this computer.</li>
           <li>After that you can switch off the network. Everything keeps working.</li>
         </ul>
         <button className="btn pri" onClick={() => dialog.current?.close()}>

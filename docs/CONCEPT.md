@@ -10,7 +10,7 @@ Working name. Draft 4 for staff-engineer review, 9 December 2026. Clickable prot
 - **Out:** a mirrored folder with the same formats and structure, in which every real name has a consistent, realistic substitute. `Max Müller` becomes `Jonas Becker`, and "der Max" becomes "der Jonas".
 - **Restore file (optional):** downloaded separately; it brings the real names back in any AI result.
 
-The AI model for names in running text is bardsai's open-source EU PII model (309 MB). It downloads once and runs on the user's machine, on the processor.
+The AI model for names in running text is bardsai's open-source EU PII model. It downloads once and runs on the user's machine: on the graphics card (616 MB) where the browser offers a usable one, on the processor (309 MB) everywhere else.
 
 **Ask.** Confirm the defaults in [Decisions to confirm](#decisions-to-confirm). We then build in the order given in [Build order](#build-order). There is no separate spike: each open risk is an automated probe or test in the repository, or a measurement the app takes on the user's machine.
 
@@ -99,7 +99,7 @@ Constraints we accept, and how the app handles them:
 - **Chromium only.** Folder read and write (`showDirectoryPicker`) exists in Edge and Chrome, not in Firefox or Safari. Other browsers can use paste mode and single files with a ZIP download.
 - **Some folders cannot be picked.** Chromium refuses the roots of Documents, Desktop and Downloads (subfolders work). The Save step suggests a subfolder such as `Documents/Masking`.
 - **Admins can block folder access** through Edge policies such as `DefaultFileSystemWriteGuardSetting`. The system check detects this. The app then reads through drag and drop (or the folder upload input, after explaining Chrome's "Upload 18,422 files to this site?" prompt: nothing is uploaded) and writes one streamed ZIP file.
-- **The model runs on the processor** (WebAssembly, up to four threads), so virtual desktops (Citrix) and machines without a graphics card work the same way; only speed differs.
+- **The model runs on the graphics card when it can, on the processor always.** A system check in the set up, before anything downloads, tests WebGPU, 16-bit numbers and buffer size and offers the graphics card first (about ten times faster). Virtual desktops (Citrix) and machines without a usable card get the processor (WebAssembly, up to four threads); only speed differs. A card that fails to start or misreads a test sentence hands over to the processor.
 
 The prior art leaves the gap open. Presidio is a Python library and service. Tonic Textual and Limina (formerly Private AI) run as hosted APIs or in your own containers. The browser demos of OpenAI's Privacy Filter (montevive, textsift) are text boxes. None takes a folder in and gives a folder back, handles Office, Outlook and Jira exports, keeps a restore file, and needs no installation.
 
@@ -156,10 +156,10 @@ In **Basic** mode, the structure detector, the patterns and the check run. Names
 |---|---|
 | What it is | ModernBERT token classifier, 307M parameters, trained on EU languages including German, Apache 2.0 |
 | Labels | 37 types, among them person, organisation, postal address, email, phone, URL, date of birth, IDs and secrets |
-| Browser | int8 ONNX build of 309 MB in transformers.js on WebAssembly with threads; no graphics card needed |
+| Browser | transformers.js with one ONNX Runtime build: int8 (309 MB) on WebAssembly with threads, or fp16 (616 MB, made by `scripts/make-gpu-model.py`) on WebGPU. Measured in Chrome on a laptop: 1,100 and 11,000 characters a second, the same names found |
 | Measured | Labelled sentences, rules + model + masker: persons masked 97.6% (German) and 95.1% (English), organisations 100%, 2–4% of replacements outside a label. Synthetic project folders: no leaks |
 
-It replaced OpenAI's Privacy Filter (772 MB, WebGPU only, primarily English). The swap halved leaks on our German probe texts and removed the graphics-card requirement.
+It replaced OpenAI's Privacy Filter (772 MB, WebGPU only, primarily English). The swap halved leaks on our German probe texts and made the graphics card optional.
 
 The model reads its spans word by word, as the model card describes: per-word label probabilities, one label per word, neighbouring words of one label merged unless a new entity starts. A span the model is very sure of may contain a word that is also an ordinary word (Stein, a lowercase name in a chat); a less sure one may not.
 
@@ -391,7 +391,7 @@ Code rules:
 ## Hosting
 
 - A subdomain (proposal: `mask.antasar.com`) on Cloudflare Workers with static assets, plus content pages: export guides per source system, how it works, FAQ.
-- Static assets are capped at 25 MiB per file, so the model (309 MB, one file) lives in R2, served through a Worker route on the **same origin**. That keeps the security policy at `'self'`. The ONNX Runtime (14 MB) is a static asset. The UI reads the download size from the files' `Content-Length`.
+- Static assets are capped at 25 MiB per file, so the model lives in R2, served through a Worker route on the **same origin**. That keeps the security policy at `'self'`. Wrangler uploads at most 300 MiB a file: the processor's model is one file of 294 MiB, the graphics card's comes in three parts (its 393 MB word table is stored as two halves joined at load). The ONNX Runtime with WebGPU (27 MB) ships gzipped as a static asset (6.6 MB). The UI reads the download size from the files' `Content-Length`.
 - Security headers (CSP, the two cross-origin isolation headers, CORP) are set in Worker code, because the `_headers` file does not apply to Worker responses.
 - Running cost is static hosting plus R2, which does not charge for egress. No servers, no stored data, no on-call.
 
@@ -485,7 +485,7 @@ Three reviews: the staff engineer's review of draft 1, an independent second opi
 | D3 | What to mask | People with emails and phones, companies, addresses, bank and ID numbers on; amounts off (rounded when on); codenames only when the user lists them |
 | D4 | Questions | Only uncertain names with at least 3 mentions, at most 20, skippable |
 | D5 | Detection | Thorough recommended; the model downloads in its own step, only on click; Basic labelled "names in running text can remain" |
-| D6 | Model | bardsai EU PII model (int8, WebAssembly); it replaced OpenAI Privacy Filter after the German probe |
+| D6 | Model | bardsai EU PII model: fp16 on WebGPU where the system check allows, int8 on WebAssembly otherwise; it replaced OpenAI Privacy Filter after the German probe |
 | D7 | Formats in v1 | All listed above, including .msg written back as .msg and PDF with true redaction |
 | D8 | Restore file | On by default, separate browser download, password optional; AES-256-GCM with PBKDF2-SHA-256 at 600,000 iterations |
 | D9 | Licences | `core` and web app Apache-2.0; PDF plugin AGPL-3.0; Apache enterprise build without PDF; ask Artifex for a quote before the first enterprise wants PDF self-hosted |

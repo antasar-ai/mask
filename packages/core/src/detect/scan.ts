@@ -404,7 +404,8 @@ export class Scanner {
       while (tokens.length) {
         const t = tokens.pop()!;
         const bare = t.replace(/^[("„“'‚]+/, '');
-        if (!bare || !/^[\p{Lu}\p{N}&]/u.test(bare) || /[,;:.!?)]$/.test(bare)) {
+        // a word that starts with four digits is a date or a number (202404-Dienstvertrag, 2024), not the name
+        if (!bare || !/^[\p{Lu}\p{N}&]/u.test(bare) || /[,;:.!?)]$/.test(bare) || /^\d{4}/.test(bare)) {
           if (bare === '&' || bare === '+') {
             name.unshift(bare);
             continue;

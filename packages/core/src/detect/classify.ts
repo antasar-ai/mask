@@ -256,7 +256,8 @@ const STREET_END = /(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufe
 
 /**
  * A company the model names. Its distinctive words get a stand-in; ordinary words (Logistik, Rechenzentrum),
- * cities, products on the never-mask list and short acronyms (SAP, EU, IBM) stay: they carry the project's meaning.
+ * cities, products on the never-mask list, short acronyms (SAP, EU, IBM) and words with a digit (GPT-4o, S4HANA:
+ * versions and products) stay: they carry the project's meaning.
  */
 function addModelOrg(scanner: Scanner, surface: string, ctx: Context, score: number): void {
   const lex = scanner.lex;
@@ -265,7 +266,7 @@ function addModelOrg(scanner: Scanner, surface: string, ctx: Context, score: num
   if (/\S[\\/]\S/.test(surface)) return;
   const words = surface.split(/\s+/).map((w) => w.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '')).filter(Boolean);
   const legal = words.length > 1 && lex.isLegalForm(words[words.length - 1]!) ? words.pop() : undefined;
-  const distinctive = words.filter((w) => /^\p{Lu}\p{L}/u.test(w) && !w.endsWith('.') && !lex.isOrdinary(w) && !lex.isNeverMask(w) && !lex.isCity(w) && !lex.isLegalForm(w) && !(w.length <= 4 && w === w.toUpperCase()));
+  const distinctive = words.filter((w) => /^\p{Lu}\p{L}/u.test(w) && !w.endsWith('.') && !lex.isOrdinary(w) && !lex.isNeverMask(w) && !lex.isCity(w) && !lex.isLegalForm(w) && !(w.length <= 4 && w === w.toUpperCase()) && !/\p{N}/u.test(w));
   // "Middendorf-Hüls's team": a person the text names, not a company
   const known = (w: string) => w.split('-').every((p) => scanner.reg.last.has(nameKey(p)) || scanner.reg.first.has(nameKey(p)));
   if (!legal && distinctive.every((w) => known(w) || known(w.replace(/(?:['’]s?|s)$/u, '')))) return;

@@ -14,12 +14,13 @@ const WORK = join(ROOT, 'fixtures-out/e2e-run');
 const MODEL = join(ROOT, 'models/bardsai/eu-pii-anonimization-multilang-v3/onnx/model_quantized.onnx');
 const CHECK = 'Check that no real names are left';
 
-/** On set up: the scan uses word lists only. Without models/ the switch is off and disabled already. */
+/** On set up: the scan uses word lists only. Without models/ there is no choice to make. */
 async function withoutModel(page: Page) {
-  const ai = page.getByRole('switch', { name: /Find names inside sentences/ });
-  await expect(page.getByText('Checking this browser')).toBeHidden();
-  if (await ai.isChecked()) await ai.click();
-  await expect(ai).not.toBeChecked();
+  await expect(page.getByText('Checking this computer')).toBeHidden();
+  const off = page.getByRole('group', { name: 'Where the AI model runs' }).getByRole('button', { name: 'Off' });
+  if (!(await off.count())) return;
+  await off.click();
+  await expect(off).toHaveAttribute('aria-pressed', 'true');
 }
 
 function node(...args: string[]) {
@@ -103,6 +104,8 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
     byWhere: Record<string, { leaked: number }>;
   };
   console.log(`checked ${report.summary.checkedFiles} files: ${report.summary.leaked} of ${report.summary.planted} planted values left`);
+  // a leak that comes and goes (the stand-ins are drawn anew each run) is named, so the run that saw it says what
+  if (report.summary.leaked) console.log(JSON.stringify((report as unknown as { leaks: unknown[] }).leaks.slice(0, 10), null, 1));
   expect(report.summary.checkedFiles).toBeGreaterThan(20);
   expect(report.summary.leaked).toBe(0);
   expect(report.byType.email!.recall).toBe(1);
@@ -206,6 +209,37 @@ test('a cancelled save leaves nothing behind; saving again gives one ZIP, which 
   await expect.poll(zips).toBe(0);
 });
 
+test('on a phone the check ends with its buttons, and every name shows its stand-in', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const input = join(WORK, 'input');
+  mkdirSync(WORK, { recursive: true });
+  if (!existsSync(input)) execFileSync('rsync', ['-a', '--exclude', 'ground-truth.json', `${CORPUS}/`, `${input}/`]);
+  await page.goto('/');
+  await expect(page.getByRole('list', { name: 'Steps' })).toContainText('Files');
+  await page.getByTestId('folder-input').setInputFiles(input);
+  await withoutModel(page);
+  await page.getByRole('button', { name: 'Start scan' }).click();
+  const check = page.getByRole('heading', { name: CHECK });
+  const skip = page.getByRole('button', { name: /^Skip the rest/ });
+  await expect(check.or(skip)).toBeVisible({ timeout: 180_000 });
+  if (await skip.isVisible()) await skip.click();
+  await expect(page.getByRole('list', { name: 'Steps' })).toContainText('Check4 of 5');
+
+  await page.getByRole('button', { name: 'See all names' }).click();
+  const names = page.getByRole('dialog', { name: 'All names found' });
+  await expect(names.locator('tbody tr').first()).toBeVisible();
+  await expect(names.locator('tbody tr').first()).toContainText('[[');
+  // Mask or Keep fits on the screen, beside the name
+  const keep = names.getByRole('button', { name: 'Keep' }).first();
+  expect((await keep.boundingBox())!.x + (await keep.boundingBox())!.width).toBeLessThanOrEqual(390);
+  await page.keyboard.press('Escape');
+
+  // one Continue on the screen: the one under the files
+  await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Save the masked copy' })).toBeVisible();
+});
+
 test('write workers write the same files as one thread', async ({ page }) => {
   // a job picks a random masking seed: both runs get the same one through the scan message; the
   // worker's answer says how many files the write workers wrote
@@ -260,6 +294,27 @@ test('write workers write the same files as one thread', async ({ page }) => {
   console.log(`one thread and 3 write workers: ${out.trim()}`);
   expect(Number(out.split(' ')[0])).toBeGreaterThan(50);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('the set up checks this computer before any model downloads', async ({ page }) => {
+  test.skip(!existsSync(MODEL), 'the model files are not in models/');
+  const fetched: string[] = [];
+  page.on('request', (r) => r.method() === 'GET' && /\.onnx/.test(r.url()) && fetched.push(r.url()));
+  await page.goto('/');
+  await page.getByTestId('folder-input').setInputFiles(CORPUS);
+  await expect(page.getByText('Checking this computer')).toBeHidden();
+  const where = page.getByRole('group', { name: 'Where the AI model runs' });
+  const check = page.getByRole('list', { name: 'This computer' });
+  await expect(check).toContainText('Graphics card');
+  await expect(check).toContainText('These files');
+  // without a usable graphics card (headless Chromium has none) the processor is chosen and the card says why
+  const gpu = where.getByRole('button', { name: 'Graphics card' });
+  const cpu = where.getByRole('button', { name: 'Processor' });
+  await expect(gpu.or(cpu).and(page.locator('[aria-pressed="true"]'))).toHaveCount(1);
+  if (await gpu.isDisabled()) await expect(cpu).toHaveAttribute('aria-pressed', 'true');
+  await cpu.click();
+  await expect(check).toContainText(/\d+ MB, once|Done already/);
+  expect(fetched).toEqual([]);
 });
 
 test('the AI model loads, runs on this computer and finds a name in a sentence', async ({ page }) => {

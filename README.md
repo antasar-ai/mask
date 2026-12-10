@@ -28,8 +28,9 @@ are text and are masked.
    first names and surnames, and candidates: capitalised words that are in no dictionary.
 2. **Classify:** the [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3)
    (ModernBERT, int8, 309 MB, Apache 2.0) reads each file whole, up to 500,000 characters of distinct text, then
-   every candidate in a few of its contexts. It runs on the processor through WebAssembly, so no graphics card is
-   needed: a browser reads about 1,000 characters a second.
+   every candidate in a few of its contexts. It runs on the graphics card (WebGPU, fp16, 616 MB) where the set up's
+   system check finds one usable, and on the processor (WebAssembly, int8) everywhere else: about 11,000 and
+   1,000 characters a second on a laptop. When the card fails or computes wrongly, the processor takes over.
 3. **Decide:** the model decides what is a name; word lists only parse names and pick substitutes. A word no list
    knows is masked only on the model's word, and never when it reads as a noun ("das Monatsabo"). Unsure names that
    occur often become questions (at most 20). With the AI model switched off, the app masks only known names that
@@ -54,7 +55,7 @@ review, and each file's outcome under its masked name. It holds no real name and
 
 ```bash
 pnpm install
-scripts/get-model.sh          # 309 MB into models/ (git-ignored)
+scripts/get-model.sh          # 309 MB into models/ (git-ignored); --gpu adds the graphics card's 616 MB
 pnpm dev                      # http://localhost:5173
 ```
 

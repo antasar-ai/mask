@@ -19,20 +19,20 @@ import {
 } from '@antasar/mask-core';
 import { unzipSync, Zip, ZipPassThrough } from 'fflate';
 import { loadHandlers } from './handlers.ts';
-import type { Added, FromWorker, FromWriter, InputFile, KeyInput, ModelUse, ToWorker, ToWriter, WriterStats } from './protocol.ts';
+import { modelFiles, type ModelDtype } from '@antasar/mask-model/files';
+import type { PiiModel } from '@antasar/mask-model';
+import type { Added, Device, FromWorker, FromWriter, InputFile, KeyInput, ModelFiles, ModelUse, Probe, ToWorker, ToWriter, WriterStats } from './protocol.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 const post = (m: FromWorker, transfer: Transferable[] = []) => self.postMessage(m, transfer);
 
 const BASE = import.meta.env.BASE_URL;
 const MODEL_DIR = `${BASE}models/bardsai/eu-pii-anonimization-multilang-v3/`;
-const MODEL_FILES = ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx'];
 
 let lexicon: Lexicon | undefined;
 /** The word lists as fetched, for the write workers. */
 let lexiconFiles: LexiconFiles | undefined;
 let registry: HandlerRegistry | undefined;
-let model: Promise<NerModel> | undefined;
 let job: MaskJob | undefined;
 let inputs = new Map<string, InputFile>();
 /** The write in progress. 'stop' marks it: it ends after the file it is on, and a later write waits for it. */
@@ -49,30 +49,95 @@ async function setup() {
   registry = new HandlerRegistry(await loadHandlers());
 }
 
-/** Whether the model is in the browser's cache already, how much a download would be, and whether this site has it at all. */
+/** The system check: both ways to run the model, the graphics card, and the space left. Nothing is downloaded. */
 async function probe(): Promise<FromWorker> {
+  const [cpu, gpu, graphics, free] = await Promise.all([filesOf('q8'), filesOf('fp16'), checkGraphics(), freeSpace()]);
+  return { type: 'probe', cpu, gpu, graphics, free };
+}
+
+/** Whether the browser has all files of one way already, how large they are, and whether this site has them. */
+async function filesOf(dtype: ModelDtype): Promise<ModelFiles> {
+  const list = modelFiles(dtype);
   let cached = false;
   try {
-    cached = !!(await (await caches.open('transformers-cache')).match(`${MODEL_DIR}onnx/model_quantized.onnx`));
+    const cache = await caches.open('transformers-cache');
+    cached = (await Promise.all(list.map((f) => cache.match(MODEL_DIR + f)))).every(Boolean);
   } catch {
     /* no Cache API: the model downloads each time */
   }
-  let modelBytes = 0;
-  let missing = false;
-  if (!cached) {
-    const sizes = await Promise.all(MODEL_FILES.map((f) => fetch(MODEL_DIR + f, { method: 'HEAD' }).then((r) => (r.ok ? Number(r.headers.get('content-length')) || 0 : -1), () => -1)));
-    missing = sizes.includes(-1);
-    modelBytes = sizes.reduce((a, b) => a + Math.max(b, 0), 0);
+  const sizes = await Promise.all(list.map((f) => fetch(MODEL_DIR + f, { method: 'HEAD' }).then((r) => (r.ok ? Number(r.headers.get('content-length')) || 0 : -1), () => -1)));
+  return { cached, bytes: sizes.reduce((a, b) => a + Math.max(b, 0), 0), missing: !cached && sizes.includes(-1) };
+}
+
+/** The largest buffer the graphics card must hold: the model's word table, 256,000 words of 768 numbers in 16 bit. */
+const LARGEST_BUFFER = 256_000 * 768 * 2;
+const MAKERS: Record<string, string> = { apple: 'Apple', nvidia: 'NVIDIA', amd: 'AMD', intel: 'Intel', qualcomm: 'Qualcomm', arm: 'Arm' };
+
+interface GpuAdapter {
+  features: Set<string>;
+  limits: { maxBufferSize: number; maxStorageBufferBindingSize: number };
+  info?: { vendor?: string; description?: string; isFallbackAdapter?: boolean };
+  isFallbackAdapter?: boolean;
+  requestDevice(d?: { requiredFeatures?: string[]; requiredLimits?: Record<string, number> }): Promise<{ destroy(): void }>;
+}
+
+/** Whether the model can run on the graphics card: WebGPU, 16-bit numbers, buffers large enough, and a device that starts. */
+async function checkGraphics(): Promise<Probe['graphics']> {
+  const gpu = (navigator as unknown as { gpu?: { requestAdapter(o?: object): Promise<GpuAdapter | null> } }).gpu;
+  if (!gpu) return { ok: false, why: 'This browser does not let web pages use the graphics card. Chrome and Edge do.' };
+  try {
+    const a = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!a) return { ok: false, why: 'The browser found no graphics card it can use.' };
+    // a software stand-in computes on the processor, slower than the processor's own way
+    if (a.info?.isFallbackAdapter || a.isFallbackAdapter) return { ok: false, why: 'The browser offers only a software stand-in for the graphics card.' };
+    const vendor = a.info?.vendor ?? '';
+    const name = a.info?.description || MAKERS[vendor] || (vendor ? vendor[0]!.toUpperCase() + vendor.slice(1) : undefined);
+    if (!a.features.has('shader-f16')) return { ok: false, name, why: 'The graphics card cannot compute with 16-bit numbers.' };
+    if (a.limits.maxBufferSize < LARGEST_BUFFER || a.limits.maxStorageBufferBindingSize < LARGEST_BUFFER) return { ok: false, name, why: 'The graphics card cannot hold the model in one piece.' };
+    const device = await a.requestDevice({ requiredFeatures: ['shader-f16'], requiredLimits: { maxBufferSize: LARGEST_BUFFER, maxStorageBufferBindingSize: LARGEST_BUFFER } });
+    device.destroy();
+    return { ok: true, name };
+  } catch (e) {
+    return { ok: false, why: message(e) };
   }
-  return { type: 'probe', cached, modelBytes, missing };
+}
+
+async function freeSpace(): Promise<number | undefined> {
+  try {
+    const e = await navigator.storage.estimate();
+    return e.quota !== undefined && e.usage !== undefined ? e.quota - e.usage : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A model that has gone this long without a sign of progress will not start: the scan goes on with word lists. */
 const STALL_MS = 90_000;
 
-/** Loads the model once: int8 on WebAssembly with threads, so it runs on any computer. */
-function loadModel(): Promise<NerModel> {
-  model ??= new Promise<NerModel>((resolve, reject) => {
+/** One runtime for both ways: the WebAssembly build with WebGPU, as fast on the processor as the plain one
+ * (measured: 950 to 1,020 characters a second for both). Its 27 MB are over Cloudflare's 25 MiB a file, so
+ * the app ships it gzipped (6.6 MB) and unpacks it here. */
+const RUNTIME = `${BASE}ort/ort-wasm-simd-threaded.asyncify`;
+let runtimeBytes: Promise<ArrayBuffer> | undefined;
+function runtime(): Promise<ArrayBuffer> {
+  runtimeBytes ??= fetch(`${RUNTIME}.wasm.gz`).then(async (r) => {
+    if (!r.ok) throw new Error(`The AI runtime did not load (${r.status}).`);
+    const bytes = await r.arrayBuffer();
+    const head = new Uint8Array(bytes, 0, 2);
+    // a server that unpacked it on the way (Content-Encoding) hands over the runtime itself
+    if (head[0] !== 0x1f || head[1] !== 0x8b) return bytes;
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  });
+  runtimeBytes.catch(() => (runtimeBytes = undefined));
+  return runtimeBytes;
+}
+
+/** A sentence with two names: a graphics card that computes wrongly in 16 bit finds neither. */
+const SELF_TEST = 'Hallo Frau Okonkwo, bitte mit Jürgen Weiß die Freigabe abstimmen.';
+
+/** Starts the model on one device: fp16 on the graphics card, int8 on four threads of the processor. */
+function start(device: Device): Promise<PiiModel> {
+  return new Promise<PiiModel>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const alive = () => {
       clearTimeout(timer);
@@ -88,18 +153,49 @@ function loadModel(): Promise<NerModel> {
       for (const f of files.values()) (loaded += f.loaded), (total += f.total);
       post({ type: 'progress', phase: 'model', done: loaded, total });
     };
-    const wasmPaths = { mjs: `${BASE}ort/ort-wasm-simd-threaded.mjs`, wasm: `${BASE}ort/ort-wasm-simd-threaded.wasm` };
+    const wasmPaths = { mjs: `${RUNTIME}.mjs`, wasm: `${RUNTIME}.wasm` };
     // threads need a cross-origin isolated page and runtime files (the app's headers make them so);
     // four is the measured best on a 10-core laptop: eight are slower
     const numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1)) : 1;
     alive();
-    import('@antasar/mask-model')
-      .then(({ PiiModel }) => PiiModel.load({ localModelPath: `${BASE}models/`, wasmPaths, onLoad, numThreads, device: 'wasm' }))
+    Promise.all([runtime(), import('@antasar/mask-model')])
+      .then(([wasmBinary, { PiiModel }]) =>
+        PiiModel.load({ localModelPath: `${BASE}models/`, wasmPaths, wasmBinary, onLoad, numThreads, device: device === 'gpu' ? 'webgpu' : 'wasm', dtype: device === 'gpu' ? 'fp16' : 'q8' }),
+      )
+      .then(async (m) => {
+        if (device !== 'gpu') return m;
+        const [spans] = await m.detect([SELF_TEST]);
+        const at = SELF_TEST.indexOf('Jürgen');
+        if (spans!.some((s) => s.label === 'person' && !s.soft && s.start <= at && s.end > at)) return m;
+        await m.dispose();
+        throw new Error('The graphics card gave wrong results on a test sentence.');
+      })
       .then((m) => (post({ type: 'progress', phase: 'prepare', done: 1, total: 1 }), resolve(m)), reject)
       .finally(() => clearTimeout(timer));
   });
-  model.catch(() => (model = undefined));
-  return model;
+}
+
+/** The model as loaded: where it runs, and why not on the graphics card when that was asked for and failed. */
+type Loaded = { ner: PiiModel; device: Device; gpuError?: string };
+let model: { want: Device; ready: Promise<Loaded> } | undefined;
+
+/** Loads the model once per choice. When the graphics card fails to start or computes wrongly, the processor takes over. */
+function loadModel(want: Device): Promise<Loaded> {
+  if (model?.want === want) return model.ready;
+  const before = model?.ready;
+  const ready = (async (): Promise<Loaded> => {
+    // one model at a time: the other one's memory goes first
+    await before?.then((m) => m.ner.dispose(), () => undefined);
+    if (want === 'cpu') return { ner: await start('cpu'), device: 'cpu' };
+    try {
+      return { ner: await start('gpu'), device: 'gpu' };
+    } catch (e) {
+      return { ner: await start('cpu'), device: 'cpu', gpuError: message(e) };
+    }
+  })();
+  model = { want, ready };
+  ready.catch(() => model?.ready === ready && (model = undefined));
+  return ready;
 }
 
 const jobFile = (f: InputFile): JobFile => ({ path: f.path, size: f.file.size, read: async () => new Uint8Array(await f.file.arrayBuffer()) });
@@ -162,10 +258,10 @@ function hasPictures(path: string, bytes: Uint8Array, codes: string[]): boolean 
   return found;
 }
 
-async function scan(files: InputFile[], options: Partial<JobOptions>, previous?: KeyInput): Promise<ModelUse & { pictures: string[] }> {
+async function scan(files: InputFile[], options: Partial<JobOptions>, device: Device, previous?: KeyInput): Promise<ModelUse & { pictures: string[] }> {
   await setup();
   // the model loads while the files are read
-  const starting = options.detection === 'basic' ? undefined : loadModel();
+  const starting = options.detection === 'basic' ? undefined : loadModel(device);
   starting?.catch(() => undefined);
   inputs = new Map(files.map((f) => [f.path, f]));
   job = new MaskJob(lexicon!, registry!, { ...options, ...(await previousJob(previous)) });
@@ -187,8 +283,10 @@ async function scan(files: InputFile[], options: Partial<JobOptions>, previous?:
   // the model failing to load or to run is not the end of the scan: the word lists still work
   let ner: NerModel | undefined;
   let modelError: string | undefined;
+  let loaded: Loaded | undefined;
   try {
-    ner = await starting;
+    loaded = await starting;
+    ner = loaded?.ner;
   } catch (e) {
     modelError = message(e);
   }
@@ -200,7 +298,7 @@ async function scan(files: InputFile[], options: Partial<JobOptions>, previous?:
     (modelError = message(e)), (ner = undefined);
     await job.classify(undefined, detect);
   }
-  return { usedModel: !!ner, modelError, pictures };
+  return { usedModel: !!ner, modelError, device: ner ? loaded?.device : undefined, gpuError: loaded?.gpuError, pictures };
 }
 
 /** Where the ZIP goes: a file in the origin's private storage, written piece by piece, so size is not limited by memory. */
@@ -501,7 +599,7 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
     case 'probe':
       return { reply: await probe() };
     case 'scan': {
-      const r = await scan(m.files, m.options, m.previous);
+      const r = await scan(m.files, m.options, m.device, m.previous);
       const files = [...job!.files.values()];
       return { reply: { type: 'scanned', summary: job!.summary(), questions: job!.questions(), skipped: files.filter((f) => f.status === 'skipped'), overview: job!.overview(), ...r } };
     }
@@ -528,13 +626,19 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
     case 'forget':
       await forget(undefined, m.name);
       return { reply: { type: 'done' } };
+    case 'held': {
+      const held = job?.held.get(m.path);
+      if (!held) throw new Error('This file is no longer kept. Save the copy again.');
+      const bytes = held.slice().buffer;
+      return { reply: { type: 'held', name: job!.outPath(m.path).split('/').pop()!, bytes }, transfer: [bytes] };
+    }
     case 'paste': {
       const file = new File([m.text], 'pasted.txt', { type: 'text/plain' });
-      const r = await scan([{ path: 'pasted.txt', file }], m.options);
+      const r = await scan([{ path: 'pasted.txt', file }], m.options, m.device);
       const added = m.add.map(add);
       job!.skipQuestions();
       const edits = job!.getMasker().edits(m.text, job!.options.markStandIns);
-      return { reply: { type: 'pasted', text: m.text, edits, overview: job!.overview(), added, usedModel: r.usedModel, modelError: r.modelError } };
+      return { reply: { type: 'pasted', text: m.text, edits, overview: job!.overview(), added, usedModel: r.usedModel, modelError: r.modelError, device: r.device, gpuError: r.gpuError } };
     }
     case 'key':
       try {
