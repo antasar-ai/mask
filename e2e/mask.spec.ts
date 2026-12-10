@@ -162,13 +162,48 @@ test('every step has a way back: cancel the scan, back from the check, start ove
   await expect(check.or(skip)).toBeVisible({ timeout: 180_000 });
   if (await skip.isVisible()) await skip.click();
   await expect(check).toBeVisible();
-  await page.getByRole('button', { name: 'Change settings' }).click();
+  await page.getByRole('button', { name: 'Change settings and scan again' }).click();
   await expect(setup).toBeVisible();
 
   await page.getByRole('button', { name: 'Start over' }).click();
   await expect(page.getByRole('heading', { name: /^Mask names/ })).toBeVisible();
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(setup).toBeVisible();
+});
+
+test('a cancelled save leaves nothing behind; saving again gives one ZIP, which Start over removes', async ({ page }) => {
+  const input = join(WORK, 'input');
+  mkdirSync(WORK, { recursive: true });
+  if (!existsSync(input)) execFileSync('rsync', ['-a', '--exclude', 'ground-truth.json', `${CORPUS}/`, `${input}/`]);
+  const zips = () => page.evaluate(async () => {
+    const names: string[] = [];
+    for await (const n of (await navigator.storage.getDirectory() as unknown as { keys(): AsyncIterable<string> }).keys()) if (n.startsWith('masked-')) names.push(n);
+    return names.length;
+  });
+  const downloads: string[] = [];
+  page.on('download', (d) => downloads.push(d.suggestedFilename()));
+  page.on('dialog', (d) => d.accept()); // Start over asks while the key file is not saved
+
+  await page.goto('/');
+  await page.getByTestId('folder-input').setInputFiles(input);
+  await withoutModel(page);
+  await page.getByRole('button', { name: 'Start scan' }).click();
+  const check = page.getByRole('heading', { name: CHECK });
+  const skip = page.getByRole('button', { name: /^Skip the rest/ });
+  await expect(check.or(skip)).toBeVisible({ timeout: 180_000 });
+  if (await skip.isVisible()) await skip.click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  await page.getByRole('button', { name: 'Download as ZIP' }).click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('heading', { name: 'Save the masked copy' })).toBeVisible();
+  await page.getByRole('button', { name: 'Download as ZIP' }).click();
+  await expect(page.getByRole('heading', { name: 'Your masked copy is ready' })).toBeVisible({ timeout: 180_000 });
+  await expect.poll(() => downloads.length).toBe(1);
+  expect(await zips()).toBe(1);
+
+  await page.getByRole('button', { name: 'Start over' }).click();
+  await expect.poll(zips).toBe(0);
 });
 
 test('write workers write the same files as one thread', async ({ page }) => {

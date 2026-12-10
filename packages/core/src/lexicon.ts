@@ -31,10 +31,10 @@ export interface LexiconData {
 
 const HONORIFICS = new Set(['herr', 'herrn', 'frau', 'hr', 'fr', 'mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'sir', 'madam', 'dame', 'fräulein']);
 
-/** Last parts that make a word read as a surname, not a compound noun. */
 /** Short nouns that end compounds: Monatsabo, Kundenapp, Werkzeugbox. Too short to count as parts on their own. */
 const SHORT_TAILS = ['abo', 'app', 'box', 'bot', 'hub', 'kit', 'job', 'pdf'];
 
+/** Last parts that make a word read as a surname, not a compound noun. */
 const NAME_HEADS = new Set(
   'mann manns bach berg berger horst feld felder dorf dorfer hausen häuser hauser heim heimer stein steiner burg burger thal tal hof hofer hoff meier meyer mayer maier bauer brink brock kamp kemper beck born brunn brunner hagen holz huber kötter wald winkel mühle müller schmidt schneider rath roth ried rode scheid haus lein ling eicher bücher bichler wieser hammer hauer macher sieker kötter brügge brügger ahrens dieck diek kötter wedel kirch kircher mund münder wiese wiesen grube gruber reuter reiter lohner bender kotte kotten trupp hövel'.split(' '),
 );

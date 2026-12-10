@@ -32,10 +32,11 @@ are text and are masked.
    needed: a browser reads about 1,000 characters a second.
 3. **Decide:** the model decides what is a name; word lists only parse names and pick substitutes. A word no list
    knows is masked only on the model's word, and never when it reads as a noun ("das Monatsabo"). Unsure names that
-   occur often become questions (at most 20). Without a graphics card the app masks only known names that are no
-   ordinary words, plus the patterns, and says so.
+   occur often become questions (at most 20). With the AI model switched off, the app masks only known names that
+   are no ordinary words, plus the patterns, and says so.
 4. **Write:** every match of the register is replaced, in every file. Each written file is opened again: its own
-   check, a second masking pass that must change nothing, and a raw search of all its parts and its path.
+   check, a second masking pass that must change nothing, and a raw search of all its parts, the names of the files
+   inside it and its path. A part the raw search cannot open fails the check.
 
 Stand-ins in running text and table cells are marked, `[[Jonas Becker]]` (a genitive stays outside:
 `[[Becker]]s`), so an AI knows what was replaced, and putting names back is exact. Email addresses, file names,
@@ -43,7 +44,8 @@ mail headers, links and PDF text stay unmarked. The done screen has a short prom
 removes the marks, and also finds stand-ins an AI wrote without them.
 
 Substitutes are drawn with a random seed per job, so the public tool cannot be used to confirm who a substitute
-stands for. A follow-up job that is given the earlier restore file reuses its seed and substitutes.
+stands for. A follow-up job that is given the earlier restore file reuses its seed and substitutes, placeholders
+(Person_004) included.
 
 The report (CSV) states the version and commit, whether the AI model ran, the settings, the answers given in the
 review, and each file's outcome under its masked name. It holds no real name and no substitute.

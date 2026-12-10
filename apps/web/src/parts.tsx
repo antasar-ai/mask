@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Edit, FileResult } from '@antasar/mask-core';
+import { isMedia } from '@antasar/mask-core/media';
 import type { InputFile } from './protocol.ts';
 
 export const en = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -12,10 +13,8 @@ export const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 export const folderOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 export const extOf = (p: string) => (/\.([^./]+)$/.exec(p)?.[1] ?? '').toLowerCase();
 
-export const MEDIA = /\.(png|jpe?g|gif|bmp|tiff?|webp|heic|ico|emf|wmf|mp4|mov|avi|mkv|wmv|mp3|wav|m4a|webm)$/i;
-/** Files the operating system leaves in folders and Office lock files: never content, never counted. */
-export const SYSTEM_FILE = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini|~\$[^/]*|\._[^/]*)$|(^|\/)__MACOSX\//i;
-export const MAX_SIZE = 512 * 1024 * 1024;
+// the same lists as the core, so the set up counts what the scan will leave out
+export { isMedia, isSystemFile, MAX_FILE_SIZE as MAX_SIZE } from '@antasar/mask-core/media';
 
 // ---- icons: Lucide shapes, 16 or 14 px, drawn in the text colour ------------------------------------------------
 
@@ -118,7 +117,7 @@ const KIND_OF_EXT: Record<string, FileKind> = {
   pdf: 'pdf', zip: 'archive',
 };
 export function fileKind(path: string): FileKind {
-  return MEDIA.test(path) ? 'image' : (KIND_OF_EXT[extOf(path)] ?? 'file');
+  return isMedia(path) ? 'image' : (KIND_OF_EXT[extOf(path)] ?? 'file');
 }
 const KIND_ICON: Record<FileKind, IconName> = { text: 'text', sheet: 'sheet', slides: 'slides', mail: 'mail', data: 'data', pdf: 'text', image: 'image', archive: 'archive', file: 'file' };
 export const FileIcon = ({ path }: { path: string }) => <Icon name={KIND_ICON[fileKind(path)]} />;
@@ -314,7 +313,8 @@ export const REASON: Record<string, [string, string]> = {
   error: ['Could not be read', 'It could not be read, so it is left out.'],
 };
 
-/** The files left out, grouped by why, behind one line that says how many. */
+/** The files left out, grouped by why, behind one line that says how many. A file that failed a check says what
+ * failed: that can name a real value, so it is shown here, on this computer, and never in the list of changes. */
 export function LeftOut({ list }: { list: FileResult[] }) {
   if (!list.length) return null;
   const by = new Map<string, FileResult[]>();
@@ -333,7 +333,7 @@ export function LeftOut({ list }: { list: FileResult[] }) {
               <span>{REASON[reason]?.[0] ?? reason}</span>
               <span className="meta num">{en(fs.length)}</span>
             </div>
-            <Paths list={fs.map((f) => f.path)} />
+            <Paths list={fs.map((f) => (f.detail && (reason === 'unsafe' || reason === 'error') ? `${f.path}: ${f.detail}` : f.path))} />
           </div>
         ))}
       </div>
@@ -361,7 +361,7 @@ export function Tree({ files }: { files: InputFile[] }) {
     const key = parts.length > 2 ? parts[1]! : parts.length === 2 && root ? '' : parts[0]!;
     const e = folders.get(key) ?? { n: 0, media: 0 };
     e.n++;
-    if (MEDIA.test(f.path)) e.media++;
+    if (isMedia(f.path)) e.media++;
     folders.set(key, e);
   }
   const rows = [...folders].sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));

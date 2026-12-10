@@ -5,7 +5,7 @@ import type { Entry, FileResult, Question } from '@antasar/mask-core';
 import { Check, Questions } from './check.tsx';
 import { Done, Save, Saving, type Saved } from './finish.tsx';
 import { BAR, barIndex, next, type Flow, type FlowEvent } from './flow.ts';
-import { download, Icon, Problem, SYSTEM_FILE, suggestPassword, today, useToast, type Key } from './parts.tsx';
+import { download, Icon, Problem, isSystemFile, suggestPassword, today, useToast, type Key } from './parts.tsx';
 import type { Added, FromWorker, InputFile, Overview, Phase, Probe, Reply, Summary, ToWorker } from './protocol.ts';
 import { Restore } from './restore.tsx';
 import { DEFAULTS, jobOptions, type Settings } from './settings.ts';
@@ -61,6 +61,10 @@ export function App() {
   const [toast, showToast] = useToast();
   /** The folder the copy is saved to: made when the write starts, removed when it does not finish. */
   const dest = useRef<{ parent: FileSystemDirectoryHandle; name: string }>(undefined);
+  /** The masked ZIP in the private storage: it stays until new files, a new save or Start over, so a slow download can finish. */
+  const zipName = useRef<string>(undefined);
+  /** Counts saves; Cancel moves it on, so the answer of a save that finished anyway is dropped. */
+  const saveRun = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
 
   // ---- the worker: all reading, detecting and writing happens there; Cancel during a scan replaces it ----------------
@@ -132,12 +136,13 @@ export function App() {
   const choose = async (picked: Promise<InputFile[]>) => {
     let list: InputFile[];
     try {
-      list = (await picked).filter((f) => !SYSTEM_FILE.test(f.path));
+      list = (await picked).filter((f) => !isSystemFile(f.path));
     } catch (e) {
       return dispatch({ type: 'fail', message: `The folder could not be read. ${message(e)}` });
     }
     if (!list.length) return showToast('There are no files in it.');
     showToast(''); // new work: an earlier Start over can no longer be undone
+    dropZip();
     setFiles(list);
     setPrevious(undefined);
     setScan(null);
@@ -167,6 +172,7 @@ export function App() {
     setProgress({});
     dispatch({ type: 'cancel' });
     if (step !== 'saving') return boot();
+    saveRun.current++;
     // a save stops between two files: the scan stays, the folder or ZIP made so far goes
     call({ type: 'stop' }).catch(() => undefined);
     showToast('Saving stopped. Nothing was saved.', undefined, 5000);
@@ -180,13 +186,20 @@ export function App() {
   };
   const addNames = async (texts: string[]): Promise<Added[]> => {
     const r = await call({ type: 'add', texts });
-    update(r, { added: (scan?.added ?? 0) + r.added.filter((a) => a.count).length });
+    update(r, { added: (scan?.added ?? 0) + r.added.filter((a) => a.count || a.partial).length });
     return r.added;
   };
   const showNames = () => call({ type: 'entries' }).then((r) => update(r), fail);
 
   // ---- saving --------------------------------------------------------------------------------------------------
+  const dropZip = () => {
+    const name = zipName.current;
+    zipName.current = undefined;
+    if (name) call({ type: 'forget', name }).catch(() => undefined);
+  };
   const write = async () => {
+    const run = ++saveRun.current;
+    dropZip();
     setProgress((p) => ({ ...p, write: undefined }));
     const d = dest.current;
     // ?writers=N sets the number of write workers (0: one thread), for timing and tests
@@ -196,12 +209,16 @@ export function App() {
       const out = d && (await d.parent.getDirectoryHandle(d.name, { create: true }));
       const r = await call({ type: 'write', out, restore: keep.on, restorePassword: password, writers: writers ? Number(writers) : undefined });
       const name = `masked-${today()}.zip`;
+      zipName.current = r.zipFile;
+      if (run !== saveRun.current) {
+        // cancelled while the last steps ran: nothing is saved after all
+        dropZip();
+        if (d) await d.parent.removeEntry(d.name, { recursive: true }).catch(() => undefined);
+        return;
+      }
       if (r.zipFile) {
-        const stored = r.zipFile;
         const root = await navigator.storage.getDirectory();
-        download(await (await root.getFileHandle(stored)).getFile(), name);
-        // the browser reads the file for the download, then the private storage lets it go
-        setTimeout(() => call({ type: 'forget', name: stored }).catch(() => undefined), 60_000);
+        download(await (await root.getFileHandle(r.zipFile)).getFile(), name);
       } else if (r.zip) download(new Blob([r.zip], { type: 'application/zip' }), name);
       const a = Object.values(scan?.answers ?? {});
       setSaved({
@@ -248,6 +265,7 @@ export function App() {
     const busy = step === 'scan' || step === 'saving';
     const snap = { flow, files, previous, scan, saved, keep };
     if (busy) boot();
+    dropZip();
     setFiles([]);
     setPrevious(undefined);
     setScan(null);

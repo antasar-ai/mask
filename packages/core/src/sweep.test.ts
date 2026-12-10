@@ -2,10 +2,12 @@ import { zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { utf8 } from './formats/encoding.ts';
 import { Register } from './register.ts';
-import { leakMatcher, markupText, protectorFor, rawSweep as sweepWith } from './sweep.ts';
+import { leakMatcher, markupText, rawSweep as sweepWith } from './sweep.ts';
+import { Matcher } from './text/matcher.ts';
 import type { MaskGroup } from './types.ts';
 
-const rawSweep = (bytes: Uint8Array, reg: Register, g: Record<MaskGroup, boolean>) => sweepWith(bytes, { leaks: leakMatcher(reg, g), protector: protectorFor(reg) });
+const protector = (reg: Register) => new Matcher(reg.lex.neverPhrases.map((t) => ({ text: t, caseSensitive: false, value: t })));
+const rawSweep = (bytes: Uint8Array, reg: Register, g: Record<MaskGroup, boolean>) => sweepWith(bytes, { leaks: leakMatcher(reg, g), protector: protector(reg) });
 import { testLexicon } from './testing.ts';
 
 const groups = { person: true, org: true, address: true, ids: true, amount: false };
@@ -54,7 +56,7 @@ describe('raw sweep', () => {
     reg.last.get('lehmann')!.decision = 'keep';
     expect(rawSweep(pair, reg, groups)).toEqual([]);
     const { Masker } = await import('./mask.ts');
-    const m = new Masker(reg, { groups, style: 'realistic', keepFirstNames: false, customWords: [] }, 's');
+    const m = new Masker(reg, { groups, style: 'realistic', customWords: [] }, 's');
     expect(m.sweep.leaks).toBe(m.sweep.leaks);
   });
 
@@ -85,6 +87,33 @@ describe('raw sweep', () => {
     expect(rawSweep(msg, register('Smtp'), groups).map((l) => l.part)).toEqual(['/Root Entry/__substg1.0_0037001F']);
     const html = '<html>\n<body>\n<p>Hallo</p>\n<!-- von Lehmann -->\n</body>\n</html>';
     expect(rawSweep(utf8(html), register('Lehmann'), groups)).toEqual([{ part: 'line 4', text: 'Lehmann' }]);
+  });
+
+  it('searches file names in a plain ZIP, glued too, but not the part names of a document package', () => {
+    const reg = register('Lehmann', 'Footer');
+    const plain = zipSync({ 'Akte/ProtokollLehmann_2026.txt': utf8('x') });
+    expect(rawSweep(plain, reg, groups)).toEqual([{ part: '/Akte/ProtokollLehmann_2026.txt', text: 'Lehmann' }]);
+    const docx = zipSync({ '[Content_Types].xml': utf8('<Types/>'), 'word/Footer.xml': utf8('<w:ftr/>') });
+    expect(rawSweep(docx, reg, groups)).toEqual([]);
+  });
+
+  it('searches what only the masker knows it replaces', () => {
+    const reg = register();
+    const hits = sweepWith(utf8('Projekt Nordstern, Leopoldstr. 12'), { leaks: leakMatcher(reg, groups, ['Nordstern', 'Leopoldstr.']), protector: protector(reg) });
+    expect(hits.map((l) => l.text)).toEqual(['Nordstern', 'Leopoldstr.']);
+  });
+
+  it('reports a part it cannot open instead of passing it', () => {
+    const z = zipSync({ 'inner.zip': zipSync({ 'a.txt': utf8('x') }) }, { level: 0 });
+    // break the inner archive's end record (the first one; the outer archive's comes last)
+    const inner = z.findIndex((_, i) => z[i] === 0x50 && z[i + 1] === 0x4b && z[i + 2] === 5 && z[i + 3] === 6);
+    z.fill(0, inner, inner + 4);
+    expect(rawSweep(z, register('Lehmann'), groups).filter((l) => l.unchecked).map((l) => l.part)).toEqual(['/inner.zip']);
+  });
+
+  it('searches the plain parts of a PDF, not its streams and names', () => {
+    const pdf = '%PDF-1.7\n1 0 obj << /Author (Anna Lehmann) /Type /Catalog >> endobj\n2 0 obj << /Length 9 >> stream\nLehmann\nendstream endobj\n3 0 obj << /BaseFont /Footer >> endobj';
+    expect(rawSweep(utf8(pdf), register('Lehmann', 'Footer'), groups).map((l) => l.text)).toEqual(['Lehmann']);
   });
 
   it('keeps escaped angle brackets in text as text', () => {

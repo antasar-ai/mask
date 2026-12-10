@@ -1,20 +1,22 @@
 // Pass 2: context-free replacement. Two global name maps, one company map, fixed rules for the rest.
 
 import { cueValue, fieldCue, trackerIdField } from './detect/cues.ts';
-import { isParticle, PARTICLE_ALT } from './detect/names.ts';
+import { isParticle, splitCamel } from './detect/names.ts';
 import { findPatterns, RESERVED_DOMAIN, splitEmail } from './detect/patterns.ts';
 import { monthsInDates } from './detect/scan.ts';
 import type { Lexicon } from './lexicon.ts';
 import { PLACEHOLDER_GROUP, type NameToken, type PairEntry, type Register } from './register.ts';
+import { ABBREVIATIONS, amountEdits, asciiName, isReplyPrefix, MADE_UP, MADE_UP_RE, readsAsInitials, readsAsInitialsStrict, streetBase, streetVariants, STRICT_OK, withGenitive } from './mask-shapes.ts';
+import { Draw, hash, surnameHead } from './standins.ts';
+export { readsAsInitialsStrictForTest } from './mask-shapes.ts';
 import { leakMatcher, type SweepMatchers } from './sweep.ts';
 import { fold, Matcher, type Hit } from './text/matcher.ts';
-import { dropSpecial, foldUmlauts, matchCase, nameKey, spellings, stripDiacritics } from './text/normalize.ts';
+import { dropSpecial, matchCase, nameKey, spellings, stripDiacritics } from './text/normalize.ts';
 import { applyEdits, type Edit, type MaskGroup, type Rewrite } from './types.ts';
 
 export interface MaskOptions {
   groups: Record<MaskGroup, boolean>;
   style: 'realistic' | 'placeholder';
-  keepFirstNames: boolean;
   /** Words the user wants masked everywhere (project codenames). */
   customWords: string[];
   /** Wrap stand-in names, companies and streets in running text and table cells: [[Jonas Becker]]. */
@@ -84,6 +86,7 @@ export class Masker {
       if (!clash.size) break;
       for (const m of [this.firstMap, this.lastMap, this.orgMap, this.streetMap, this.customMap]) m.clear();
       this.initialsMap.clear();
+      this.distinctCache = undefined;
       this.assign(previous ?? [], clash);
       this.matcher = new Matcher(this.patterns());
     }
@@ -92,8 +95,20 @@ export class Masker {
 
   /** What the raw sweep searches for in written files: built once per masker, so it follows decisions and groups. */
   get sweep(): SweepMatchers {
-    this.leakCache ??= leakMatcher(this.reg, this.opts.groups);
+    this.leakCache ??= leakMatcher(this.reg, this.opts.groups, this.sweepExtra());
     return { leaks: this.leakCache, protector: this.protector };
+  }
+
+  /** What only the masker knows it replaces: the user's words, street spellings, and mail addresses it changes. */
+  private sweepExtra(): string[] {
+    const out: string[] = [];
+    for (const k of this.customMap.keys()) out.push(...spellings(this.opts.customWords.find((w) => nameKey(w) === k)!));
+    for (const lit of this.reg.literals.values()) {
+      if (lit.decision === 'keep') continue;
+      if (lit.type === 'address' && lit.street && this.opts.groups.address && this.streetMap.has(nameKey(streetBase(lit.street)))) out.push(...streetVariants(streetBase(lit.street)));
+      if (lit.type === 'email' && this.email(lit.text) !== lit.text) out.push(lit.text);
+    }
+    return out;
   }
 
   // ---- substitutes ------------------------------------------------------------------------------------------
@@ -114,7 +129,7 @@ export class Masker {
     if (this.opts.style !== 'realistic') return out;
     for (const m of [this.firstMap, this.lastMap, this.orgMap, this.streetMap, this.customMap]) {
       for (const [k, v] of m) {
-        if (nameKey(v) === k) continue; // kept as is (keep first names)
+        if (nameKey(v) === k) continue; // the word itself (an earlier job's entry): nothing to draw again
         if (this.matcher.find(v).length || this.matcher.find(`${v}s`).some((h) => h.end === v.length + 1)) out.add(nameKey(v));
       }
     }
@@ -123,67 +138,19 @@ export class Masker {
 
   private assign(previous: RestoreEntry[], banned: Set<string> = new Set()) {
     const pools = this.lex.data.substitutes;
-    const used = new Set<string>(banned);
-    // never hand out a word that occurs as a name or company in this job
-    for (const m of [this.reg.first, this.reg.last]) for (const k of m.keys()) used.add(k);
-    for (const o of this.reg.orgs.values()) for (const d of o.distinctive) used.add(nameKey(d));
-    const realNow = new Set(used);
-    const prev = new Map(previous.map((e) => [`${e.type}:${nameKey(e.original)}`, e.substitute]));
-    /** An earlier job's stand-in, unless a real person or company of this job is called that now. */
-    const earlier = (type: RestoreEntry['type'], key: string) => {
-      const p = prev.get(`${type}:${key}`);
-      return p && (nameKey(p) === key || !realNow.has(nameKey(p))) ? p : undefined;
-    };
-    for (const e of previous) used.add(nameKey(e.substitute));
-    // nor one that starts or ends with a real name: Bartholomäus next to a real Barth reads as Barth
-    // once a line break of the file's encoding falls after the h
-    const real = new Set([...this.reg.first.keys(), ...this.reg.last.keys()].filter((k) => k.length >= 4));
-    const free = (c: string) => {
-      const k = nameKey(c);
-      if (used.has(k)) return false;
-      for (let n = 4; n < k.length; n++) if (real.has(k.slice(0, n)) || real.has(k.slice(k.length - n))) return false;
-      return true;
-    };
-
-    /** Up to eight unused stand-ins for a key, in the order pick would try them; the earlier restore file's first. */
-    const candidates = (pool: string[], salt: string, key: string, type: RestoreEntry['type']): string[] => {
-      const p = earlier(type, key);
-      if (p) return [p];
-      const out: string[] = [];
-      const start = hash(`${this.seed}:${salt}:${key}`) % Math.max(1, pool.length);
-      for (let i = 0; i < pool.length && out.length < 8; i++) {
-        const c = pool[(start + i) % pool.length]!;
-        if (free(c)) out.push(c);
-      }
-      return out.length ? out : [pick(pool, salt, key, type)];
-    };
-    const take = (c: string) => used.add(nameKey(c));
-
-    const pick = (pool: string[], salt: string, key: string, type: RestoreEntry['type']): string => {
-      const p = earlier(type, key);
-      if (p) return p;
-      const start = hash(`${this.seed}:${salt}:${key}`) % Math.max(1, pool.length);
-      for (let i = 0; i < pool.length; i++) {
-        const c = pool[(start + i) % pool.length]!;
-        if (free(c)) {
-          used.add(nameKey(c));
-          return c;
-        }
-      }
-      // pool exhausted: join two entries
-      for (let i = 0; ; i++) {
-        const c = `${pool[(start + i) % pool.length]}-${pool[(start + 7 * i + 3) % pool.length]}`;
-        if (!used.has(nameKey(c))) {
-          used.add(nameKey(c));
-          return c;
-        }
-      }
-    };
+    const draw = new Draw(this.seed, this.reg, previous, banned);
 
     const firsts = this.reg.activeTokens('first').sort((a, b) => a.key.localeCompare(b.key));
     const lasts = this.reg.activeTokens('last').sort((a, b) => a.key.localeCompare(b.key));
     if (this.opts.style === 'placeholder') {
-      let n = 0;
+      let n = draw.highest('Person');
+      for (const e of previous) {
+        if (!/^Person_\d+$/.test(e.substitute) || (e.type !== 'name' && e.type !== 'last')) continue;
+        const words = e.original.split(/\s+/);
+        const last = e.type === 'last' ? surnameHead(e.original) : words.at(-1)!;
+        if (!this.placeholderOf.has(`last:${nameKey(last)}`)) this.placeholderOf.set(`last:${nameKey(last)}`, e.substitute);
+        if (e.type === 'name' && !this.placeholderOf.has(`first:${nameKey(words[0]!)}`)) this.placeholderOf.set(`first:${nameKey(words[0]!)}`, e.substitute);
+      }
       const ph = (k: string) => {
         let v = this.placeholderOf.get(k);
         if (!v) this.placeholderOf.set(k, (v = `Person_${String(++n).padStart(3, '0')}`));
@@ -220,11 +187,11 @@ export class Masker {
         const ft = activeFirst.get(nameKey(p.first));
         const lt = activeLast.get(nameKey(surnameHead(p.lastFull)));
         if (!ft || !lt) continue;
-        const f0 = this.opts.keepFirstNames ? ft.text : this.firstMap.get(ft.key);
+        const f0 = this.firstMap.get(ft.key);
         const l0 = this.lastMap.get(lt.key);
         if (f0 && l0) continue;
-        const fs = f0 ? [f0] : candidates(pools.firstNames[genderOf(ft)], 'first', ft.key, 'first');
-        const ls = l0 ? [l0] : candidates(pools.surnames, 'last', lt.key, 'last');
+        const fs = f0 ? [f0] : draw.candidates(pools.firstNames[genderOf(ft)], 'first', ft.key, 'first');
+        const ls = l0 ? [l0] : draw.candidates(pools.surnames, 'last', lt.key, 'last');
         let pick2: [string, string] | undefined;
         for (let d = 0; d < fs.length + ls.length && !pick2; d++) {
           for (let i = 0; i <= d && !pick2; i++) {
@@ -234,26 +201,29 @@ export class Masker {
           }
         }
         const [f, l] = pick2 ?? [fs[0]!, ls[0]!];
-        if (!f0) take(f), this.firstMap.set(ft.key, f);
-        if (!l0) take(l), this.lastMap.set(lt.key, l);
+        if (!f0) draw.take(f), this.firstMap.set(ft.key, f);
+        if (!l0) draw.take(l), this.lastMap.set(lt.key, l);
         takenIni.add(ini(f, l));
       }
-      for (const t of firsts) if (!this.firstMap.has(t.key)) this.firstMap.set(t.key, this.opts.keepFirstNames ? t.text : pick(pools.firstNames[genderOf(t)], 'first', t.key, 'first'));
-      for (const t of lasts) if (!this.lastMap.has(t.key)) this.lastMap.set(t.key, pick(pools.surnames, 'last', t.key, 'last'));
+      for (const t of firsts) if (!this.firstMap.has(t.key)) this.firstMap.set(t.key, draw.pick(pools.firstNames[genderOf(t)], 'first', t.key, 'first'));
+      for (const t of lasts) if (!this.lastMap.has(t.key)) this.lastMap.set(t.key, draw.pick(pools.surnames, 'last', t.key, 'last'));
     }
-    let o = 0;
+    const placeholder = this.opts.style === 'placeholder';
+    const numbered = (prefix: string, n: number) => `${prefix}_${String(n).padStart(3, '0')}`;
+    let o = draw.highest('Org');
     for (const org of this.reg.activeOrgs().sort((a, b) => a.key.localeCompare(b.key))) {
-      o++;
+      // one label for all of a company's words: the one an earlier job gave it, else the next number
+      const label = placeholder ? (org.distinctive.map((d) => draw.earlier('org', nameKey(d))).find(Boolean) ?? numbered('Org', ++o)) : undefined;
       for (const d of org.distinctive) {
         const k = nameKey(d);
-        if (!this.orgMap.has(k)) this.orgMap.set(k, this.opts.style === 'placeholder' ? `Org_${String(o).padStart(3, '0')}` : pick(pools.orgWords, 'org', k, 'org'));
+        if (!this.orgMap.has(k)) this.orgMap.set(k, label ?? draw.pick(pools.orgWords, 'org', k, 'org'));
       }
     }
-    let a = 0;
+    let a = draw.highest('Address');
     for (const lit of this.reg.literals.values()) {
       if (lit.type !== 'address' || !lit.street || lit.decision === 'keep') continue;
       const k = nameKey(streetBase(lit.street));
-      if (!this.streetMap.has(k)) this.streetMap.set(k, this.opts.style === 'placeholder' ? `Address_${String(++a).padStart(3, '0')}` : pick(pools.streets, 'street', k, 'street'));
+      if (!this.streetMap.has(k)) this.streetMap.set(k, placeholder ? (draw.earlier('street', k) ?? numbered('Address', ++a)) : draw.pick(pools.streets, 'street', k, 'street'));
     }
     // initials: from each person's substitute, else a stable made-up pair of letters
     if (this.opts.groups.person && this.opts.style === 'realistic') {
@@ -296,10 +266,10 @@ export class Masker {
         this.initialsMap.set(ini, to);
       }
     }
-    let c = 0;
+    let c = draw.highest('Project');
     for (const w of this.opts.customWords) {
       const k = nameKey(w);
-      if (k && !this.customMap.has(k)) this.customMap.set(k, this.opts.style === 'placeholder' ? `Project_${String(++c).padStart(3, '0')}` : pick(pools.codenames, 'custom', k, 'custom'));
+      if (k && !this.customMap.has(k)) this.customMap.set(k, placeholder ? (draw.earlier('custom', k) ?? numbered('Project', ++c)) : draw.pick(pools.codenames, 'custom', k, 'custom'));
     }
   }
 
@@ -438,10 +408,43 @@ export class Masker {
       const edits = ids.filter((e) => !seg.text.slice(e.start, e.end).endsWith('@mail.example'));
       return edits.length ? edits : undefined;
     }
+    if (kind === 'file-name') {
+      const to = this.fileName(seg.text);
+      return to === seg.text ? undefined : [{ start: 0, end: seg.text.length, text: to }];
+    }
     const mark = !!this.opts.mark && MARKED_SEGMENTS.has(kind) && !(kind === 'text' && field) && (!valueType || valueType === 'string') && !limits?.maxLength;
-    const edits = this.edits(seg.text, mark, kind === 'subject' || kind === 'file-name');
+    const edits = this.edits(seg.text, mark, kind === 'subject');
     return edits.length ? edits : undefined;
   };
+
+  /**
+   * One file or folder name, for paths, ZIP entries and mail attachments alike. Names use _ as a separator
+   * and glue words (ProtokollMueller): find names on a copy with spaces, as the scan does, then apply the
+   * edits to the original so its separators stay.
+   */
+  fileName(part: string): string {
+    const dot = part.lastIndexOf('.');
+    const [base, ext] = dot > 0 ? [part.slice(0, dot), part.slice(dot)] : [part, ''];
+    const under = base.replace(/_/g, ' ');
+    const spaced = splitCamel(under, this.lex);
+    // from[i]: the offset in the original for each offset of the copy (an inserted space maps to the letter after it)
+    const from: number[] = [];
+    for (let i = 0, j = 0; i <= spaced.length; i++) {
+      from.push(j);
+      if (spaced[i] === under[j]) j++;
+    }
+    let back = '';
+    let at = 0;
+    for (const e of this.edits(spaced, false, true)) {
+      const s = from[e.start]!;
+      const t = from[e.end]!;
+      if (s < at) continue;
+      const orig = base.slice(s, t);
+      back += base.slice(at, s) + (orig.includes('_') ? e.text.replace(/ /g, '_') : orig.includes(' ') ? e.text : e.text.replace(/ /g, ''));
+      at = t;
+    }
+    return back + base.slice(at) + ext;
+  }
 
   /** A value under a staff-number, phone, birth-date or IBAN header, or a Jira/DevOps user ID field, is replaced whole. */
   private cellPlaceholder(text: string, kind: string, field: string | undefined): Edit | undefined {
@@ -617,6 +620,39 @@ export class Masker {
     return !NEGATIVE_CUES.has(prev);
   }
 
+  private distinctCache?: { local: Map<string, string>; domain: Map<string, string> };
+
+  /**
+   * Made-up local parts (person4711) and company words for domains, distinct across every address the scan
+   * registered, so two people never share a stand-in address. Built from the register in sorted order, not in
+   * the order files are written: write workers come to the same result.
+   */
+  private distinct() {
+    if (this.distinctCache) return this.distinctCache;
+    const addrs = [...this.reg.literals.values()].filter((l) => l.type === 'email').map((l) => l.text.toLowerCase()).sort();
+    const local = new Map<string, string>();
+    const used = new Set<string>();
+    for (const a of new Set(addrs)) {
+      const l = splitEmail(a).local;
+      for (let i = 0; ; i++) {
+        const t = `person${(hash(`${this.seed}:${l}${i ? `:${i}` : ''}`) % 9000) + 1000}`;
+        if (!used.has(t)) (used.add(t), local.set(a, t));
+        if (local.has(a)) break;
+      }
+    }
+    const words = this.lex.data.substitutes.orgWords.map((w) => w.toLowerCase());
+    const taken = new Set([...this.orgMap.values()].map((v) => v.toLowerCase()));
+    const domain = new Map<string, string>();
+    for (const label of new Set(addrs.flatMap((a) => splitEmail(a).domain.split('.').slice(0, -1)).sort())) {
+      const start = hash(`${this.seed}:domain:${label}`) % words.length;
+      let w = '';
+      for (let i = 0; !w || taken.has(w); i++) w = `${words[(start + i) % words.length]}${i < words.length ? '' : Math.floor(i / words.length) + 1}`;
+      taken.add(w);
+      domain.set(label, w);
+    }
+    return (this.distinctCache = { local, domain });
+  }
+
   /** anna.schmidt@helix-logistik.de → lea.hoffmann@corvana-logistik.example */
   email(addr: string): string {
     const { local, domain } = splitEmail(addr);
@@ -658,7 +694,7 @@ export class Masker {
       }
       newLocal = parts.join('');
       // an unknown local part may still be a name: replace it with a neutral token
-      if (newLocal === local && !this.lex.isRoleMailbox(local) && /[a-z]{3,}/i.test(local)) newLocal = `person${(hash(`${this.seed}:${local.toLowerCase()}`) % 9000) + 1000}`;
+      if (newLocal === local && !this.lex.isRoleMailbox(local) && /[a-z]{3,}/i.test(local)) newLocal = this.distinct().local.get(addr.toLowerCase()) ?? `person${(hash(`${this.seed}:${local.toLowerCase()}`) % 9000) + 1000}`;
     }
     let newDomain = domain;
     if (this.lex.isFreemail(domain)) newDomain = 'mail.example';
@@ -675,8 +711,7 @@ export class Masker {
         // the company's own label always goes, also when the text never names the company: a made-up one,
         // the same for the same domain; products and tools on the never-mask list stay (atlassian.net)
         if (i !== name || to !== label || this.lex.isNeverMask(label) || this.lex.isNeverMask(domain)) return to;
-        const words = this.lex.data.substitutes.orgWords;
-        return words[hash(`${this.seed}:domain:${label.toLowerCase()}`) % words.length]!.toLowerCase();
+        return this.distinct().domain.get(label.toLowerCase()) ?? this.lex.data.substitutes.orgWords[hash(`${this.seed}:domain:${label.toLowerCase()}`) % this.lex.data.substitutes.orgWords.length]!.toLowerCase();
       });
       newDomain = `${keep.map(asciiName).join('.')}.example`;
     }
@@ -780,153 +815,11 @@ export class Masker {
   }
 }
 
-// Two- to four-letter words that are not someone's initials.
-const ABBREVIATIONS = new Set(
-  'AG SE KG UG OG EU UK US USA DE AT CH FR IT NL PL ES BE LU DK NO FI CZ HU PT GR IE HR QA PM PO SM BA BI UI UX DB ID IP OS PC PR IR CR CC BCC VG LG MFG BG KW CW FY OK NA TBD FYI ASAP ETA KPI SLA API SAP ERP CRM CEO CFO CTO CIO COO CISO PMO TPL SPOC RACI MVP POC POV ROI TCO EUR CHF USD GBP AM TV AI ML VM VPN SSO MFA AD AAD DNS SQL CSV PDF XLS PPT DOC IAM OT SOC NOC GO IST SOLL AP UAT SIT PROD DEV TEST STG ZIP PN NR TEL FAX DR PROF FR MR MS MRS GMBH LTD INC LLC IPO ESG HSE GDPR DSGVO TOM AVV NDA SOW RFP RFQ RFI BAU MS1 MS2 PL1 IAAS PAAS SAAS AWS GCP SVP VP EVP GF GL BL TL AL DL HL PL LK JF FB MA BR QS AK HR IT SC WP PSP KVP'.split(' '),
-);
-
-/** The part of a surname its stand-in starts with: Weiser in Weiser-Bolz, Berg in van den Berg. */
-function surnameHead(lastFull: string): string {
-  const parts = lastFull.split(/[\s-]+/).filter(Boolean);
-  return parts.find((p, i) => i === parts.length - 1 || !isParticle(p)) ?? lastFull;
-}
-
 const MESSAGE_ID = /^(?:message-id|in-reply-to|references|resent-message-id|original-message-id|content-id)$/i;
-
 
 /** Names that end in an s sound take an apostrophe genitive: Kloß', Papadakis', Marx' */
 const SIBILANT = /(?:s|ß|x|z|ce)$/i;
 
-/** Reply and forward prefixes in subjects and file names: AW: RE_ WG: FW: SV: TR: */
-const REPLY_PREFIX = new Set(['AW', 'RE', 'WG', 'FW', 'FWD', 'SV', 'VS', 'TR', 'RV', 'VB', 'ANTW']);
-
-/** "AW:" opening a subject or file name ("AW_ WG_ Statusbericht"), or after "Betreff:" in a quoted mail; in minutes,
- * "RE: Wir brauchen …" is a speaker and stays initials. */
-function isReplyPrefix(text: string, start: number, end: number, subject: boolean): boolean {
-  if (!REPLY_PREFIX.has(text.slice(start, end))) return false;
-  const before = text.slice(Math.max(0, start - 60), start);
-  if (subject) return /^\s?[:_\s]/.test(text.slice(end, end + 2)) && /^(?:\s*\d*\s*(?:\p{L}{2,4}\s?[:_]\s*)*)$/u.test(before);
-  return /^\s?:/.test(text.slice(end, end + 2)) && /(?:^|\n)[ \t>]*(?:betreff|subject|thema)[ \t]*:[ \t]*(?:\p{L}{2,4}[ \t]*:[ \t]*)*$/iu.test(before);
-}
-
-/** Initials stand alone: in brackets, a list, a cell, or a gap of two spaces. */
-function readsAsInitials(text: string, start: number, end: number): boolean {
-  const before = text.slice(Math.max(0, start - 3), start);
-  const after = text.slice(end, end + 3);
-  return /(?:^|[(,:|;/–\-\t\n]|\s{2})\s*$/.test(start <= 3 ? `\n${before}` : before) || /^\s*(?:[),:|;/\t\n]|\s{2}|$)/.test(after);
-}
-
-/** Letters of made-up initials. */
-const MADE_UP = 'BDFGHKLMNPRSTVWZ';
-const MADE_UP_RE = /^[BDFGHKLMNPRSTVWZ]+$/;
-
-// Abbreviations that are often someone's initials too; masked in strict contexts only.
-const STRICT_OK = new Set('KG CH ML DL PR MS DR FR AL BL GL TL HL SM BA BG CW KW CC GF AD AM AP OT PO PM QA SE LK JF FB MA BR AK SC OS'.split(' '));
-
-/** Exported for tests only. */
-export const readsAsInitialsStrictForTest = (text: string, start: number, end: number, known?: (s: string) => boolean) => readsAsInitialsStrict(text, start, end, known);
-
-function readsAsInitialsStrict(text: string, start: number, end: number, known?: (s: string) => boolean): boolean {
-  if (text[start - 1] === '(' && text[end] === ')') return true;
-  if (text.trim() === text.slice(start, end)) return true;
-  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-  // "ML: …" or "- OT: Angebot einholen" at the start of a line
-  if (/^\s*(?:[-*•–]\s+)?(?:\[[ xX]?\]\s+)?$/.test(text.slice(lineStart, start)) && /^\s*:/.test(text.slice(end, end + 3))) return true;
-  // one item of a list of people: "KRAUSS, Sieglinde Blum, DL, Marga Röhrig", "ZEITLER/SM"
-  if (inPeopleList(text, start, end, known)) return true;
-  // a cell of a Markdown table: | KG |
-  if (/\|\s*$/.test(text.slice(Math.max(0, start - 3), start)) && /^\s*\|/.test(text.slice(end, end + 3))) return true;
-  // a column of a plain-text table: wide space or a tab before, the line end or wide space after
-  return /(?:\t| {2,})$/.test(text.slice(Math.max(0, start - 4), start)) && /^(?:\s*$|\r?\n|\t| {2,})/.test(text.slice(end, end + 3));
-}
-
-const LIST_SEP = /[,;/]/;
-// one person in a list: Anna Schmidt, Konstantina von Hagenow, MÜLLER
-const PEOPLE_ITEM = new RegExp(String.raw`^(?:\p{Lu}[\p{Ll}'’-]+(?:\s+(?:(?:${PARTICLE_ALT})\s+)*\p{Lu}[\p{Ll}'’-]+){0,3}|\p{Lu}{4,})$`, 'u');
-
-/** The initials are one item of a , ; / list on their line, and a neighbouring item reads as a name (not more codes like DE, AT). */
-function inPeopleList(text: string, start: number, end: number, known?: (s: string) => boolean): boolean {
-  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-  const nl = text.indexOf('\n', end);
-  const line = text.slice(lineStart, nl < 0 ? text.length : nl);
-  const a = start - lineStart;
-  const b = end - lineStart;
-  const before = line.slice(0, a);
-  const after = line.slice(b);
-  const sepBefore = /[,;/]\s*$/.test(before);
-  const sepAfter = /^\s*[,;/]/.test(after);
-  if (!sepBefore && !sepAfter) return false;
-  const items = line.split(LIST_SEP).map((x) => x.trim());
-  // Anna Schmidt, Konstantina von Hagenow, [[Lea Hoffmann]], MÜLLER
-  const nameLike = (x: string) =>
-    PEOPLE_ITEM.test(x.replace(/^.*:\s*/, '').replace(/^\[\[|\]\]$/g, ''));
-  const prev = sepBefore ? before.replace(/\s*[,;/]\s*$/, '').split(LIST_SEP).pop()?.trim() : undefined;
-  const next = sepAfter ? after.replace(/^\s*[,;/]\s*/, '').split(LIST_SEP)[0]?.trim() : undefined;
-  // a neighbour that is someone's initials, or a substitute for them, counts too: the answer must not change when the text is masked again
-  return items.length >= 2 && [prev, next].some((x) => x !== undefined && (nameLike(x) || !!known?.(x)));
-}
-
-function withGenitive(list: string[]): string[] {
-  const out = [...list];
-  for (const s of list) if (!/[sßxz]$/i.test(s)) out.push(`${s}s`);
-  return out;
-}
-
-function streetBase(street: string): string {
-  return street.replace(/str\.$/i, 'straße').trim();
-}
-
-function streetVariants(base: string): string[] {
-  const out = new Set(spellings(base));
-  if (/straße$/i.test(base)) {
-    const stem = base.slice(0, -6);
-    out.add(`${stem}str.`);
-    out.add(`${stem}strasse`);
-    out.add(`${foldUmlauts(stem)}strasse`);
-  }
-  return [...out];
-}
-
-function asciiName(s: string): string {
-  return stripDiacritics(foldUmlauts(s)).replace(/[^A-Za-z0-9-]/g, '');
-}
-
-// Amounts: 2.450.000 €, 318.400 EUR, € 1,2 Mio., 1.187.400,00 € → two significant digits
-const AMOUNT_RE = /(?<![\p{L}\p{N}.,])(?:(?:€|EUR|CHF|USD|\$)\s?)?(\d{1,3}(?:[.   ]\d{3})+|\d{4,})(?:,(\d{1,2}))?(?:\s?(?:€|EUR|CHF|USD|\$|Euro|T€|k€))?(?![\p{L}\p{N}])/gu;
-
-function amountEdits(text: string): Edit[] {
-  const out: Edit[] = [];
-  for (const m of text.matchAll(AMOUNT_RE)) {
-    const hasCurrency = /€|EUR|CHF|USD|\$|Euro/.test(m[0]);
-    if (!hasCurrency) continue;
-    const intPart = m[1]!;
-    const value = Number(intPart.replace(/\D/g, ''));
-    if (!Number.isFinite(value) || value < 1000) continue;
-    const digits = String(Math.trunc(value)).length;
-    const unit = 10 ** Math.max(0, digits - 2);
-    const rounded = Math.round(value / unit) * unit;
-    const sep = /[.]/.test(intPart) ? '.' : intPart.includes(' ') || intPart.includes(' ') ? ' ' : '';
-    const formatted = sep ? String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, sep) : String(rounded);
-    const start = m.index + m[0].indexOf(intPart);
-    let end = start + intPart.length;
-    let replacement = formatted;
-    if (m[2] !== undefined) {
-      end += 1 + m[2].length;
-      replacement += `,${'0'.repeat(m[2].length)}`;
-    }
-    if (text.slice(start, end) !== replacement) out.push({ start, end, text: replacement });
-  }
-  return out;
-}
-
-export function hash(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
 
 /** Neighbouring marks separated only by spaces become one: [[Jonas]] [[Becker]] → [[Jonas Becker]]. */
 function mergeMarks(text: string, edits: (Edit & { core?: string; tail?: string })[]): Edit[] {

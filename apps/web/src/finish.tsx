@@ -165,7 +165,7 @@ export function Done({ ui, saved, pictures, error, onKeySaved, onAgain }: { ui: 
           </span>
         </div>
       </div>
-      {refused > 0 && <Note tone="watch">{plural(refused, 'file', 'files')} failed the check after writing and {refused === 1 ? 'is' : 'are'} left out. The list of changes says why.</Note>}
+      {refused > 0 && <Note tone="watch">{plural(refused, 'file', 'files')} failed the check after writing and {refused === 1 ? 'is' : 'are'} left out. Notes below say why.</Note>}
       {saved.restore &&
         (saved.keySaved ? (
           <div className="card">

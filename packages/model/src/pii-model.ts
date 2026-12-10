@@ -17,8 +17,6 @@ const LABEL: Record<string, NerLabel> = {
   POSTAL_ADDRESS: 'address',
   EMAIL_ADDRESS: 'email',
   PHONE_NUMBER: 'phone',
-  URL: 'url',
-  IDENTIFYING_LINK: 'url',
   DATE_OF_BIRTH: 'date',
   ACCOUNT_IDENTIFIER: 'account',
   BANK_ACCOUNT_IDENTIFIER: 'account',

@@ -20,13 +20,17 @@ does not, and how to report a problem.
   key comes from the password through PBKDF2-SHA256 with 600,000 iterations, a random 16-byte salt and a random 12-byte
   IV. Without a password it is plain JSON: treat it like the original files.
 - The ZIP of masked files is written to the browser's private file storage (OPFS) while it is built, so its size is not
-  limited by memory.
+  limited by memory. It holds only masked files. It stays there while the download reads it, and is deleted when you
+  choose new files, save again or start over. A ZIP left by a closed tab is deleted on the next visit, an hour after it
+  was made.
 
 ## What is checked
 
 Every written file is checked three ways before you get it: the format opens and is well formed, masking it again changes
-nothing, and a raw search of its bytes and its path finds none of the real values. A file that fails a check is left out
-and listed with the reason.
+nothing, and a raw search of its bytes, of the names of files inside it and of its path finds none of the real values. A
+part the raw search cannot open fails the check. In a PDF the raw search reads what is stored as plain text (document
+properties, bookmarks, form fields); the page text is compressed and is checked by reading the written PDF again. A file
+that fails a check is left out and listed with the reason.
 
 ## What it cannot promise
 

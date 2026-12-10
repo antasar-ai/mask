@@ -129,7 +129,7 @@ export function Check({ ui, files, scan, settings, error, onDecide, onAdd, onNam
             </button>
           )}
           <button className="btn outline" onClick={() => ui.dispatch({ type: 'back' })}>
-            Change settings
+            Change settings and scan again
           </button>
           <button className="btn pri" disabled={nothing} onClick={() => ui.dispatch({ type: 'continue' })}>
             Continue
@@ -218,9 +218,11 @@ export function AddName({ where, onAdd }: { where: string; onAdd: (texts: string
       ? `“${a.text}” is an ordinary word, so it stays. Type the full name.`
       : a.refused === 'short'
         ? `“${a.text}” is too short to mask safely.`
-        : a.count
-          ? `“${a.text}” is masked in ${plural(a.count, 'place', 'places')}.`
-          : `“${a.text}” is not in ${where}.`;
+        : a.partial
+          ? `“${a.text}” is masked wherever it occurs${a.count ? `, in at least ${plural(a.count, 'place', 'places')}` : ''}.`
+          : a.count
+            ? `“${a.text}” is masked in ${plural(a.count, 'place', 'places')}.`
+            : `“${a.text}” is not in ${where}.`;
   return (
     <form
       className="add"

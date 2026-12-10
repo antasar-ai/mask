@@ -3,15 +3,15 @@
 import { classifyCandidates, classifyFullText, decide, type NerModel } from './detect/classify.ts';
 import { Scanner } from './detect/scan.ts';
 import { HandlerRegistry } from './formats/registry.ts';
-import { extOf, utf8 } from './formats/encoding.ts';
-import { IMAGE_EXT, isSystemFile, VIDEO_EXT } from './formats/media.ts';
+import { extOf } from './formats/encoding.ts';
+import { IMAGE_EXT, isSystemFile, MAX_FILE_SIZE, VIDEO_EXT } from './formats/media.ts';
 import type { Lexicon } from './lexicon.ts';
 import { Masker, type MaskOptions, type RestoreEntry } from './mask.ts';
 import { Register, type Context, type Decision, type RegisterSnapshot } from './register.ts';
 import type { RestoreData } from './restore.ts';
-import { parsePersonName, splitCamel } from './detect/names.ts';
+import { parsePersonName } from './detect/names.ts';
 import { nameKey } from './text/normalize.ts';
-import { rawSweep } from './sweep.ts';
+import { nameLeaks, rawSweep } from './sweep.ts';
 import { SkipFileError, UnsupportedPartError, type Edit, type FileIssue, type MaskGroup, type Rewrite, type Segment } from './types.ts';
 
 export interface JobFile {
@@ -26,7 +26,6 @@ export interface JobOptions {
   style: 'realistic' | 'placeholder';
   /** Stand-ins in running text and table cells come out as [[Jonas Becker]]: an AI knows what was replaced, and putting names back is exact. */
   markStandIns: boolean;
-  keepFirstNames: boolean;
   detection: 'thorough' | 'basic';
   customWords: string[];
   neverMask: string[];
@@ -53,7 +52,6 @@ export interface JobOptions {
 export const DEFAULT_OPTIONS: JobOptions = {
   groups: { person: true, org: true, address: true, ids: true, amount: false },
   style: 'realistic',
-  keepFirstNames: false,
   detection: 'thorough',
   customWords: [],
   neverMask: [],
@@ -61,7 +59,7 @@ export const DEFAULT_OPTIONS: JobOptions = {
   minMentions: 3,
   markStandIns: true,
   threshold: 0.3,
-  maxFileSize: 512 * 1024 * 1024,
+  maxFileSize: MAX_FILE_SIZE,
   fullTextBudget: 500_000,
 };
 
@@ -211,13 +209,15 @@ export class MaskJob {
   async classify(model: NerModel | undefined, onProgress?: (done: number, total: number) => void): Promise<void> {
     if (this.options.detection === 'thorough' && model) {
       const full = this.scanner.texts.length > 0;
+      // fewer contexts per candidate only where the whole-file read saw the whole folder
+      const whole = full && !this.scanner.partial;
       // one progress over both reads, in characters; the second read's size is known only after the first
       let base = 0;
       let last = 0;
       const report = onProgress && ((d: number, t: number) => ((last = t), onProgress(base + d, base + t)));
       if (full) await classifyFullText(this.scanner, model, this.options.threshold, report);
       base += last;
-      await classifyCandidates(this.scanner, model, report, full ? 3 : undefined);
+      await classifyCandidates(this.scanner, model, report, whole ? 3 : undefined);
     }
     decide(this.scanner, {
       detection: this.options.detection === 'thorough' && model ? 'thorough' : 'basic',
@@ -278,7 +278,7 @@ export class MaskJob {
 
   getMasker(): Masker {
     if (!this.masker) {
-      const opts: MaskOptions = { groups: this.options.groups, style: this.options.style, keepFirstNames: this.options.keepFirstNames, customWords: this.options.customWords, mark: this.options.markStandIns };
+      const opts: MaskOptions = { groups: this.options.groups, style: this.options.style, customWords: this.options.customWords, mark: this.options.markStandIns };
       this.masker = new Masker(this.reg, opts, this.seed, this.options.previous);
     }
     return this.masker;
@@ -289,25 +289,7 @@ export class MaskJob {
     const m = this.getMasker();
     return path
       .split('/')
-      .map((part) => {
-        const dot = part.lastIndexOf('.');
-        const [base, ext] = dot > 0 ? [part.slice(0, dot), part.slice(dot)] : [part, ''];
-        // file names use _ as a separator and glue words (ProtokollMueller): find names on a copy with
-        // spaces, as the scan does, then apply the edits to the original so its separators stay
-        const { text: spaced, from } = spacedName(base, this.lex);
-        let back = '';
-        let at = 0;
-        for (const e of m.edits(spaced, false, true)) {
-          const s = from[e.start]!;
-          const t = from[e.end]!;
-          if (s < at) continue;
-          const orig = base.slice(s, t);
-          back += base.slice(at, s) + (orig.includes('_') ? e.text.replace(/ /g, '_') : orig.includes(' ') ? e.text : e.text.replace(/ /g, ''));
-          at = t;
-        }
-        back += base.slice(at);
-        return (back + ext).replace(/[\\/:*?"<>|]/g, '_');
-      })
+      .map((part) => m.fileName(part).replace(/[\\/:*?"<>|]/g, '_'))
       .join('/');
   }
 
@@ -356,7 +338,13 @@ export class MaskJob {
    */
   async rewriteFile(file: JobFile): Promise<FileOutcome> {
     const skipped = (reason: SkipReason, detail?: string, issues: FileIssue[] = []): FileOutcome => ({ result: { path: file.path, status: 'skipped', reason, detail, issues } });
-    const bytes = await file.read();
+    let bytes: Uint8Array;
+    try {
+      bytes = await file.read();
+    } catch (e) {
+      // changed on disk since it was chosen (autosave, a sync client): this file is left out, the rest is saved
+      return skipped('error', `could not be read again: ${e instanceof Error ? e.message : String(e)}`);
+    }
     const h = this.handlers.find(file.path, bytes);
     if (!h) return skipped(...noHandler(file.path));
     const m = this.getMasker();
@@ -385,10 +373,12 @@ export class MaskJob {
         return undefined;
       }, () => {}));
       if (left) throw new SkipFileError('unsafe', `${left} replacements did not reach the file (${where.join(', ')})`);
-      const leaks = rawSweep(out, m.sweep);
-      if (leaks.length) throw new SkipFileError('unsafe', `found again in the written file: ${leaks.length} names (${leaks.slice(0, 3).map((l) => `${l.text} in ${l.part}`).join(', ')})`);
-      // the output path is searched the same way: a name glued into a folder or file name
-      const inPath = rawSweep(utf8(this.outPath(file.path)), m.sweep);
+      const found = rawSweep(out, m.sweep);
+      const blind = found.find((l) => l.unchecked);
+      if (blind) throw new SkipFileError('unsafe', `the final check could not search ${blind.part}: ${blind.unchecked}`);
+      if (found.length) throw new SkipFileError('unsafe', `found again in the written file: ${found.length} names (${found.slice(0, 3).map((l) => `${l.text} in ${l.part}`).join(', ')})`);
+      // the output path is searched the same way, as words too: a name glued into a folder or file name
+      const inPath = nameLeaks(this.outPath(file.path), m.sweep);
       if (inPath.length) throw new SkipFileError('unsafe', `found again in the output path: ${inPath.map((l) => l.text).join(', ')}`);
     } catch (e) {
       return skipped(...this.reasonOf(e), issues);
@@ -494,21 +484,6 @@ export class MaskJob {
       literals: [...this.reg.literals.values()].reduce<Record<string, number>>((acc, l) => ((acc[l.type] = (acc[l.type] ?? 0) + 1), acc), {}),
     };
   }
-}
-
-/** A file name as the scan reads it: _ as spaces, glued words split (ProtokollMueller). from[i] is the
- * offset in the original for each offset of the copy (an inserted space maps to the letter after it). */
-function spacedName(base: string, lex: Lexicon): { text: string; from: number[] } {
-  const under = base.replace(/_/g, ' ');
-  const text = splitCamel(under, lex);
-  const from: number[] = [];
-  let j = 0;
-  for (let i = 0; i < text.length; i++) {
-    from.push(j);
-    if (text[i] === under[j]) j++;
-  }
-  from.push(j);
-  return { text, from };
 }
 
 function randomSeed(): string {

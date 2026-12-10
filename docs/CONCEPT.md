@@ -143,8 +143,8 @@ Variants have a strength:
 | Detector | Finds | How |
 |---|---|---|
 | Structure | People and companies where the file's structure says what a value is | Exports are mostly tables and headers. A column called `Assignee`, `Reporter`, `Verantwortlich` or `Bearbeiter`, a `From:` header, or a document author marks a person with certainty and no AI. It also teaches the register the spellings that later appear in running text. A short list of column names in German and English covers Jira, Azure DevOps, Linear and typical Excel trackers. Fixed text shapes add salutations and titles (`Herr`, `Frau`, `Dr.`) with the following name, greetings ("Hallo Max,"), signature lines after "Viele Grüße" or "Best regards", tokens before legal suffixes (`GmbH`, `AG`, `SE`, `KG`, `e.V.`, `Inc`, `Ltd`), and street and postcode shapes |
-| Patterns with validators | Emails, phone numbers (DE, AT, CH), IBAN (mod-97), card numbers (Luhn), German tax ID, Swiss AHV number, Austrian social security number, IP addresses, amounts with currency | About 12 patterns, each with a validator and tests. No regex for names |
-| Model (Thorough only) | Names, companies and addresses in running text | bardsai EU PII model in a Web Worker on WebAssembly; reads files whole up to a budget, then classifies candidates, see below |
+| Patterns with validators | Emails, phone numbers (DE, AT, CH), IBAN (mod-97), card numbers (Luhn), German tax ID, Swiss AHV number, Austrian social security number, IP addresses, amounts with currency | About 12 patterns, each with a validator and tests. No regex for names. A value found by its cue word (`Tel.`, `Personalnummer`, `Passwort:`) is replaced everywhere, also where no cue precedes it; one found by its shape alone is found again wherever it stands. After `Passwort:` only what looks like a secret counts (a digit, a symbol or a capital inside), never "siehe Keepass" |
+| Model (Thorough only) | Names, companies and addresses in running text | bardsai EU PII model in a Web Worker on WebAssembly; reads files whole up to a budget, then classifies candidates, see below. A birth date it finds is replaced only when its year lies at least 14 years back, so project dates stay |
 
 **Companies need less rigour.** Company names are rarely personal data. Legal suffixes, mail domains (`helix-logistik.de` → Helix Logistik) and columns such as `Kunde` or `Lieferant` find most of them. The most frequent remaining candidates appear in "See all entries". A company named after a person (`Elektro Müller e.K.`) is caught by the person rules anyway.
 
@@ -169,13 +169,13 @@ The model card, like every other, disclaims anonymisation guarantees. That is wh
 
 ### Files are read whole up to a budget, then by candidate
 
-A name is easier to see with the page around it: "- Okonkwo hat die Matrix abgestimmt" alone reads as nothing, in the status report it reads as a person. So the model gets each file as one text, and the spans go back to the paragraph or cell they fall in. A text seen before (a status value, a repeated cell, a quoted mail) is read once. The budget is 500,000 characters of distinct text, files in order: a browser on a 2025 laptop reads about 1,000 characters a second with four threads, so the full read takes at most about 8 minutes. A 121-file sample folder takes 2.5 minutes in the browser; 15 real project files (1.3 million characters, 0.4 million distinct) about 7.
+A name is easier to see with the page around it: "- Okonkwo hat die Matrix abgestimmt" alone reads as nothing, in the status report it reads as a person. So the model gets each file as one text, and the spans go back to the paragraph or cell they fall in. A text seen before (a status value, a repeated cell, a quoted mail) is read once. The budget is 500,000 characters of distinct text, files in order: a browser on a 2025 laptop reads about 1,000 characters a second with four threads, so the full read takes at most about 8 minutes. A 121-file sample folder takes 2.5 minutes in the browser; 15 real project files (1.3 million characters, 0.4 million distinct) about 6.
 
-Then the model gets a narrower job, for every candidate, also those the full read covered: a short context is a second look that finds names a long text hid (20 more of 895 on GermEval). After a full read three contexts per candidate are enough; a context two candidates share is read once.
+Then the model gets a narrower job, for every candidate, also those the full read covered: a short context is a second look that finds names a long text hid (20 more of 895 on GermEval). When the full read covered the whole folder, three contexts per candidate are enough; when the budget cut it short, six. A context two candidates share is read once.
 
 1. **Find candidates:** two or more adjacent capitalised tokens ("Deutsche Bank"), and single capitalised tokens that are not explained by the register, the never-mask list or a German and English word-frequency list. German capitalises every noun, so the word list is what filters out `Lastenheft` and `Freigabe`.
 2. **Group by surface form.** "Krause-Bau" appears 31 times, so it is one candidate.
-3. **Classify each candidate from 3 to 5 sample contexts**, most frequent first.
+3. **Classify each candidate from 3 to 6 sample contexts**, most frequent first.
 4. **Add confirmed names to the register**; the matcher then finds every occurrence.
 
 The cost scales with the number of distinct unknown words (thousands), not with the size of the export (millions of sentences).
@@ -284,25 +284,17 @@ The part policy is what makes "edit in place" safe. Untouched bytes are where le
 
 **Images inside documents** (screenshots in slides, photos in PDFs) are kept, because removing them breaks layouts, and they are not checked. The Done screen counts them.
 
-**Every written file is verified before it counts.** After writing, the handler re-opens the output and checks four things:
+**Every written file is verified before it counts.** Three checks, each independent of the others:
 
-1. The container is intact (ZIP or compound file directory).
-2. Every XML part parses, or for .msg, every property stream matches its declared sizes.
-3. The output holds exactly the parts the policy expects.
-4. Re-extracting the text finds no register variant.
+1. **The handler's own check.** The container is intact (ZIP or compound file directory), every XML part parses (for .msg, every property stream matches its declared size), and the output holds exactly the parts the policy expects.
+2. **Masking again changes nothing.** The output goes through the same masker a second time; any replacement it would still make is a value the first pass missed.
+3. **Raw search.** Without the handlers: every part is decompressed and searched as text for strong variants of every masked value (surnames, pairs, company words, the user's words, street spellings, mail addresses, phones, IDs). The names of files inside a ZIP and the output path are searched too, also with glued words split (ProtokollMueller). A part it cannot open fails the check. In a PDF it reads what is stored as plain text; the page text is compressed and checked by step 2.
 
-If any check fails, the file is not written and is listed as "could not be masked safely". The output never contains a broken or half-masked file.
+If any check fails, the file is not written and is listed as "could not be masked safely", with what failed shown on screen. The output never contains a broken or half-masked file.
 
-## The check runs before writing, so done is done
+## The check comes before writing
 
-Discovery keeps every unique text segment in the browser's private storage (OPFS). Before anything is written, the app applies the register to these segments and renders the result **with placeholders**, whatever style the user chose. It then scans the result again, with stricter rules than discovery:
-
-1. **Pattern sweep.** Any email, phone number, IBAN or personal URL still present is a finding.
-2. **Fuzzy sweep.** Register names compared ignoring case and umlauts and allowing one typo: `Weiss` for `Weiß`, `MÜLLER`, `j.weiss`, `Mueller`.
-3. **Unknown proper nouns.** The most frequent remaining capitalised tokens and token runs that no list explains. Because substitutes appear as placeholders here, a real-looking name is a real leak.
-4. **Model at a lower threshold** on a sample of the rendered text (Thorough only).
-
-Findings become question candidates in Review ("'Hr. Weiss': is this Jürgen Weiß?"), under the same limits. If someone finds a missed name later, they add it to the always-mask list and run the folder again with the restore file. The substitutes stay the same.
+After the scan and before anything is written, the check screen shows sample files before and after, side by side, with every stand-in marked, and the list of every name found. A name the scan missed is typed in once and masked wherever it occurs, also in the part of a large folder the model did not read whole. If someone finds a missed name later, they add it to the words to hide and run the folder again with the restore file: the substitutes stay the same, in realistic and in placeholder style.
 
 ## Large folders: stream, deduplicate, measure
 
@@ -399,7 +391,7 @@ Code rules:
 ## Hosting
 
 - A subdomain (proposal: `mask.antasar.com`) on Cloudflare Workers with static assets, plus content pages: export guides per source system, how it works, FAQ.
-- Static assets are capped at 25 MiB per file, so the model lives in R2, served through a Worker route on the **same origin**. That keeps the security policy at `'self'`. It is stored in chunks below 512 MB so the CDN can cache them. A manifest lists chunks, sizes and hashes for the WebGPU and CPU builds; the UI reads the download size from it.
+- Static assets are capped at 25 MiB per file, so the model (309 MB, one file) lives in R2, served through a Worker route on the **same origin**. That keeps the security policy at `'self'`. The ONNX Runtime (14 MB) is a static asset. The UI reads the download size from the files' `Content-Length`.
 - Security headers (CSP, the two cross-origin isolation headers, CORP) are set in Worker code, because the `_headers` file does not apply to Worker responses.
 - Running cost is static hosting plus R2, which does not charge for egress. No servers, no stored data, no on-call.
 
@@ -489,7 +481,7 @@ Three reviews: the staff engineer's review of draft 1, an independent second opi
 | # | Decision | Proposed default |
 |---|---|---|
 | D1 | Runtime | Static web app, Edge and Chrome; paste mode and ZIP fallback elsewhere |
-| D2 | Names | Realistic names; option: placeholders; "keep first names" in Advanced |
+| D2 | Names | Realistic names; option: placeholders |
 | D3 | What to mask | People with emails and phones, companies, addresses, bank and ID numbers on; amounts off (rounded when on); codenames only when the user lists them |
 | D4 | Questions | Only uncertain names with at least 3 mentions, at most 20, skippable |
 | D5 | Detection | Thorough recommended; the model downloads in its own step, only on click; Basic labelled "names in running text can remain" |

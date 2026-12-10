@@ -146,6 +146,8 @@ export class Scanner {
   /** Running text for the model's full read, up to textBudget characters of distinct text. */
   readonly texts: { text: string; path: string; kind: SegmentKind }[] = [];
   textBudget: number;
+  /** Running text was left out of texts because of the budget: texts do not hold the whole folder. */
+  partial = false;
   private textChars = 0;
   private seenTexts = new Set<string>();
   /** Keys of the candidates already counted for the file being scanned (files are scanned one at a time). */
@@ -168,7 +170,9 @@ export class Scanner {
 
     for (const h of findPatterns(text)) {
       if (h.type === 'email') this.email(h.text, ctxAt(h.start));
-      else this.reg.addLiteral(h.type, h.text, path);
+      // a value found by its shape is found again wherever it stands; one found by its cue word is replaced
+      // everywhere, also where no cue precedes it. IBANs carry a checksum, so the raw sweep searches for them.
+      else if (h.cued || h.type === 'iban') this.reg.addLiteral(h.type, h.text, path);
     }
 
     const field = seg.ctx.field;
@@ -190,12 +194,14 @@ export class Scanner {
 
     this.runningText(text, ctxAt);
     this.collectCandidates(text, ctxAt, path);
-    if (kind !== 'file-name' && this.textChars < this.textBudget) {
-      this.texts.push({ text: own(text), path, kind });
+    if (kind !== 'file-name' && this.textChars >= this.textBudget) this.partial = true;
+    else if (kind !== 'file-name') {
+      const t = own(text); // the copy, so the file's whole string is not kept alive by a slice
+      this.texts.push({ text: t, path, kind });
       // a repeated text is read once (classify.ts), so only the first counts
-      if (!this.seenTexts.has(text)) {
-        this.seenTexts.add(text);
-        this.textChars += text.length;
+      if (!this.seenTexts.has(t)) {
+        this.seenTexts.add(t);
+        this.textChars += t.length;
       }
     }
   }
@@ -224,7 +230,6 @@ export class Scanner {
     return false;
   }
 
-  /** More running text than the budget: too much for a full model pass. */
   /** File and folder names: tokens split at _ - . and spaces become candidates; known names are registered weakly. */
   fileName(name: string, path: string) {
     const base = name.replace(/\.[A-Za-z0-9]{1,5}$/, '');

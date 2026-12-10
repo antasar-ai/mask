@@ -58,7 +58,8 @@ export type ToWorker = { id?: number } & (
 export type Phase = 'data' | 'model' | 'prepare' | 'read' | 'detect' | 'write';
 
 /** One name typed in the check: how often it occurs, or why it was not added. */
-export type Added = { text: string; count: number; refused?: 'word' | 'short' };
+/** count: places in the text the scan kept; partial: that text is only part of the folder. */
+export type Added = { text: string; count: number; partial?: boolean; refused?: 'word' | 'short' };
 
 export type FromWorker = { id?: number } & (
   | ({ type: 'probe' } & Probe)

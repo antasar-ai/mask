@@ -39,7 +39,7 @@ describe('made-up initials', () => {
     const reg = new Register(testLexicon());
     const L = 'BDFGHKLMNPRSTVWZ';
     for (const a of L) for (const b of L) reg.initials.add(a + b);
-    const m = new Masker(reg, { groups: { person: true, org: true, address: true, ids: true, amount: false }, style: 'realistic', keepFirstNames: false, customWords: [] }, 'seed');
+    const m = new Masker(reg, { groups: { person: true, org: true, address: true, ids: true, amount: false }, style: 'realistic', customWords: [] }, 'seed');
     const subs = [...m.initialsMap.values()];
     expect(subs.length).toBeGreaterThan(200);
     expect(subs.every((s) => s.length === 3)).toBe(true);

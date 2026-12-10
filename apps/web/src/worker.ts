@@ -35,8 +35,8 @@ let registry: HandlerRegistry | undefined;
 let model: Promise<NerModel> | undefined;
 let job: MaskJob | undefined;
 let inputs = new Map<string, InputFile>();
-/** Set by 'stop': a running write ends after the file it is on. */
-let stopping = false;
+/** The write in progress. 'stop' marks it: it ends after the file it is on, and a later write waits for it. */
+let writing: { stopped: boolean; done: Promise<unknown> } = { stopped: false, done: Promise.resolve() };
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -242,15 +242,15 @@ async function zipSink(): Promise<{ push(chunk: Uint8Array): void; close(): Prom
 }
 
 /**
- * Deletes masked ZIPs from the private storage: the one named, or, with none named, those older than two
- * minutes (a download of the newest may still be reading it). Nothing of a job stays past the next visit.
+ * Deletes masked ZIPs from the private storage: the one named, or, with none named, those older than an hour:
+ * what a closed tab left behind. A younger one may belong to another tab whose download still reads it.
  */
 async function forget(root?: FileSystemDirectoryHandle, name?: string) {
   try {
     root ??= await navigator.storage.getDirectory();
     for await (const [n, h] of (root as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
       if (!n.startsWith('masked-') || (name && n !== name)) continue;
-      if (!name && Date.now() - (await (h as FileSystemFileHandle).getFile()).lastModified < 120_000) continue;
+      if (!name && Date.now() - (await (h as FileSystemFileHandle).getFile()).lastModified < 3_600_000) continue;
       await root.removeEntry(n).catch(() => undefined);
     }
   } catch {
@@ -264,14 +264,22 @@ class Stopped extends Error {
     super('Stopped');
   }
 }
-const check = () => {
-  if (stopping) throw new Stopped();
-};
-
 async function write(out: FileSystemDirectoryHandle | undefined, restore: boolean, password?: string, writers?: number): Promise<FromWorker> {
+  // one write at a time: Cancel then Save again waits for the stopped write to end
+  const before = writing.done;
+  const me: typeof writing = { stopped: false, done: before };
+  writing = me;
+  const check = () => {
+    if (me.stopped) throw new Stopped();
+  };
+  me.done = before.catch(() => undefined).then(() => writeOnce(out, restore, password, writers, check));
+  return me.done as Promise<FromWorker>;
+}
+
+async function writeOnce(out: FileSystemDirectoryHandle | undefined, restore: boolean, password: string | undefined, writers: number | undefined, check: () => void): Promise<FromWorker> {
   const j = job!;
   j.skipQuestions();
-  stopping = false;
+  check();
   const sink = out ? undefined : await zipSink();
   let zipError: unknown;
   const zip = sink && new Zip((err, data) => (err ? (zipError = err) : sink.push(data)));
@@ -291,7 +299,7 @@ async function write(out: FileSystemDirectoryHandle | undefined, restore: boolea
   const k = writerCount(list, writers);
   const stats: WriterStats = { started: k, wrote: 0, retried: 0 };
   try {
-    if (k > 0) await writeParallel(j, list, k, save, progress, stats);
+    if (k > 0) await writeParallel(j, list, k, save, progress, stats, check);
     else {
       for (let i = 0; i < list.length; i++) {
         progress(i);
@@ -301,12 +309,14 @@ async function write(out: FileSystemDirectoryHandle | undefined, restore: boolea
     }
     post({ type: 'progress', phase: 'write', done: list.length, total: list.length });
     let result: { zipFile?: string; zip?: ArrayBuffer } = {};
+    const restoreBytes = restore ? (await writeRestoreFile(j.restoreData(), password || undefined)).slice().buffer : undefined;
+    // a stop that came while the key was made still means nothing is saved
+    check();
     if (zip && sink) {
       zip.end();
       if (zipError) throw zipError;
       result = await sink.close();
     }
-    const restoreBytes = restore ? (await writeRestoreFile(j.restoreData(), password || undefined)).slice().buffer : undefined;
     return { type: 'written', summary: j.summary(), files: [...j.files.values()].map((f) => ({ ...f, outPath: f.outPath ?? j.outPath(f.path) })), ...result, restore: restoreBytes, writers: stats };
   } catch (e) {
     await sink?.abort();
@@ -347,7 +357,7 @@ interface Writer {
  * folder come out exactly as on one thread. A file whose writer is lost, or that failed with an
  * unexpected error (a writer can run out of memory where this worker would not), is written here.
  */
-async function writeParallel(j: MaskJob, list: InputFile[], k: number, save: (r: { path: string; bytes: Uint8Array }) => Promise<void>, progress: (i: number) => void, stats: WriterStats) {
+async function writeParallel(j: MaskJob, list: InputFile[], k: number, save: (r: { path: string; bytes: Uint8Array }) => Promise<void>, progress: (i: number) => void, stats: WriterStats, check: () => void) {
   const snapshot = j.writeSnapshot();
   /** Index → what a writer returned, or 'here': write it on this worker ('retry': after a writer failed on it). */
   const results = new Map<number, FileOutcome | 'here' | 'retry'>();
@@ -461,7 +471,8 @@ async function restorer(k?: KeyInput): Promise<Restorer> {
 
 /**
  * A name typed in the check. Ordinary words ("the", "Termin") and one or two letters are not taken: they
- * would change text everywhere. Otherwise it is masked, and the answer says how often it occurs.
+ * would change text everywhere. Otherwise it is masked wherever it occurs, and the answer says how often it
+ * occurs in the text the scan kept (in a large folder that is only part of it: partial).
  */
 function add(text: string): Added {
   const t = text.trim();
@@ -472,8 +483,8 @@ function add(text: string): Added {
   let count = 0;
   for (const s of job!.scanner.texts) count += s.text.match(re)?.length ?? 0;
   for (const p of inputs.keys()) count += p.match(re)?.length ?? 0;
-  if (count) job!.addName(t);
-  return { text: t, count };
+  job!.addName(t);
+  return { text: t, count, partial: job!.scanner.partial };
 }
 
 // Surface what would otherwise fail silently inside the worker.
@@ -512,7 +523,7 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
       return { reply, transfer: [reply.type === 'written' && reply.zip, reply.type === 'written' && reply.restore].filter((b): b is ArrayBuffer => !!b) };
     }
     case 'stop':
-      stopping = true;
+      writing.stopped = true;
       return { reply: { type: 'done' } };
     case 'forget':
       await forget(undefined, m.name);

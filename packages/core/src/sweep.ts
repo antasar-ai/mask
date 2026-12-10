@@ -1,10 +1,11 @@
-// Independent check of a written file: decompress every part and search the raw text for strong
-// variants of what was masked. It does not use the format handlers, so a part a handler never
-// walked still gets searched.
+// Independent check of a written file: decompress every part and search the raw text, and the names
+// of the files inside a ZIP, for strong variants of what was masked. It does not use the format
+// handlers, so a part a handler never walked still gets searched. A part it cannot search is
+// reported too, never passed over.
 
 import * as CFB from 'cfb';
 import { unzipSync } from 'fflate';
-import { decodeBytes, extOf } from './formats/encoding.ts';
+import { decodeBytes, extOf, utf8 } from './formats/encoding.ts';
 import { BINARY_EXT } from './formats/media.ts';
 import { decodeEntities } from './formats/xml.ts';
 import { ZIP_LIMITS } from './formats/zipio.ts';
@@ -16,7 +17,10 @@ import type { MaskGroup } from './types.ts';
 export interface SweepLeak {
   /** The part of a container (/word/document.xml), or "line N" in a file that is one text. */
   part: string;
+  /** The real value found; empty when the part could not be searched. */
   text: string;
+  /** Why the part could not be searched. */
+  unchecked?: string;
 }
 
 /** What the sweep searches for, and the phrases it never reports ("Live" in "Go-Live"). */
@@ -27,10 +31,11 @@ export interface SweepMatchers {
 
 /**
  * Strong variants of what is masked: surnames that are no ordinary word, pairs with a masked part,
- * distinctive company words, and the literals the masker replaces (phones, IDs, IBANs, secrets, dates).
+ * distinctive company words, the literals the masker replaces (phones, IDs, IBANs, secrets, dates),
+ * and what only the masker knows it replaces (extra: the user's words, street spellings, mail addresses).
  * It depends on decisions and groups, so the masker builds it once, next to its own matcher.
  */
-export function leakMatcher(reg: Register, groups: Record<MaskGroup, boolean>): Matcher<string> {
+export function leakMatcher(reg: Register, groups: Record<MaskGroup, boolean>, extra: string[] = []): Matcher<string> {
   const pats: { text: string; caseSensitive: boolean; value: string }[] = [];
   const lex = reg.lex;
   if (groups.person) {
@@ -54,26 +59,50 @@ export function leakMatcher(reg: Register, groups: Record<MaskGroup, boolean>): 
     }
   }
   for (const l of reg.maskedLiterals(groups)) pats.push({ text: l.text, caseSensitive: false, value: l.text });
+  for (const t of extra) if (t.trim()) pats.push({ text: t, caseSensitive: false, value: t });
   return new Matcher(pats);
 }
 
-export function protectorFor(reg: Register): Matcher<string> {
-  return new Matcher(reg.lex.neverPhrases.map((t) => ({ text: t, caseSensitive: false, value: t })));
+/** Handlers nest embedded files four deep; every container level adds one here, a CFB stream one more. */
+const MAX_DEPTH = 6;
+/** Text is searched in pieces of this size, so a huge file never becomes one huge string. */
+const PIECE = 64 * 1024 * 1024;
+
+/** A file or folder name as words, as the scan reads it: ProtokollLehmann_2026 is "Protokoll Lehmann 2026". */
+export const nameWords = (name: string) => name.replace(/[_.]+/g, ' ').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2');
+
+/** Searches a file or folder name: as written and as words. */
+export function nameLeaks(name: string, matchers: SweepMatchers): SweepLeak[] {
+  return rawSweep(utf8(`${name}\n${nameWords(name)}`), matchers).map((l) => ({ ...l, part: name }));
 }
 
 export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatchers): SweepLeak[] {
   if (!m.size) return [];
   const leaks: SweepLeak[] = [];
+  const unchecked = (part: string, why: string) => void leaks.push({ part: part || 'the file', text: '', unchecked: why });
   const scan = (part: string, data: Uint8Array, depth: number) => {
-    if (depth > 3 || BINARY_EXT.has(extOf(part))) return;
+    if (BINARY_EXT.has(extOf(part))) return;
+    if (depth > MAX_DEPTH) return unchecked(part, 'nested too deeply');
     if (data[0] === 0x50 && data[1] === 0x4b && data[2] === 0x03 && data[3] === 0x04) {
       let entries: Record<string, Uint8Array>;
+      const names: string[] = [];
       try {
-        // media and fonts are never inflated
-        entries = unzipSync(data, { filter: (f) => !BINARY_EXT.has(extOf(f.name)) && f.originalSize <= ZIP_LIMITS.maxTotal });
+        // media and fonts are never inflated; their names are still searched
+        entries = unzipSync(data, {
+          filter: (f) => {
+            names.push(f.name);
+            if (BINARY_EXT.has(extOf(f.name))) return false;
+            if (f.originalSize <= ZIP_LIMITS.maxTotal) return true;
+            unchecked(`${part}/${f.name}`, 'too large');
+            return false;
+          },
+        });
       } catch {
-        return;
+        return unchecked(part, 'does not open as a ZIP');
       }
+      // a document package's part names are structure (word/footer1.xml); a plain ZIP's are the user's file names
+      if (!names.some((n) => n === '[Content_Types].xml' || n === 'mimetype' || n === 'META-INF/manifest.xml'))
+        for (const n of names) check(`${part}/${n}`, `${n}\n${nameWords(n)}`);
       for (const [name, d] of Object.entries(entries)) scan(`${part}/${name}`, d, depth + 1);
       return;
     }
@@ -92,14 +121,33 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
           if (content[0] === 0x50 && content[1] === 0x4b) scan(name, content, depth + 1);
         });
       } catch {
-        /* not a CFB file after all */
+        return unchecked(part, 'does not open as an Outlook or Office file');
       }
       return;
     }
-    if (data[0] === 0x25 && data[1] === 0x50 && data[2] === 0x44 && data[3] === 0x46) return; // PDF: text is compressed; the handler re-scan covers it
-    const t = markupText(decodeBytes(data.length > 64 * 1024 * 1024 ? data.subarray(0, 64 * 1024 * 1024) : data).text);
+    if (data[0] === 0x25 && data[1] === 0x50 && data[2] === 0x44 && data[3] === 0x46) {
+      // PDF: page text is compressed and font-encoded, so the handler's re-scan checks it. What is plain here
+      // is searched: document info, bookmarks, form fields and annotations written as plain strings.
+      check(part, latin1(data).replace(PDF_STREAM, ' ').replace(PDF_FONT_FAMILY, ' ').replace(PDF_NAME, ' '));
+      return;
+    }
+    if (data.length > PIECE) return pieces(part, data);
+    const t = markupText(decodeBytes(data).text);
     // decoded entities can be markup again (Word 2003 XML keeps equations as escaped XML in an attribute)
     check(part, t.includes('&') ? withoutFonts(decodeEntities(t)) : t);
+  };
+  /** A text over PIECE: decoded piece by piece, as UTF-8 and as Windows-1252 unless it says UTF-16. */
+  const pieces = (part: string, data: Uint8Array) => {
+    const encodings = data[0] === 0xff && data[1] === 0xfe ? ['utf-16le'] : data[0] === 0xfe && data[1] === 0xff ? ['utf-16be'] : ['utf-8', 'windows-1252'];
+    for (const e of encodings) {
+      const decoder = new TextDecoder(e);
+      let tail = '';
+      for (let at = 0; at < data.length && leaks.length <= 20; at += PIECE) {
+        const t = decoder.decode(data.subarray(at, at + PIECE), { stream: at + PIECE < data.length });
+        check(`${part || 'the file'} from byte ${at}`, markupText(tail + t)); // the tail: a name across the cut
+        tail = t.slice(-200);
+      }
+    }
   };
   const digit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
   const check = (part: string, text: string) => {
@@ -162,6 +210,12 @@ function isAddressType(path: string, content: Uint8Array): boolean {
   const v = (/001F$/i.test(path) ? utf16(content) : latin1(content)).replace(/\0+$/, '').trim();
   return ADDRESS_TYPES.test(v);
 }
+
+// No content in a PDF: stream data (compressed page text, pictures, embedded fonts), names (/Type, /Helvetica)
+// and font family strings
+const PDF_STREAM = /\bstream\r?\n[\s\S]*?\bendstream\b/g;
+const PDF_NAME = /\/[^\s/<>[\]()%{}]+/g;
+const PDF_FONT_FAMILY = /\/FontFamily\s*\([^)]*\)/g;
 
 function lineAt(text: string, at: number): number {
   let n = 1;

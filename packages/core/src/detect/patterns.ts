@@ -7,6 +7,8 @@ export interface PatternHit {
   start: number;
   end: number;
   text: string;
+  /** Found by a cue word before it (Tel., Personalnummer, Passwort:), not by its shape alone. */
+  cued?: boolean;
 }
 
 export const EMAIL_RE = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}-]+\.)+[A-Za-z]{2,24}(?![\p{L}\p{N}-])/gu;
@@ -63,9 +65,10 @@ export function findPatterns(text: string): PatternHit[] {
   if (digit) findNumbers(text, hits);
   if (secret) {
     for (const m of text.matchAll(SECRET_RE)) {
-      const v = m[1]!;
-      const start = m.index + m[0].length - v.length;
-      hits.push({ type: 'secret', start, end: start + v.length, text: v });
+      const v = secretValue(m[1]!);
+      if (!v) continue;
+      const start = m.index + m[0].length - m[1]!.length;
+      hits.push({ type: 'secret', start, end: start + v.length, text: v, cued: true });
     }
   }
   if (tracker) {
@@ -88,7 +91,8 @@ function findNumbers(text: string, hits: PatternHit[]) {
   for (const m of text.matchAll(PHONE_RE)) {
     const s = m[0].trim();
     const start = m.index + m[0].indexOf(s);
-    if (isPhone(s, text.slice(Math.max(0, start - 24), start))) hits.push({ type: 'phone', start, end: start + s.length, text: s });
+    const before = text.slice(Math.max(0, start - 24), start);
+    if (isPhone(s, before)) hits.push({ type: 'phone', start, end: start + s.length, text: s, cued: PHONE_CUE.test(before) || undefined });
   }
   for (const rule of ID_RULES) {
     for (const m of text.matchAll(rule.re)) {
@@ -100,9 +104,17 @@ function findNumbers(text: string, hits: PatternHit[]) {
         if (!(LOOSE_ID_CUE.test(near) && /^(?:[A-Z]{1,4}[-\s]?\d{4,}|\d{6,})$/.test(s))) continue;
       }
       if (rule === ID_RULES[2] && !luhn(s)) continue;
-      hits.push({ type: 'id', start, end: start + s.length, text: s });
+      hits.push({ type: 'id', start, end: start + s.length, text: s, cued: !!rule.cue || undefined });
     }
   }
+}
+
+/** What follows "Passwort:" is a secret only if it looks like one: a digit, a symbol or a capital inside.
+ * "siehe Keepass", "folgt separat", "wird nachgereicht" are words. Trailing punctuation is the sentence's. */
+function secretValue(raw: string): string | undefined {
+  const v = raw.replace(/[.,;:)]+$/, '');
+  if (v.length < 4 || /^\[\w+\]/.test(v)) return undefined; // [secret]: already masked
+  return /\d/.test(v) || /[^\p{L}\p{N}-]/u.test(v) || (/.\p{Lu}/u.test(v) && /\p{Ll}/u.test(v)) ? v : undefined;
 }
 
 function resolveOverlaps(hits: PatternHit[]): PatternHit[] {

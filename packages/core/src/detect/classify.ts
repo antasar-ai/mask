@@ -5,7 +5,8 @@ import type { Candidate, Scanner } from './scan.ts';
 import type { Context, Register } from '../register.ts';
 import { nameKey } from '../text/normalize.ts';
 
-export type NerLabel = 'person' | 'org' | 'address' | 'email' | 'phone' | 'url' | 'date' | 'account' | 'secret';
+/** email is read by the model evaluation only: addresses have a fixed shape, the patterns find them. */
+export type NerLabel = 'person' | 'org' | 'address' | 'email' | 'phone' | 'date' | 'account' | 'secret';
 
 export interface NerSpan {
   start: number;
@@ -203,7 +204,7 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex'], sure = fals
   return out.length && out.length <= 4 ? out.join(' ') : undefined;
 }
 
-/** Small jobs: the model reads all running text once, for names in places no rule covers. */
+/** The model reads the running text the scan kept (up to its budget) once, for names in places no rule covers. */
 export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: Progress): Promise<void> {
   const texts = scanner.texts.map((t) => t.text);
   if (!texts.length) return;
@@ -242,6 +243,10 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
         // a Jira or DevOps key (PLM-748, AB#1234) names a ticket, not an account: the project needs it to stay
         if (TICKET_KEY.test(surface)) continue;
         scanner.reg.addLiteral(s.label === 'phone' ? 'phone' : s.label === 'secret' ? 'secret' : 'id', surface, scanner.texts[i]!.path);
+      } else if (!s.soft && s.score >= threshold && s.label === 'date') {
+        // a birth date ("geb. 12.03.1985") names its year at least 14 years back; a project date stays
+        const year = /(?<!\d)(19\d\d|20\d\d)(?!\d)/.exec(surface);
+        if (year && Number(year[1]) <= new Date().getFullYear() - 14) scanner.reg.addLiteral('date', surface, scanner.texts[i]!.path);
       }
     }
   }

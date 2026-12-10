@@ -335,6 +335,49 @@ describe('model spans on ticket keys', () => {
   });
 });
 
+describe('a file that cannot be read when saving', () => {
+  it('is left out, and the other files are written', async () => {
+    const job = new MaskJob(testLexicon(), registry());
+    const gone = { ...file('a.txt', 'Anna Lehmann'), read: async () => { throw new DOMException('The file changed', 'NotReadableError'); } };
+    expect(await job.writeFile(gone)).toBeNull();
+    expect(job.files.get('a.txt')).toMatchObject({ status: 'skipped', reason: 'error' });
+    expect(await job.writeFile(file('b.txt', 'Hallo'))).not.toBeNull();
+  });
+});
+
+describe('text budget', () => {
+  it('says when the kept text is only part of the folder, and then reads candidates in more contexts', async () => {
+    const texts = ['Der Termin mit Zorbas ist am Montag.', 'Zorbas kommt später.', 'Bitte Zorbas fragen.', 'Mit Zorbas abgestimmt.', 'Zorbas prüft das.', 'Laut Zorbas geht das.', 'Zorbas ist krank.'];
+    const contexts = async (budget: number) => {
+      const job = new MaskJob(testLexicon(), registry(), { fullTextBudget: budget });
+      for (const [i, t] of texts.entries()) await job.scanFile(file(`${i}.txt`, t));
+      const read: number[] = [];
+      const ner = { id: 'fake', detect: async (ts: string[]) => (read.push(ts.length), ts.map(() => [])) };
+      await job.classify(ner as never);
+      return { partial: job.scanner.partial, last: read.at(-1)! };
+    };
+    // the candidate pass is the last call: 3 contexts per candidate after a whole read, 6 after a partial one
+    const whole = await contexts(10_000);
+    const part = await contexts(30);
+    expect([whole.partial, part.partial]).toEqual([false, true]);
+    expect(part.last).toBeGreaterThan(whole.last);
+  });
+});
+
+describe('model spans on birth dates', () => {
+  it('replaces a birth date in a sentence everywhere, and keeps a project date the model mistakes for one', async () => {
+    const job = new MaskJob(testLexicon(), registry());
+    const text = 'Die Kollegin, geb. 12.03.1985, übernimmt ab 16.01.2026.';
+    await job.scanFile(file('a.txt', text));
+    const span = (t: string, s: string) => ({ label: 'date' as const, start: t.indexOf(s), end: t.indexOf(s) + s.length, score: 0.99 });
+    const ner = { id: 'fake', detect: async (ts: string[]) => ts.map((t) => (t.includes('1985') ? [span(t, '12.03.1985'), span(t, '16.01.2026')] : [])) };
+    await job.classify(ner as never);
+    const m = job.getMasker();
+    expect(m.maskText(text)).toBe('Die Kollegin, geb. [date], übernimmt ab 16.01.2026.');
+    expect(m.maskText('Geburtstag 12.03.1985')).toBe('Geburtstag [date]');
+  });
+});
+
 describe('Swiss and Austrian streets', () => {
   it('replaces Limmatquai, Rossauer Lände and Lerchenfelder Gürtel with their numbers', async () => {
     const text = 'Lieferadresse: Limmatquai 114, 8001 Zürich. Büro: Rossauer Lände 3, 1090 Wien. Lager: Lerchenfelder Gürtel 9.';
