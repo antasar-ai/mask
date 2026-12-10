@@ -1,8 +1,8 @@
 // The screen flow as one state machine: every step the page can show and every way in and out of it.
 //
 //   start ─files─▶ setup ─scan─▶ scan ─scanned─▶ questions ─answered─▶ check ─continue─▶ save ─write─▶ saving ─written─▶ done
-//     ◀────back────┘ ◀─cancel/back─┘ ◀───back────────┘ ◀──back (settings)──┘ ◀────back────┘ ◀─back (after error)─┘
-//                    ◀──────────────────── cancel: stopping the worker loses the scan ────────────────────┘
+//     ◀────back────┘ ◀─cancel/back─┘ ◀───back────────┘ ◀──back (settings)──┘ ◀────back────┘ ◀─cancel, back (after error)─┘
+//   cancel in scan stops the worker, so the scan is gone; cancel in saving stops between two files and keeps the scan.
 //   start, done ─restore─▶ restore ─back─▶ where it came from
 //   fail: the step stays and shows the error; retry, back or dismiss lead out. crash: the worker is gone, steps that
 //   need its scan go to set up. reset (Start over): every step ─▶ start; undo returns to the step before it.
@@ -48,8 +48,7 @@ export const TRANSITIONS: Record<Step, Partial<Record<FlowEvent['type'], Target>
   questions: { answered: 'check', back: 'setup' },
   check: { continue: 'save', questions: 'questions', back: 'setup' },
   save: { write: 'saving', back: 'check' },
-  // stopping the worker loses the scan, so cancel leads to set up; after an error the scan is still there
-  saving: { written: 'done', cancel: 'setup', retry: 'saving', back: (f) => (f.error ? 'save' : 'saving') },
+  saving: { written: 'done', cancel: 'save', retry: 'saving', back: (f) => (f.error ? 'save' : 'saving') },
   done: { restore: 'restore' },
   restore: { back: (f) => f.from ?? 'start' },
 };
@@ -62,7 +61,7 @@ export function next(f: Flow, e: FlowEvent): Flow {
     case 'fail':
       return { ...f, error: e.message };
     case 'dismiss':
-      return { ...f, error: undefined };
+      return f.error ? { ...f, error: undefined } : f;
     case 'crash':
       return { ...f, step: NEEDS_SCAN.includes(f.step) ? 'setup' : f.step, error: e.message };
     case 'reset':

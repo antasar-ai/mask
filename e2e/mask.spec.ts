@@ -1,15 +1,26 @@
-// Choose a generated project folder, mask it without the model, download the ZIP and the restore
-// file, check the ZIP with the independent leak checker, then put names back in pasted text.
-// Headless Chromium has no graphics card, so the name model is not part of this test.
+// Choose a generated project folder, mask it with word lists, download the ZIP and the key file,
+// check the ZIP with the independent leak checker, then put names back in pasted text.
+// The flow tests switch the AI model off, so they pass with and without models/; the model has its
+// own test, which runs only where its files are.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const CORPUS = join(ROOT, 'fixtures-out/e2e-s7');
 const WORK = join(ROOT, 'fixtures-out/e2e-run');
+const MODEL = join(ROOT, 'models/bardsai/eu-pii-anonimization-multilang-v3/onnx/model_quantized.onnx');
+const CHECK = 'Check that no real names are left';
+
+/** On set up: the scan uses word lists only. Without models/ the switch is off and disabled already. */
+async function withoutModel(page: Page) {
+  const ai = page.getByRole('switch', { name: /Find names inside sentences/ });
+  await expect(page.getByText('Checking this browser')).toBeHidden();
+  if (await ai.isChecked()) await ai.click();
+  await expect(ai).not.toBeChecked();
+}
 
 function node(...args: string[]) {
   return execFileSync('node', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -50,18 +61,17 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
   await page.goto('/');
   await page.getByTestId('folder-input').setInputFiles(input);
   await page.getByPlaceholder('Phoenix, Nordstern').fill(truth.codenames.join(', '));
-  // headless Chromium has no graphics card: the app says so and scans with word lists
-  await expect(page.getByText(/can.t run the AI model/)).toBeVisible();
+  await withoutModel(page);
   await page.getByRole('button', { name: 'Start scan' }).click();
 
-  const preview = page.getByRole('heading', { name: 'Check a few files' });
+  const preview = page.getByRole('heading', { name: CHECK });
   const skip = page.getByRole('button', { name: /^Skip the rest/ });
   await expect(preview.or(skip)).toBeVisible({ timeout: 180_000 });
   if (await skip.isVisible()) await skip.click();
   await expect(page.getByRole('heading', { name: 'What changes' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
 
-  await page.getByLabel(/^Password for the restore file/).fill('correct horse battery');
+  await page.getByLabel('Password for the key file').fill('correct horse battery');
   const zipDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download as ZIP' }).click();
   const zip = join(WORK, 'masked.zip');
@@ -69,13 +79,13 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
   await expect(page.getByRole('heading', { name: 'Your masked copy is ready' })).toBeVisible({ timeout: 180_000 });
 
   const restoreDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save restore file' }).click();
+  await page.getByRole('button', { name: 'Save key file' }).click();
   const restore = join(WORK, 'restore.antasar');
   await (await restoreDownload).saveAs(restore);
   expect(readFileSync(restore, 'utf8')).not.toContain(truth.codenames[0]!);
 
   const reportDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save report' }).click();
+  await page.getByRole('button', { name: 'Save list of changes' }).click();
   const csv = readFileSync((await (await reportDownload).path())!, 'utf8');
   expect(csv.split('\n').length).toBeGreaterThan(20);
 
@@ -113,9 +123,11 @@ test('mask a folder, check the copy, put names back', async ({ page, baseURL }) 
   expect(pairs.length).toBeGreaterThan(3);
 
   await page.reload();
-  await page.getByRole('button', { name: 'Put names back' }).click();
-  await page.getByLabel(/^Restore file/).setInputFiles(restore);
-  await page.getByLabel('Password of the restore file').fill('correct horse battery');
+  await page.getByRole('button', { name: /^Put real names back/ }).click();
+  await page.getByLabel('Key file', { exact: true }).setInputFiles(restore);
+  // the key file is locked: a password field appears, and the key line says when the copy was made
+  await page.getByLabel('Password you saved with the key file').fill('correct horse battery');
+  await expect(page.getByText(/^Made on .*Ready\.$/)).toBeVisible();
   await page.getByLabel('Text with stand-ins').fill(pairs.map((p) => p.after).join('\n'));
   await page.getByRole('button', { name: 'Put names back' }).click();
   const restored = page.locator('.result .result-text');
@@ -134,12 +146,13 @@ test('every step has a way back: cancel the scan, back from the check, start ove
   mkdirSync(WORK, { recursive: true });
   if (!existsSync(input)) execFileSync('rsync', ['-a', '--exclude', 'ground-truth.json', `${CORPUS}/`, `${input}/`]);
   const setup = page.getByRole('heading', { name: 'Choose what to mask' });
-  const check = page.getByRole('heading', { name: 'Check a few files' });
+  const check = page.getByRole('heading', { name: CHECK });
   const skip = page.getByRole('button', { name: /^Skip the rest/ });
 
   await page.goto('/');
   await page.getByTestId('folder-input').setInputFiles(input);
   await expect(setup).toBeVisible();
+  await withoutModel(page);
   await page.getByRole('button', { name: 'Start scan' }).click();
   // Cancel stops the worker and starts a fresh one; the settings stay
   await page.getByRole('button', { name: 'Cancel' }).click();
@@ -188,11 +201,14 @@ test('write workers write the same files as one thread', async ({ page }) => {
     await page.goto(`/?writers=${writers}`);
     await page.getByTestId('folder-input').setInputFiles(input);
     await page.getByPlaceholder('Phoenix, Nordstern').fill(truth.codenames.join(', '));
-        await page.getByRole('button', { name: 'Start scan' }).click();
+    await withoutModel(page);
+    await page.getByRole('button', { name: 'Start scan' }).click();
     const skip = page.getByRole('button', { name: /^Skip the rest/ });
-    await expect(page.getByRole('heading', { name: 'Check a few files' }).or(skip)).toBeVisible({ timeout: 180_000 });
+    await expect(page.getByRole('heading', { name: CHECK }).or(skip)).toBeVisible({ timeout: 180_000 });
     if (await skip.isVisible()) await skip.click();
     await page.getByRole('button', { name: 'Continue' }).click();
+    // no key file: the done page then lets the next run start without asking
+    await page.getByRole('checkbox', { name: /^Keep a key file/ }).uncheck();
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download as ZIP' }).click();
     zips.push(join(dir, `writers-${writers}.zip`));
@@ -209,6 +225,19 @@ test('write workers write the same files as one thread', async ({ page }) => {
   console.log(`one thread and 3 write workers: ${out.trim()}`);
   expect(Number(out.split(' ')[0])).toBeGreaterThan(50);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('the AI model loads, runs on this computer and finds a name in a sentence', async ({ page }) => {
+  test.skip(!existsSync(MODEL), 'the model files are not in models/');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Paste text instead' }).click();
+  // a surname no word list knows, in the middle of a sentence
+  const text = 'Gestern hat Frau Okonkwo-Brandtner das Budget für Phase 2 freigegeben.';
+  await page.getByLabel('Text to mask').fill(text);
+  await page.getByRole('button', { name: 'Mask text' }).click();
+  await expect(page.getByText(/^What changed/)).toBeVisible({ timeout: 240_000 });
+  await expect(page.getByText(/AI model did not run/)).toBeHidden();
+  await expect(page.locator('.result .result-text')).not.toContainText('Okonkwo');
 });
 
 test('the page refuses to load anything from elsewhere', async ({ page }) => {
