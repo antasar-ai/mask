@@ -302,7 +302,8 @@ export class Register {
 
   /** Approximate number of people: observed pairs plus surnames never seen in a pair. */
   peopleCount(): number {
-    const inPairs = new Set([...this.pairs.values()].map((p) => nameKey(p.last)));
+    // every part of a pair's surname: Okonkwo-Brandtner is one person, not three
+    const inPairs = new Set([...this.pairs.values()].flatMap((p) => `${p.last} ${p.lastFull}`.split(/[\s-]+/).map(nameKey)));
     let n = this.pairs.size;
     for (const t of this.activeTokens('last')) if (!inPairs.has(t.key)) n++;
     return n;

@@ -68,6 +68,15 @@ async function corpus(): Promise<JobFile[]> {
 
 const handlers = () => new HandlerRegistry([docxHandler, xlsxHandler, emlHandler, ...textFamilyHandlers, textFallbackHandler]);
 
+describe('Register.peopleCount', () => {
+  it('counts a double surname once', () => {
+    const reg = new Register(testLexicon());
+    reg.addName('Ada', 'Okonkwo-Brandtner', 'field', 0.95);
+    for (const part of ['Okonkwo', 'Brandtner']) reg.addName(undefined, part, 'field', 0.95);
+    expect(reg.peopleCount()).toBe(1);
+  });
+});
+
 describe('Register.fromSnapshot', () => {
   it('keeps the gender hints, so every write worker picks the same first names', () => {
     const reg = new Register(testLexicon());

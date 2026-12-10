@@ -10,10 +10,11 @@ import { DEFAULTS, GROUPS, readSettings, shown, type Settings } from './settings
 /**
  * How long a scan takes, measured in headless Chromium on a laptop (fixtures-out/e2e-s7: 1.6 MB in 119 files).
  * Word lists read about 1 MB a second. The AI model, on four threads, starts in 5 s and reads about 1,000
- * characters a second: 2.5 min for that folder, about 10 KB of files a second. Past the core's budget of
- * running text it checks single words only. The download is not included.
+ * characters a second: 2.5 min for that folder, about 10 KB of files a second (15 real project files, 5.6 MB:
+ * 7 min). The core reads at most 500,000 characters of distinct text whole, then single words: about 10 min at
+ * most. The download is not included.
  */
-const estimate = (bytes: number, model: boolean) => 2 + bytes / 1e6 + (model ? 5 + (bytes < 2e7 ? bytes / 1e4 : 120) : 0);
+const estimate = (bytes: number, model: boolean) => 2 + bytes / 1e6 + (model ? 5 + Math.min(bytes / 1e4, 600) : 0);
 
 export function Setup(p: { ui: Ui; files: InputFile[]; settings: Settings; setSettings: (f: (s: Settings) => Settings) => void; probe: Probe | null; previous?: Key; setPrevious: (k?: Key) => void; error: ReactNode; onScan: () => void }) {
   const { files, settings, probe } = p;
