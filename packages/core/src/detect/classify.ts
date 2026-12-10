@@ -120,22 +120,22 @@ function open(scanner: Scanner): Candidate[] {
 
 /**
  * The model reads each open candidate in a few of its contexts. Also after a full read: a short context is a
- * second look that finds names the long text hid (GermEval: 20 of 895 more).
+ * second look that finds names the long text hid (GermEval: 20 of 895 more); three contexts are then enough.
  */
-export async function classifyCandidates(scanner: Scanner, model: NerModel, onProgress?: Progress): Promise<void> {
-  const cands = open(scanner);
-  const texts: string[] = [];
-  const owners: { cand: Candidate; at: number; len: number }[] = [];
-  for (const c of cands) {
-    for (const ctx of c.contexts.slice(0, CONTEXTS_PER_CANDIDATE)) {
-      texts.push(ctx.text);
-      owners.push({ cand: c, at: ctx.at, len: c.text.length });
+export async function classifyCandidates(scanner: Scanner, model: NerModel, onProgress?: Progress, contexts = CONTEXTS_PER_CANDIDATE): Promise<void> {
+  // a context shared by two candidates, or repeated in many cells, is read once
+  const index = new Map<string, number>();
+  const owners: { cand: Candidate; at: number; len: number; i: number }[] = [];
+  for (const c of open(scanner)) {
+    for (const ctx of c.contexts.slice(0, contexts)) {
+      if (!index.has(ctx.text)) index.set(ctx.text, index.size);
+      owners.push({ cand: c, at: ctx.at, len: c.text.length, i: index.get(ctx.text)! });
     }
   }
-  if (!texts.length) return;
+  if (!owners.length) return;
+  const texts = [...index.keys()];
   const results = await detectInChunks(model, texts, onProgress);
-  for (let i = 0; i < texts.length; i++) {
-    const { cand, at, len } = owners[i]!;
+  for (const { cand, at, len, i } of owners) {
     let best = 0;
     let label: string | undefined;
     for (const s of results[i] ?? []) {
@@ -150,7 +150,7 @@ export async function classifyCandidates(scanner: Scanner, model: NerModel, onPr
         const [a, b] = wholeWords(texts[i]!, s.start, s.end);
         if (inList(texts[i]!, a, b)) continue;
         const trimmed = trimPersonSpan(texts[i]!.slice(a, b), scanner.lex);
-        const p = trimmed ? parsePersonName(trimmed, scanner.lex) : undefined;
+        const p = trimmed ? modelName(trimmed, scanner) : undefined;
         if (p && p.first && p.last) scanner.reg.addName(p.first, p.last, 'model', s.score);
       }
     }
@@ -159,6 +159,14 @@ export async function classifyCandidates(scanner: Scanner, model: NerModel, onPr
       cand.modelLabel = label;
     }
   }
+}
+
+/** A name the model found. "Anna Müllers Bericht": a genitive s on a known surname is no other person (Peters stays). */
+function modelName(surface: string, scanner: Scanner) {
+  const p = parsePersonName(surface, scanner.lex);
+  const known = (w: string) => scanner.lex.isSurname(w) || scanner.reg.last.has(nameKey(w));
+  if (p?.last && /[^s]s$/.test(p.last) && !known(p.last) && known(p.last.slice(0, -1))) p.last = p.last.slice(0, -1);
+  return p;
 }
 
 const HONORIFIC = /^(herrn?|frau|hr|fr|mr|mrs|ms|miss|dr|prof|dipl|ing)\.?$/i;
@@ -211,7 +219,7 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
       if (!surface) continue;
       if (s.label === 'person') {
         if (s.soft && s.score < threshold) continue;
-        const p = parsePersonName(surface, scanner.lex);
+        const p = modelName(surface, scanner);
         if (!p) continue;
         for (const part of [p.first, p.last]) {
           if (!part) continue;

@@ -5,7 +5,7 @@ is a copy with the same folders and formats in which every real name has a consi
 plus an optional restore file that puts the real names back into text written from the copy (an AI's answer,
 for example). Files never leave the computer: the page talks only to the site it was loaded from.
 
-Concept and decisions: [docs/CONCEPT.md](docs/CONCEPT.md).
+Concept and decisions: [docs/CONCEPT.md](docs/CONCEPT.md). What it guarantees and what not: [SECURITY.md](SECURITY.md).
 
 ## What it reads
 
@@ -27,8 +27,9 @@ are text and are masked.
 1. **Scan:** patterns (email, phone, IBAN, IDs), table columns and mail headers that hold people, word lists of
    first names and surnames, and candidates: capitalised words that are in no dictionary.
 2. **Classify:** the [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3)
-   (ModernBERT, int8, 309 MB, Apache 2.0) reads each file whole in small jobs, and the candidates' contexts in
-   large ones. It runs on the processor through WebAssembly, so no graphics card is needed.
+   (ModernBERT, int8, 309 MB, Apache 2.0) reads each file whole, up to 500,000 characters of distinct text, then
+   every candidate in a few of its contexts. It runs on the processor through WebAssembly, so no graphics card is
+   needed: a browser reads about 1,000 characters a second.
 3. **Decide:** the model decides what is a name; word lists only parse names and pick substitutes. A word no list
    knows is masked only on the model's word, and never when it reads as a noun ("das Monatsabo"). Unsure names that
    occur often become questions (at most 20). Without a graphics card the app masks only known names that are no
@@ -73,10 +74,10 @@ part of every file.
 
 ## Hosting
 
-A static site. On Cloudflare (`apps/web/wrangler.jsonc`): the built app as static assets, the files over the
-25 MiB asset limit (ONNX Runtime and the model) in R2, served by `apps/web/worker/index.ts`, which also sets the
-security headers (CSP `connect-src 'self'`, cross-origin isolation). Upload the large files with
-`apps/web/scripts/upload-large.sh`, then `npx wrangler deploy` in `apps/web`.
+A static site. On Cloudflare (`apps/web/wrangler.jsonc`): the built app as static assets, the model (over the
+25 MiB asset limit) in R2, served by `apps/web/worker/index.ts`, which also sets the security headers (CSP
+`connect-src 'self'`, cross-origin isolation). Upload the model with `apps/web/scripts/upload-large.sh`, then
+`npx wrangler deploy` in `apps/web`.
 
 ## PDF engine
 

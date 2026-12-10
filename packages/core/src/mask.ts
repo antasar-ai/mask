@@ -127,7 +127,13 @@ export class Masker {
     // never hand out a word that occurs as a name or company in this job
     for (const m of [this.reg.first, this.reg.last]) for (const k of m.keys()) used.add(k);
     for (const o of this.reg.orgs.values()) for (const d of o.distinctive) used.add(nameKey(d));
+    const realNow = new Set(used);
     const prev = new Map(previous.map((e) => [`${e.type}:${nameKey(e.original)}`, e.substitute]));
+    /** An earlier job's stand-in, unless a real person or company of this job is called that now. */
+    const earlier = (type: RestoreEntry['type'], key: string) => {
+      const p = prev.get(`${type}:${key}`);
+      return p && (nameKey(p) === key || !realNow.has(nameKey(p))) ? p : undefined;
+    };
     for (const e of previous) used.add(nameKey(e.substitute));
     // nor one that starts or ends with a real name: Bartholomäus next to a real Barth reads as Barth
     // once a line break of the file's encoding falls after the h
@@ -141,7 +147,7 @@ export class Masker {
 
     /** Up to eight unused stand-ins for a key, in the order pick would try them; the earlier restore file's first. */
     const candidates = (pool: string[], salt: string, key: string, type: RestoreEntry['type']): string[] => {
-      const p = prev.get(`${type}:${key}`);
+      const p = earlier(type, key);
       if (p) return [p];
       const out: string[] = [];
       const start = hash(`${this.seed}:${salt}:${key}`) % Math.max(1, pool.length);
@@ -154,7 +160,7 @@ export class Masker {
     const take = (c: string) => used.add(nameKey(c));
 
     const pick = (pool: string[], salt: string, key: string, type: RestoreEntry['type']): string => {
-      const p = prev.get(`${type}:${key}`);
+      const p = earlier(type, key);
       if (p) return p;
       const start = hash(`${this.seed}:${salt}:${key}`) % Math.max(1, pool.length);
       for (let i = 0; i < pool.length; i++) {

@@ -195,6 +195,20 @@ describe('seed', () => {
     const again = await subs({ previous: data.entries, previousSeed: data.seed });
     expect(again.text).toBe(first.text);
   });
+
+  it('draws a new stand-in when a real person of the follow-up is called like the old one', async () => {
+    const first = (await subs({})).job;
+    const data = first.restoreData();
+    const was = (o: string) => data.entries.find((e) => e.original === o)!.substitute;
+    const twin = `${was('Anna')} ${was('Lehmann')}`;
+    const job = new MaskJob(testLexicon(), registry(), { previous: data.entries, previousSeed: data.seed });
+    await job.scanFile(file('a.csv', `${csv}${twin},QA\n`));
+    await job.classify(undefined);
+    const out = job.getMasker().maskText(`Anna Lehmann, ${twin}`);
+    expect(out).not.toContain(was('Lehmann'));
+    // everyone else keeps the earlier stand-in
+    expect(job.getMasker().maskText('Rolf Zimmermann')).toBe(first.getMasker().maskText('Rolf Zimmermann'));
+  });
 });
 
 describe('file and folder names', () => {

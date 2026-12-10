@@ -1215,7 +1215,8 @@ export async function check(env: Env, m: Mutant, mode: Mode, opts: Options, deep
     for (const p of m.people) {
       const before = masker.maskText(full(p));
       const after = masker2.maskText(full(p));
-      if (before !== after) fail('consistent', `follow-up: ${full(p)}`, `${full(p)} → ${before} in the first job, ${after} in the follow-up`);
+      // a stand-in that is now a real person's name is drawn again: privacy before consistency
+      if (before !== after && !(next.collide && p === subject)) fail('consistent', `follow-up: ${full(p)}`, `${full(p)} → ${before} in the first job, ${after} in the follow-up`);
     }
     const added = next.people.filter((p) => !m.people.includes(p));
     for (const v of plantedOf(added, []).filter((x) => !LITERALS.includes(x))) {

@@ -12,6 +12,7 @@ import { HandlerRegistry } from './formats/registry.ts';
 import { textFallbackHandler, textFamilyHandlers } from './formats/text-family.ts';
 import { xlsxHandler } from './formats/xlsx.ts';
 import { MaskJob, type JobFile, type JobOptions } from './job.ts';
+import { Register } from './register.ts';
 import { testLexicon, writeBothWays } from './testing.ts';
 
 const file = (path: string, bytes: Uint8Array | string): JobFile => {
@@ -66,6 +67,14 @@ async function corpus(): Promise<JobFile[]> {
 }
 
 const handlers = () => new HandlerRegistry([docxHandler, xlsxHandler, emlHandler, ...textFamilyHandlers, textFallbackHandler]);
+
+describe('Register.fromSnapshot', () => {
+  it('keeps the gender hints, so every write worker picks the same first names', () => {
+    const reg = new Register(testLexicon());
+    reg.hintGender('Kim', 'f');
+    expect(Register.fromSnapshot(testLexicon(), reg.snapshot()).genderHints).toEqual(new Map([['kim', -1]]));
+  });
+});
 
 describe('MaskJob.fromSnapshot', () => {
   for (const style of ['realistic', 'placeholder'] as const) {

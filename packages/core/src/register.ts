@@ -337,6 +337,7 @@ export class Register {
       pairs: map(this.pairs, (p) => ({ ...p })),
       phrases: new Map(this.phrases),
       initials: new Set(this.initials),
+      genderHints: new Map(this.genderHints),
       kept: new Set(this.kept),
     };
   }
@@ -354,6 +355,7 @@ export class Register {
     map(r.pairs, s.pairs, (p) => ({ ...p }));
     for (const [k, v] of s.phrases) r.phrases.set(k, v);
     for (const i of s.initials) r.initials.add(i);
+    for (const [k, v] of s.genderHints) r.genderHints.set(k, v);
     for (const k of s.kept) r.kept.add(k);
     return r;
   }
@@ -372,6 +374,7 @@ export interface RegisterSnapshot {
   pairs: Map<string, PairEntry>;
   phrases: Map<string, string>;
   initials: Set<string>;
+  genderHints: Map<string, number>;
   kept: Set<string>;
 }
 

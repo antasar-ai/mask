@@ -143,15 +143,16 @@ export class Scanner {
   readonly reg: Register;
   readonly lex: Lexicon;
   readonly candidates = new Map<string, Candidate>();
-  /** Running text kept for a full model pass on small jobs. */
+  /** Running text for the model's full read, up to textBudget characters of distinct text. */
   readonly texts: { text: string; path: string; kind: SegmentKind }[] = [];
   textBudget: number;
   private textChars = 0;
+  private seenTexts = new Set<string>();
   /** Keys of the candidates already counted for the file being scanned (files are scanned one at a time). */
   private inFile = new Set<string>();
   private inFilePath = '';
 
-  constructor(reg: Register, textBudget = 2_000_000) {
+  constructor(reg: Register, textBudget = 500_000) {
     this.reg = reg;
     this.lex = reg.lex;
     this.textBudget = textBudget;
@@ -191,7 +192,11 @@ export class Scanner {
     this.collectCandidates(text, ctxAt, path);
     if (kind !== 'file-name' && this.textChars < this.textBudget) {
       this.texts.push({ text: own(text), path, kind });
-      this.textChars += text.length;
+      // a repeated text is read once (classify.ts), so only the first counts
+      if (!this.seenTexts.has(text)) {
+        this.seenTexts.add(text);
+        this.textChars += text.length;
+      }
     }
   }
 
@@ -220,10 +225,6 @@ export class Scanner {
   }
 
   /** More running text than the budget: too much for a full model pass. */
-  get overBudget(): boolean {
-    return this.textChars >= this.textBudget;
-  }
-
   /** File and folder names: tokens split at _ - . and spaces become candidates; known names are registered weakly. */
   fileName(name: string, path: string) {
     const base = name.replace(/\.[A-Za-z0-9]{1,5}$/, '');

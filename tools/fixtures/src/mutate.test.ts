@@ -7,8 +7,6 @@ import { defaultOptionSets, failureKeys, formatResult, loadEnv, runAll } from '.
 
 /** `${operator} ${invariant} ${signature}` of a known defect. */
 const KNOWN: [RegExp, string][] = [
-  [/^follow-up written follow-up: unsafe/, 'a new real person named like an earlier stand-in: the file is skipped'],
-  [/^genitive consistent \S+ in a mention/, '"Anna Müllers" from the model gets a person of its own'],
   [/^\S+ (restore|answer) spelling, case or brackets/, 'cosmetic: umlaut spelling, case, genitive s, marks across a line break'],
 ];
 

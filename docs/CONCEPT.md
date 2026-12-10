@@ -144,7 +144,7 @@ Variants have a strength:
 |---|---|---|
 | Structure | People and companies where the file's structure says what a value is | Exports are mostly tables and headers. A column called `Assignee`, `Reporter`, `Verantwortlich` or `Bearbeiter`, a `From:` header, or a document author marks a person with certainty and no AI. It also teaches the register the spellings that later appear in running text. A short list of column names in German and English covers Jira, Azure DevOps, Linear and typical Excel trackers. Fixed text shapes add salutations and titles (`Herr`, `Frau`, `Dr.`) with the following name, greetings ("Hallo Max,"), signature lines after "Viele Grüße" or "Best regards", tokens before legal suffixes (`GmbH`, `AG`, `SE`, `KG`, `e.V.`, `Inc`, `Ltd`), and street and postcode shapes |
 | Patterns with validators | Emails, phone numbers (DE, AT, CH), IBAN (mod-97), card numbers (Luhn), German tax ID, Swiss AHV number, Austrian social security number, IP addresses, amounts with currency | About 12 patterns, each with a validator and tests. No regex for names |
-| Model (Thorough only) | Names, companies and addresses in running text | bardsai EU PII model in a Web Worker on WebAssembly; reads small jobs whole and classifies candidates in large ones, see below |
+| Model (Thorough only) | Names, companies and addresses in running text | bardsai EU PII model in a Web Worker on WebAssembly; reads files whole up to a budget, then classifies candidates, see below |
 
 **Companies need less rigour.** Company names are rarely personal data. Legal suffixes, mail domains (`helix-logistik.de` → Helix Logistik) and columns such as `Kunde` or `Lieferant` find most of them. The most frequent remaining candidates appear in "See all entries". A company named after a person (`Elektro Müller e.K.`) is caught by the person rules anyway.
 
@@ -167,11 +167,11 @@ The model card, like every other, disclaims anonymisation guarantees. That is wh
 
 **No generative LLM in v1.** For marking spans of text, a token classifier is far cheaper per token and easier to calibrate.
 
-### Small jobs are read whole, large jobs by candidate
+### Files are read whole up to a budget, then by candidate
 
-A name is easier to see with the page around it: "- Okonkwo hat die Matrix abgestimmt" alone reads as nothing, in the status report it reads as a person. So a job up to a text budget gives the model each file as one text, and the spans go back to the paragraph or cell they fall in. On a laptop processor this takes about 40 seconds for a 121-file sample folder.
+A name is easier to see with the page around it: "- Okonkwo hat die Matrix abgestimmt" alone reads as nothing, in the status report it reads as a person. So the model gets each file as one text, and the spans go back to the paragraph or cell they fall in. A text seen before (a status value, a repeated cell, a quoted mail) is read once. The budget is 500,000 characters of distinct text, files in order: a browser on a 2025 laptop reads about 1,000 characters a second with four threads, so the full read takes at most about 8 minutes. A 121-file sample folder takes 2.5 minutes in the browser; 15 real project files (1.3 million characters, 0.4 million distinct) about 7.
 
-Above the budget, the model gets a narrower job:
+Then the model gets a narrower job, for every candidate, also those the full read covered: a short context is a second look that finds names a long text hid (20 more of 895 on GermEval). After a full read three contexts per candidate are enough; a context two candidates share is read once.
 
 1. **Find candidates:** two or more adjacent capitalised tokens ("Deutsche Bank"), and single capitalised tokens that are not explained by the register, the never-mask list or a German and English word-frequency list. German capitalises every noun, so the word list is what filters out `Lastenheft` and `Freigabe`.
 2. **Group by surface form.** "Krause-Bau" appears 31 times, so it is one candidate.

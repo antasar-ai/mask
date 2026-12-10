@@ -1,5 +1,5 @@
-// Cloudflare Worker in front of the static app. Files over the 25 MiB asset limit (the ONNX Runtime
-// .wasm and the model) live in R2 under ort/ and models/; everything else is a static asset.
+// Cloudflare Worker in front of the static app. The model is over the 25 MiB asset limit: it lives in R2
+// under models/; everything else is a static asset.
 // Every response gets the same security headers. Nothing here sees user files: they never leave the browser.
 
 import { SECURITY_HEADERS } from '../security.ts';
@@ -27,8 +27,6 @@ interface Env {
 }
 
 const TYPES: Record<string, string> = {
-  wasm: 'application/wasm',
-  mjs: 'text/javascript',
   json: 'application/json',
   txt: 'text/plain; charset=utf-8',
 };
@@ -36,7 +34,7 @@ const TYPES: Record<string, string> = {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const large = /^\/(models|ort)\//.test(url.pathname);
+    const large = url.pathname.startsWith('/models/');
     const res = large ? await fromR2(env.LARGE, decodeURIComponent(url.pathname.slice(1)), request) : await env.ASSETS.fetch(request);
     const out = new Response(res.body, res);
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);

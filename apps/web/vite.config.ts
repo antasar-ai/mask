@@ -72,9 +72,9 @@ function localAssets(): Plugin {
           this.emitFile({ type: 'asset', fileName: `${prefix.slice(1)}${name}`, source: readFileSync(join(dir, name)) });
         }
       }
-      // Cloudflare static assets stop at 25 MiB: the runtime .wasm is served from R2 (worker/index.ts),
-      // and Vite's own copy of it is never loaded because the app passes wasmPaths.
-      this.emitFile({ type: 'asset', fileName: '.assetsignore', source: 'ort/\nassets/ort-wasm-*.wasm\n*.map\n' });
+      // Cloudflare static assets stop at 25 MiB: the runtime (14 MB) is one, the model comes from R2
+      // (worker/index.ts). Vite's own copy of the runtime is never loaded, as the app passes wasmPaths.
+      this.emitFile({ type: 'asset', fileName: '.assetsignore', source: 'assets/ort-wasm-*.wasm\n*.map\n' });
     },
   };
 }

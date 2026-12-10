@@ -41,7 +41,10 @@ export interface JobOptions {
   previousSeed?: string;
   /** Files above this size are skipped and reported. */
   maxFileSize: number;
-  /** Run the model over all running text when the job has less text than this (characters). */
+  /**
+   * The model reads all running text up to this many characters of distinct text; beyond it, only the
+   * candidates in their contexts. A browser reads about 1,000 characters a second (4 threads, 2025 laptop).
+   */
   fullTextBudget: number;
   /** Substitutes from an earlier run's restore file. */
   previous?: RestoreEntry[];
@@ -59,7 +62,7 @@ export const DEFAULT_OPTIONS: JobOptions = {
   markStandIns: true,
   threshold: 0.3,
   maxFileSize: 512 * 1024 * 1024,
-  fullTextBudget: 2_000_000,
+  fullTextBudget: 500_000,
 };
 
 export type SkipReason = 'image' | 'video' | 'system' | 'unsupported' | 'too-large' | 'encrypted' | 'macros' | 'scanned' | 'zip-password' | 'unsafe' | 'error' | string;
@@ -204,17 +207,17 @@ export class MaskJob {
     return ['error', e instanceof Error ? e.message : String(e)];
   }
 
-  /** Thorough detection: the model scores open candidates (and, for small jobs, all running text). */
+  /** Thorough detection: the model reads the running text (up to the budget), then scores open candidates. */
   async classify(model: NerModel | undefined, onProgress?: (done: number, total: number) => void): Promise<void> {
     if (this.options.detection === 'thorough' && model) {
-      const small = this.scanner.texts.length > 0 && !this.scanner.overBudget;
+      const full = this.scanner.texts.length > 0;
       // one progress over both reads, in characters; the second read's size is known only after the first
       let base = 0;
       let last = 0;
       const report = onProgress && ((d: number, t: number) => ((last = t), onProgress(base + d, base + t)));
-      if (small) await classifyFullText(this.scanner, model, this.options.threshold, report);
+      if (full) await classifyFullText(this.scanner, model, this.options.threshold, report);
       base += last;
-      await classifyCandidates(this.scanner, model, report);
+      await classifyCandidates(this.scanner, model, report, full ? 3 : undefined);
     }
     decide(this.scanner, {
       detection: this.options.detection === 'thorough' && model ? 'thorough' : 'basic',

@@ -1,5 +1,5 @@
-// Cloudflare: the built app as static assets, large files from R2 through worker/index.ts.
-// Deploy only after `pnpm build`, and upload the large files first (scripts/upload-large.sh).
+// Cloudflare: the built app as static assets, the model from R2 through worker/index.ts.
+// Deploy only after `pnpm build`, and upload the model first (scripts/upload-large.sh).
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "antasar-mask",
