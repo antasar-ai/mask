@@ -155,9 +155,14 @@ export function checkBalanced(xml: string): string | undefined {
   } catch (e) {
     return (e as Error).message;
   }
+  return checkTokens(tokens);
+}
+
+/** Tags balance in tokens already read; a void element (HTML-style <br> in VML) needs no close tag. */
+export function checkTokens(tokens: readonly XmlToken[], isVoid?: (name: string) => boolean): string | undefined {
   const stack: string[] = [];
   for (const t of tokens) {
-    if (t.type === 'open') stack.push(t.name!);
+    if (t.type === 'open' && !isVoid?.(t.name!)) stack.push(t.name!);
     else if (t.type === 'close') {
       const top = stack.pop();
       if (top !== t.name) return `mismatched </${t.name}>, expected </${top ?? ''}>`;

@@ -12,6 +12,8 @@ export interface ZipEntry extends RawEntry {
   content?: Uint8Array;
   /** True when content replaced the original. */
   changed: boolean;
+  /** Written uncompressed. */
+  store?: boolean;
 }
 
 const REASON: Record<string, string> = { 'zip-corrupt': 'corrupt', 'zip-password': 'encrypted', 'zip-too-large': 'too-large', 'zip-unsupported': 'corrupt' };
@@ -35,12 +37,13 @@ export function inflateEntry(e: ZipEntry): Uint8Array {
   return (e.content ??= office(() => entryBytes(e)));
 }
 
-export function replaceEntry(e: ZipEntry, data: Uint8Array): void {
+export function replaceEntry(e: ZipEntry, data: Uint8Array, store = false): void {
   e.content = data;
   e.changed = true;
+  e.store = store;
 }
 
 /** Writes the entries in the given order. Unchanged entries keep their compressed bytes. */
 export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
-  return office(() => writeArchive(entries.map((e) => (e.changed ? withContent(e, e.content ?? new Uint8Array(0)) : e))));
+  return office(() => writeArchive(entries.map((e) => (e.changed ? withContent(e, e.content ?? new Uint8Array(0), e.store) : e))));
 }

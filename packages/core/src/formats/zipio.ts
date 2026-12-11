@@ -248,9 +248,9 @@ export function crc32(data: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** The entry with new uncompressed content: compressed like the original (stored stays stored). */
-export function withContent(e: ZipEntry, content: Uint8Array): ZipEntry {
-  const method = e.method === 0 ? 0 : 8;
+/** The entry with new uncompressed content: compressed like the original (stored stays stored), or stored. */
+export function withContent(e: ZipEntry, content: Uint8Array, store = false): ZipEntry {
+  const method = store || e.method === 0 ? 0 : 8;
   const data = method === 0 ? content : deflateSync(content, { level: 6 });
   return { ...e, method, data, csize: data.length, usize: content.length, crc: crc32(content), versionNeeded: Math.max(e.versionNeeded, method === 8 ? 20 : 10) };
 }

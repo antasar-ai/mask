@@ -72,10 +72,11 @@ export class OoxmlPackage {
     return px;
   }
 
-  setBytes(name: string, data: Uint8Array): void {
+  /** New content for a part; store leaves it uncompressed (pictures). */
+  setBytes(name: string, data: Uint8Array, store = false): void {
     const e = this.byName.get(name.toLowerCase());
     if (!e) throw new Error(`missing part ${name}`);
-    replaceEntry(e, data);
+    replaceEntry(e, data, store);
     this.parsed.delete(name.toLowerCase());
   }
 
@@ -96,6 +97,11 @@ export class OoxmlPackage {
       replaceEntry(e, px.toBytes());
       px.modified = false;
     }
+  }
+
+  /** Lowercased names of the parts with new content. */
+  changedParts(): Set<string> {
+    return new Set(this.entries.filter((e) => e.changed).map((e) => e.name.toLowerCase()));
   }
 
   toBytes(): Uint8Array {
@@ -147,16 +153,21 @@ export class OoxmlPackage {
   // --- dropping ----------------------------------------------------------------------------------
 
   /**
-   * Removes a part, its own relationships part, every relationship pointing to it, the references to
-   * those relationships in their source parts, and its content type override.
+   * Removes parts, their own relationships parts, every relationship pointing to them, the references to
+   * those relationships in their source parts, and their content type overrides: one pass for all.
    */
-  dropPart(name: string): void {
-    const actual = this.actual(name) ?? name;
-    this.remove(actual);
-    const own = relsPartFor(actual);
-    if (this.has(own)) this.remove(own);
-    this.removeRelationships((r) => !r.external && r.resolved !== undefined && r.resolved.toLowerCase() === actual.toLowerCase());
-    this.removeOverride(actual);
+  dropParts(names: readonly string[]): void {
+    if (!names.length) return;
+    const gone = new Set<string>();
+    for (const name of names) {
+      const actual = this.actual(name) ?? name;
+      this.remove(actual);
+      const own = relsPartFor(actual);
+      if (this.has(own)) this.remove(own);
+      gone.add(actual.toLowerCase());
+    }
+    this.removeRelationships((r) => !r.external && r.resolved !== undefined && gone.has(r.resolved.toLowerCase()));
+    this.removeOverrides(gone);
   }
 
   /** Removes relationships matching a predicate from every rels part, and their references. */
@@ -178,13 +189,13 @@ export class OoxmlPackage {
     return n;
   }
 
-  private removeOverride(part: string): void {
+  /** Removes the content type overrides of parts (lowercased names). */
+  private removeOverrides(parts: ReadonlySet<string>): void {
     const px = this.xml(CONTENT_TYPES);
-    const want = `/${part}`.toLowerCase();
     for (let i = 0; i < px.tokens.length; i++) {
-      if (px.canon[i] !== 'ct:Override') continue;
+      if (px.canon[i] !== 'ct:Override' || !px.tokens[i]!.raw) continue;
       const pn = px.attrs(i).find((x) => x.name === 'PartName')?.value;
-      if (pn && safeDecode(pn).toLowerCase() === want) px.removeElement(i);
+      if (pn && parts.has(safeDecode(pn).replace(/^\//, '').toLowerCase())) px.removeElement(i);
     }
   }
 }

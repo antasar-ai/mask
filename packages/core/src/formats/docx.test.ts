@@ -385,6 +385,15 @@ describe('docx handler', () => {
     await expect(collectSegments(docxHandler, img, 'doc.docx', reg)).resolves.toBeDefined();
   });
 
+  it('verify reads the parts a write changed: a part copied as it was opens as before', async () => {
+    const reg = new HandlerRegistry([docxHandler]);
+    // a stray close tag in a part Word ignores, but a check of every part would not
+    const input = buildDocx({ droppable: false, extra: { 'word/webSettings.xml': hdr('w:webSettings', '</w:x>') } });
+    const { output } = await rewriteWith(docxHandler, input, NAMES, 'doc.docx', reg);
+    expect((await docxHandler.verify(output, reg.context('doc.docx', 'scan', () => undefined, () => {}))).problems).toEqual([]);
+    expect((await docxHandler.verify(output.slice(), reg.context('doc.docx', 'scan', () => undefined, () => {}))).problems.join()).toContain('word/webSettings.xml');
+  });
+
   it('verify reports broken packages', async () => {
     const ctx = new HandlerRegistry([docxHandler]).context('t', 'write', () => undefined, () => {});
     const missing = buildDocx({ droppable: false, extra: { 'word/_rels/header1.xml.rels': rels([{ id: 'r1', type: 'image', target: 'media/nope.png' }]) } });
@@ -438,6 +447,13 @@ describe('pictures inside a document', () => {
     const j = bytesOf(output, 'word/embeddings/photo.jpeg');
     expect(has(j, 'Anna Schmidt') || has(j, 'Bernd Huber')).toBe(false);
     expect(has(j, 'JFIF')).toBe(true);
+  });
+
+  it('stores a stripped picture instead of packing it again', async () => {
+    const { output } = await rewriteWith(docxHandler, input(), NAMES);
+    const { readZip } = await import('./ooxml/zip.ts');
+    const methods = Object.fromEntries(readZip(output).map((e) => [e.name, e.method]));
+    expect([methods['word/media/photo.jpeg'], methods['word/media/shot.png'], methods['word/document.xml']]).toEqual([0, 0, 8]);
   });
 
   it('masks the text of an SVG picture', async () => {

@@ -37,6 +37,7 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
     });
   }
   const out: ZipEntry[] = [];
+  const fresh = new Set<string>();
   let leftOut = 0;
   const targets = entries.map((e) =>
     e.name
@@ -77,7 +78,8 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
         if (bytes && IMAGE_EXT.has(extOf(e.name))) {
           ctx.issue({ level: 'info', code: 'not-checked', message: `Image ${e.name} copied, not checked`, part: e.name });
           const clean = ctx.mode === 'write' ? stripImageMetadata(bytes, extOf(e.name)) : bytes;
-          if (clean !== bytes) entry = withContent(e, clean);
+          // packed pictures do not pack again
+          if (clean !== bytes) entry = withContent(e, clean, true);
         } else {
           leftOut++;
           continue;
@@ -95,6 +97,7 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
         localExtra: stripExtra(entry.localExtra, [0x7075, 0x0001]),
       };
     }
+    if (entry.data !== e.data) fresh.add(name);
     out.push(entry);
   }
   // no entry names in the message: it goes into the report, and a name can hold a person's name
@@ -103,8 +106,13 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
     ctx.issue({ level: 'warn', code: 'entry-left-out', message });
   }
   if (ctx.mode === 'scan') return input;
-  return writeZip(out);
+  const bytes = writeZip(out);
+  written.set(bytes, fresh);
+  return bytes;
 }
+
+/** The entries each written archive packed anew; the others keep the bytes read and checked on input. */
+const written = new WeakMap<Uint8Array, ReadonlySet<string>>();
 
 export const zipHandler: FormatHandler = {
   id: 'zip',
@@ -113,7 +121,8 @@ export const zipHandler: FormatHandler = {
   verify: async (output): Promise<VerifyResult> => {
     try {
       const a = readZip(output);
-      for (const e of a.entries) if (!e.name.endsWith('/')) entryBytes(e);
+      const fresh = written.get(output);
+      for (const e of a.entries) if (!e.name.endsWith('/') && (!fresh || fresh.has(e.name))) entryBytes(e);
       return { ok: true, problems: [] };
     } catch (e) {
       return { ok: false, problems: [(e as Error).message] };

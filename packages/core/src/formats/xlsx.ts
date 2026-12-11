@@ -94,7 +94,7 @@ class XlsxRun {
     if (!needs) return [];
     const ref: FormulaRef = { px, tok, text, literals: new Map() };
     if (attr) ref.attr = attr;
-    this.formulas.push(ref);
+    this.defer(ref);
     return lits.map((l, k) => ({
       text: l.value!,
       loc: `${loc}#f${k}`,
@@ -108,11 +108,16 @@ class XlsxRun {
   }
 
   bareSheet(px: XmlPart, tok: number, attr: string, value: string): void {
-    this.formulas.push({ px, tok, attr, text: value, bare: true, literals: new Map() });
+    this.defer({ px, tok, attr, text: value, bare: true, literals: new Map() });
+  }
+
+  /** A formula to rewrite once all renames are known; a scan rewrites none. */
+  defer(ref: FormulaRef): void {
+    if (this.write) this.formulas.push(ref);
   }
 
   finishFormulas(): void {
-    if (!this.write) return;
+    const renamed = this.renames.size > 0 || this.extRenames.size > 0 || this.colRenames.size > 0;
     const sheet = (name: string, ext: string | undefined) => {
       if (ext !== undefined) {
         const m = /^\[(\d+)\]$/.exec(ext);
@@ -122,6 +127,8 @@ class XlsxRun {
     };
     const column = this.colRenames.size ? (name: string) => this.colRenames.get(name.toLowerCase()) : undefined;
     for (const f of this.formulas) {
+      // without renames only a formula with a new literal changes
+      if (!renamed && !f.literals.size) continue;
       let next: string;
       if (f.bare) next = this.renames.get(f.text.toLowerCase()) ?? f.text;
       else {
@@ -406,7 +413,7 @@ class XlsxRun {
       }
       if (c === 'x:hyperlink') {
         const loc = px.attr(i, 'location');
-        if (loc?.value) this.formulas.push({ px, tok: i, attr: 'location', text: loc.value, literals: new Map() });
+        if (loc?.value) this.defer({ px, tok: i, attr: 'location', text: loc.value, literals: new Map() });
         continue;
       }
       if (c === 'x:dataRef') {
@@ -775,7 +782,7 @@ class XlsxRun {
     this.emit(px, relsUnits(px));
     for (const r of parseRels(px, '')) {
       if (r.external || !r.target.startsWith('#')) continue;
-      this.formulas.push({ px, tok: r.tok, attr: 'Target', text: r.target.slice(1), prefix: '#', literals: new Map() });
+      this.defer({ px, tok: r.tok, attr: 'Target', text: r.target.slice(1), prefix: '#', literals: new Map() });
     }
   }
 
@@ -1079,9 +1086,12 @@ function rewriteXlsx(pkg: OoxmlPackage, parts: PlannedPart[], ctx: HandlerContex
   run.finishFormulas();
 }
 
-/** Shared string counts and indices must agree with the cells that use them. */
-function verifyXlsx(pkg: OoxmlPackage, problems: string[]): void {
+/** Shared string counts and indices must agree with the cells that use them (in sheets a write changed). */
+function verifyXlsx(pkg: OoxmlPackage, problems: string[], changed: ReadonlySet<string> | undefined): void {
   const sstName = pkg.actual('xl/sharedStrings.xml');
+  const all = !changed || (sstName !== undefined && changed.has(sstName.toLowerCase()));
+  const sheets = pkg.parts().filter((p) => /^xl\/worksheets\/[^/]+\.xml$/i.test(p) && (all || changed?.has(p.toLowerCase())));
+  if (!sheets.length) return;
   let count = -1;
   if (sstName) {
     const px = pkg.xml(sstName);
@@ -1095,8 +1105,7 @@ function verifyXlsx(pkg: OoxmlPackage, problems: string[]): void {
     // uniqueCount is not checked: inputs disagree with it often and Excel ignores it; process() keeps it
     // as read and corrects it when it rewrites the part.
   }
-  for (const part of pkg.parts()) {
-    if (!/^xl\/worksheets\/[^/]+\.xml$/i.test(part)) continue;
+  for (const part of sheets) {
     const px = pkg.xml(part);
     for (let i = 0; i < px.tokens.length; i++) {
       if (px.canon[i] !== 'x:c' || px.tokens[i]!.type !== 'open') continue;

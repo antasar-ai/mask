@@ -2,8 +2,8 @@
 // apply the part policy (drop, rewrite, recurse, copy, or fail), and write the package back.
 
 import { SkipFileError, UnsupportedPartError, type FormatHandler, type HandlerContext, type VerifyResult } from '../../types.ts';
-import { decodeBytes, extOf, sameBytes } from '../encoding.ts';
-import { checkBalanced } from '../xml.ts';
+import { extOf, sameBytes } from '../encoding.ts';
+import { checkTokens } from '../xml.ts';
 import { CONTENT_TYPES, OoxmlPackage, parseRels, relType, safeDecode, sourceOfRels } from './package.ts';
 import { appUnits, byOrder, chartSheetUnits, chartUnits, coreUnits, drawingUnits, emitUnits, genericUnits, relsUnits, themeUnits, vmlUnits } from './parts.ts';
 import { DROPPED_RELATIONSHIP_TYPES, findRule, isMacroPart, type PartKind, type PartRule } from './policy.ts';
@@ -30,8 +30,8 @@ export interface OoxmlFormat {
   processors: Partial<Record<PartKind, PartProcessor>>;
   /** Rewrites all 'rewrite' parts at once, for formats with state across parts (Excel). */
   rewriteParts?: (pkg: OoxmlPackage, parts: PlannedPart[], ctx: HandlerContext) => void;
-  /** Extra structural checks. */
-  verifyExtra?: (pkg: OoxmlPackage, problems: string[]) => void;
+  /** Extra structural checks; changed holds the parts a write changed, when known. */
+  verifyExtra?: (pkg: OoxmlPackage, problems: string[], changed: ReadonlySet<string> | undefined) => void;
 }
 
 export const SHARED_PROCESSORS: Partial<Record<PartKind, PartProcessor>> = {
@@ -82,7 +82,9 @@ export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
       if (ctx.mode === 'scan') return input;
       for (const name of previews) pkg.setBytes(name, blankPicture(pkg.bytes(name), extOf(name)));
       scrubPictures(pkg, pictures);
-      return pkg.toBytes();
+      const out = pkg.toBytes();
+      written.set(out, pkg.changedParts());
+      return out;
     },
     async verify(output) {
       return verifyPackage(output, format);
@@ -144,13 +146,13 @@ function relationshipTargets(pkg: OoxmlPackage): Set<string> {
 }
 
 export function applyDrops(pkg: OoxmlPackage, plan: readonly PlannedPart[]): void {
-  for (const p of plan) if (p.rule.policy === 'drop' && pkg.has(p.name)) pkg.dropPart(p.name);
+  pkg.dropParts(plan.filter((p) => p.rule.policy === 'drop' && pkg.has(p.name)).map((p) => p.name));
   pkg.removeRelationships((r) => DROPPED_RELATIONSHIP_TYPES.includes(relType(r.type)));
 }
 
 /** Recurses into embedded files; returns the embedded pictures no handler reads, which are kept. */
 async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx: HandlerContext): Promise<string[]> {
-  let removed = 0;
+  const removed: string[] = [];
   const pictures: string[] = [];
   for (const p of plan) {
     if (p.rule.policy !== 'recurse' || !pkg.has(p.name)) continue;
@@ -169,14 +171,14 @@ async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx
         continue;
       }
       if (!p.rule.removable) throw new UnsupportedPartError(p.name, 'embedded object that no handler can read');
-      pkg.dropPart(p.name);
-      removed++;
+      removed.push(p.name);
       continue;
     }
     if (ctx.mode === 'write' && !sameBytes(out, bytes)) pkg.setBytes(p.name, out);
   }
-  if (removed) {
-    const message = removed === 1 ? 'An embedded object was removed: it cannot be checked' : `${removed} embedded objects were removed: they cannot be checked`;
+  if (removed.length) {
+    pkg.dropParts(removed);
+    const message = removed.length === 1 ? 'An embedded object was removed: it cannot be checked' : `${removed.length} embedded objects were removed: they cannot be checked`;
     ctx.issue({ level: 'warn', code: 'embedded-removed', message });
   }
   return pictures;
@@ -188,15 +190,23 @@ function scrubPictures(pkg: OoxmlPackage, pictures: readonly string[]): void {
     if (!PHOTO_EXT.has(extOf(name))) continue;
     const bytes = pkg.bytes(name);
     const out = stripImageMetadata(bytes, extOf(name));
-    if (out !== bytes) pkg.setBytes(name, out);
+    // packed pictures do not pack again
+    if (out !== bytes) pkg.setBytes(name, out, true);
   }
 }
 const PHOTO_EXT = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png']);
 
 // --- verify ---------------------------------------------------------------------------------------------
 
+/**
+ * The parts each written package changed. A part copied as it was keeps its compressed bytes and opens
+ * as before, so verify reads the changed ones (all of them for a package it did not write).
+ */
+const written = new WeakMap<Uint8Array, ReadonlySet<string>>();
+
 export function verifyPackage(bytes: Uint8Array, format: OoxmlFormat): VerifyResult {
   const problems: string[] = [];
+  const changed = written.get(bytes);
   let pkg: OoxmlPackage;
   try {
     pkg = new OoxmlPackage(bytes);
@@ -234,11 +244,16 @@ export function verifyPackage(bytes: Uint8Array, format: OoxmlFormat): VerifyRes
     }
     // XML and relationships
     for (const p of parts) {
-      if (!/\.(xml|rels|vml)$/i.test(p)) continue;
-      let text = decodeBytes(pkg.bytes(p)).text;
+      if (!/\.(xml|rels|vml)$/i.test(p) || (changed && !changed.has(p.toLowerCase()))) continue;
+      let px: XmlPart;
+      try {
+        px = pkg.xml(p); // parsed once: verifyExtra reads the same parts
+      } catch (e) {
+        problems.push(`${p}: ${(e as Error).message}`);
+        continue;
+      }
       // Legacy VML written by Excel uses HTML-style <br> inside text boxes; Office reads it.
-      if (/\.vml$/i.test(p)) text = text.replace(/<br\s*>/gi, '<br/>');
-      const err = checkBalanced(text);
+      const err = checkTokens(px.tokens, /\.vml$/i.test(p) ? (n) => /^br$/i.test(n) : undefined);
       if (err) problems.push(`${p}: ${err}`);
     }
     for (const relsName of pkg.relsParts()) {
@@ -250,7 +265,7 @@ export function verifyPackage(bytes: Uint8Array, format: OoxmlFormat): VerifyRes
         if (!pkg.has(r.resolved)) problems.push(`${relsName}: target ${r.target} does not exist`);
       }
     }
-    format.verifyExtra?.(pkg, problems);
+    format.verifyExtra?.(pkg, problems, changed);
   } catch (e) {
     problems.push(`verify failed: ${(e as Error).message}`);
   }

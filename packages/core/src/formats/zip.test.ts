@@ -92,6 +92,15 @@ describe('zip handler', () => {
     }
   });
 
+  it('stores a stripped picture instead of packing it again', async () => {
+    // JPEG with a comment segment
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xfe, 0, 7, 0x4d, 0x61, 0x78, 0x20, 0x4d, 0xff, 0xda, 0, 2, 1, 0xff, 0xd9]);
+    const input = zipSync({ 'a.jpg': [jpeg, { mtime, level: 6 }] });
+    const { output } = await rewriteWith(zipHandler, input, {}, 'a.zip', registry);
+    expect(readZip(output).entries.map((e) => [e.name, e.method])).toEqual([['a.jpg', 0]]);
+    expect((await zipHandler.verify(output, {} as never)).ok).toBe(true);
+  });
+
   it('reads backslashes in entry names as folders', async () => {
     const input = zipSync({ 'Projekt\\Max Mustermann.txt': [utf8('x'), { mtime }] });
     const { output } = await rewriteWith(zipHandler, input, { 'Max Mustermann': 'Person A' }, 'a.zip', registry);
