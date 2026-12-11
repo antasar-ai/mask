@@ -110,6 +110,9 @@ export function Check({ ui, files, scan, settings, error, onDecide, onAdd, onNam
   const [doc, setDoc] = useState<Doc | null>(null);
   const [mode, setMode] = useState<'before' | 'after'>('after');
   const [names, setNames] = useState(false);
+  // while the list of names is open, the preview behind it waits: it is made again once, when the list closes
+  const opened = useRef(scan.version);
+  const version = names ? opened.current : scan.version;
   // a decision changes the copy: the preview is made again
   useEffect(() => {
     setDoc((d) => (d?.path === path ? d : null));
@@ -117,7 +120,7 @@ export function Check({ ui, files, scan, settings, error, onDecide, onAdd, onNam
     let live = true;
     ui.call({ type: 'preview', path }).then((d) => live && setDoc(d), (e) => live && ui.fail(e));
     return () => void (live = false);
-  }, [path, scan.version]);
+  }, [path, version]);
   const nothing = files.length === scan.skipped.length;
   const off = [!settings.groups.amount && 'amounts', !settings.groups.person && 'people', !settings.groups.org && 'companies', !settings.groups.address && 'street addresses', !settings.groups.ids && 'IBANs, IDs and passwords'].filter(Boolean);
   const kept = [...off, 'product names such as SAP and Jira', 'city names', ...words(settings.keep).slice(0, 6)].join(', ');
@@ -187,7 +190,7 @@ export function Check({ ui, files, scan, settings, error, onDecide, onAdd, onNam
           <div className="row between">
             <h2>What changes</h2>
             {scan.overview.length > 0 && (
-              <button className="link sm" onClick={() => (onNames(), setNames(true))}>
+              <button className="link sm" onClick={() => (onNames(), (opened.current = scan.version), setNames(true))}>
                 See all names
               </button>
             )}
@@ -237,7 +240,7 @@ export function Pictures({ list, children }: { list: string[]; children?: ReactN
 }
 
 /** A name the scan missed. The answer says where it was found, or why it was not taken. */
-export function AddName({ where, onAdd }: { where: string; onAdd: (texts: string[]) => Promise<Added[]> }) {
+export function AddName({ where, disabled, onAdd }: { where: string; disabled?: boolean; onAdd: (texts: string[]) => Promise<Added[]> }) {
   const [text, setText] = useState('');
   const [said, setSaid] = useState('');
   const say = (a: Added) =>
@@ -256,14 +259,14 @@ export function AddName({ where, onAdd }: { where: string; onAdd: (texts: string
       onSubmit={async (e) => {
         e.preventDefault();
         const list = words(text);
-        if (!list.length) return;
+        if (!list.length || disabled) return;
         setText('');
         setSaid((await onAdd(list)).map(say).join(' '));
       }}
     >
       <div className="row tight">
         <input type="text" className="grow" aria-label="A name the scan missed" placeholder="Missed a name? Type it here" value={text} onChange={(e) => (setText(e.target.value), setSaid(''))} />
-        <button className="btn outline" disabled={!text.trim()}>
+        <button className="btn outline" disabled={disabled || !text.trim()}>
           Mask it
         </button>
       </div>

@@ -157,7 +157,7 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
           <div ref={result}>
           <Result title={masked ? `What changed: ${changed(out.overview)}` : 'Nothing to mask was found'} text={out.text} edits={out.edits} mode={mode} onMode={setMode} onCopy={() => ui.copy(applied(out.text, out.edits))}>
             <footer className="result-foot">
-              <AddName where="this text" onAdd={async (t) => (await mask([...names, ...t]))?.added.slice(names.length) ?? []} />
+              <AddName where="this text" disabled={!!busy} onAdd={async (t) => (await mask([...names, ...t]))?.added.slice(names.length) ?? []} />
               {masked && (
                 <div className="row between">
                   <span className="meta">Send it with this sentence, so the AI keeps the stand-ins unchanged.</span>

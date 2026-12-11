@@ -51,8 +51,9 @@ export type ToWorker = { id?: number } & (
   | { type: 'add'; texts: string[] }
   | { type: 'entries' }
   | { type: 'preview'; path: string }
-  /** writers: how many write workers to use, overriding the automatic choice (0: write on this worker alone). */
-  | { type: 'write'; out?: FileSystemDirectoryHandle; restorePassword?: string; restore: boolean; writers?: number }
+  /** writers: how many write workers to use, overriding the automatic choice (0: write on this worker alone).
+   * zip: without out, the name of the ZIP in the private storage; the page holds a Web Lock of that name. */
+  | { type: 'write'; out?: FileSystemDirectoryHandle; zip?: string; restorePassword?: string; restore: boolean; writers?: number }
   /** Stops a write between two files; the scan stays. */
   | { type: 'stop' }
   /** Deletes the masked ZIP from the browser's private storage once it is downloaded. */
@@ -79,9 +80,9 @@ export type FromWorker = { id?: number } & (
   | { type: 'entries'; entries: Entry[]; overview: Overview }
   | { type: 'added'; added: Added[]; entries: Entry[]; overview: Overview }
   | { type: 'preview'; path: string; outPath: string; segments: PreviewSegment[]; more: boolean }
-  /** zipFile: name of the ZIP in the origin's private storage (OPFS); zip: the bytes, where OPFS is missing. */
+  /** zipFile: name of the ZIP in the origin's private storage (OPFS); zip: the ZIP itself, where OPFS is missing. */
   /** writers: write workers started, files they wrote, files written here after a writer failed. */
-  | { type: 'written'; summary: Summary; files: FileResult[]; zipFile?: string; zip?: ArrayBuffer; restore?: ArrayBuffer; writers: WriterStats }
+  | { type: 'written'; summary: Summary; files: FileResult[]; zipFile?: string; zip?: Blob; restore?: ArrayBuffer; writers: WriterStats }
   | ({ type: 'pasted'; text: string; edits: Edit[]; overview: Overview; added: Added[] } & ModelUse)
   | ({ type: 'key' } & KeyState)
   | { type: 'unmasked'; text: string; edits: Edit[] }
