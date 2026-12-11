@@ -161,14 +161,14 @@ describe('eml: rewrite', () => {
       'From: Hans Weber <hans.weber@helix-logistik.de>\r\n' +
       'To: Anna Berg <anna.berg@example.com>,\r\n Peter Klein <peter.klein@example.com>\r\n' +
       'Subject: Status\r\n' +
-      'X-Custom-Owner: Hans Weber\r\n' +
+      'Keywords: Hans Weber\r\n' +
       'Delivered-To: anna.berg@example.com\r\n' +
       '\r\n' +
       'Hallo Anna,\r\nGruss Hans Weber\r\n';
     const reg = new HandlerRegistry([emlHandler]);
     const segs = await collectSegments(emlHandler, enc(raw));
     expect(segs.some((s) => s.text.includes('192.0.2.25'))).toBe(false); // dropped headers are not segmented
-    expect(find(segs, (s) => s.ctx.field === 'X-Custom-Owner').ctx.kind).toBe('text');
+    expect(find(segs, (s) => s.ctx.field === 'Keywords').ctx.kind).toBe('text');
     expect(find(segs, (s) => s.ctx.field === 'Return-Path').text).toBe('bounce@mx.helix-logistik.de');
     expect(find(segs, (s) => s.ctx.field === 'Delivered-To').ctx.kind).toBe('mail-header');
     const scanned = await emlHandler.process(enc(raw), reg.context('a.eml', 'scan', () => undefined, () => {}));
@@ -178,11 +178,34 @@ describe('eml: rewrite', () => {
     expect(out).not.toMatch(/^(Received|DKIM-Signature|ARC-Seal|Authentication-Results|X-MS-Exchange-Organization-AuthAs|X-Originating-IP):/m);
     expect(out).toContain('To: Anna Berg <anna.berg@example.com>,\r\n Peter Klein <peter.klein@example.com>\r\n');
     expect(out).toContain('From: Jan Weber <hans.weber@helix-logistik.de>\r\n');
-    expect(out).toContain('X-Custom-Owner: Jan Weber\r\n');
+    expect(out).toContain('Keywords: Jan Weber\r\n');
     expect(out).toContain('Gruss Jan Weber');
     // a second pass changes nothing
     const { output: again } = await rewriteWith(emlHandler, output, { Hans: 'Jan' });
     expect(again).toBe(output);
+  });
+
+  it('keeps only the X- headers mail clients read, also in an attached message', async () => {
+    const xHeaders =
+      'X-Priority: 1 (Highest)\r\n' +
+      'X-Unsent: 1\r\n' +
+      'X-Mailer: Microsoft Outlook 16.0\r\n' +
+      'X-Keywords: Weber, Angebot\r\n' +
+      'X-Custom-Owner: Hans Weber\r\n';
+    const inner = 'From: Hans Weber <hans.weber@helix-logistik.de>\r\nSubject: Angebot\r\n' + xHeaders + '\r\nHallo Anna\r\n';
+    const raw =
+      'From: Hans Weber <hans.weber@helix-logistik.de>\r\nTo: Anna Berg <anna.berg@example.com>\r\nSubject: Fwd: Angebot\r\n' +
+      'MIME-Version: 1.0\r\n' + xHeaders + 'Organization: Helix Logistik\r\n' +
+      'Content-Type: multipart/mixed; boundary="b1"\r\n\r\n' +
+      '--b1\r\nContent-Type: text/plain\r\n\r\nSiehe unten.\r\n' +
+      '--b1\r\nContent-Type: message/rfc822\r\n\r\n' + inner + '\r\n--b1--\r\n';
+    const segs = await collectSegments(emlHandler, enc(raw));
+    expect(segs.some((s) => /X-(Mailer|Keywords|Custom-Owner)/i.test(s.ctx.field ?? ''))).toBe(false);
+    const out = latin1((await rewriteWith(emlHandler, enc(raw), { Hans: 'Jan' })).output);
+    expect(out.match(/^X-[\w-]+(?=:)/gm)).toEqual(['X-Priority', 'X-Unsent', 'X-Priority', 'X-Unsent']);
+    // a header without a policy that is no X- header is masked as text
+    expect(out).toContain('Organization: Helix Logistik\r\n');
+    expect(out).toContain('From: Jan Weber <hans.weber@helix-logistik.de>\r\nSubject: Angebot\r\nX-Priority: 1 (Highest)\r\nX-Unsent: 1\r\n\r\n');
   });
 
   it('decodes and re-encodes quoted-printable, base64 and legacy charsets', async () => {

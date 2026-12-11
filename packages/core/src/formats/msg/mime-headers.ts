@@ -241,15 +241,18 @@ const ADDRESS = [
   'From', 'To', 'Cc', 'Bcc', 'Reply-To', 'Sender', 'Return-Path', 'Delivered-To', 'X-Original-To',
   'Disposition-Notification-To', 'Resent-From', 'Resent-To', 'Resent-Cc', 'Resent-Bcc', 'Resent-Sender',
   'Resent-Reply-To', 'Errors-To', 'Return-Receipt-To', 'Mail-Followup-To', 'Mail-Reply-To', 'Apparently-To',
-  'X-Original-From', 'X-Original-Sender', 'X-Forwarded-To', 'X-Forwarded-For', 'Original-Recipient', 'Final-Recipient',
+  'X-Original-From', 'X-Original-Sender', 'X-Forwarded-To', 'Original-Recipient', 'Final-Recipient',
 ];
 const SUBJECT = ['Subject', 'Thread-Topic'];
 const MSGID = ['Message-ID', 'In-Reply-To', 'References', 'Resent-Message-ID', 'Content-ID', 'Original-Message-ID'];
 const KEEP = [
   'Date', 'MIME-Version', 'Content-Transfer-Encoding', 'Content-Language', 'Accept-Language', 'Content-Class',
   'Importance', 'Priority', 'Sensitivity', 'Thread-Index', 'Precedence', 'Auto-Submitted', 'Content-Length', 'Lines',
-  'Resent-Date', 'Expires', 'Content-MD5', 'X-Priority', 'X-MSMail-Priority', 'X-Auto-Response-Suppress', 'X-Unsent',
-  'X-MimeOLE', 'Status', 'X-Status', 'X-Mozilla-Status', 'X-Mozilla-Status2', 'X-UID', 'X-Keywords',
+  'Resent-Date', 'Expires', 'Content-MD5', 'Status',
+  // X- headers without a person or a host that mail clients read: priority, Outlook's draft and auto-reply flags,
+  // mbox status flags, the IMAP UID. Every other X- header is dropped (headerPolicy).
+  'X-Priority', 'X-MSMail-Priority', 'X-Unsent', 'X-Auto-Response-Suppress', 'X-Status', 'X-Mozilla-Status',
+  'X-Mozilla-Status2', 'X-UID',
 ];
 const CANON = new Map<string, string>([...ADDRESS, ...SUBJECT, ...MSGID, ...KEEP].map((n) => [n.toLowerCase(), n]));
 const POLICY = new Map<string, HeaderPolicy>([
@@ -262,30 +265,16 @@ const POLICY = new Map<string, HeaderPolicy>([
 ]);
 
 /** Transport, routing and authentication headers: they leak hosts and IPs, and edits invalidate them anyway. */
-const DROP = new Set([
-  'received', 'received-spf', 'x-received', 'dkim-signature', 'domainkey-signature', 'authentication-results',
-  'x-original-authentication-results', 'x-originatororg', 'x-sender-ip', 'envelope-to', 'x-apparently-to', 'path',
-  'nntp-posting-host', 'feedback-id', 'x-feedback-id', 'x-csa-complaints', 'x-msfbl', 'x-antiabuse',
-  'x-report-abuse', 'x-incomingheadercount', 'x-incomingtopheadermarker', 'x-sieve', 'x-ip', 'x-orig-ip',
-  'x-delivered-to', 'x-rcpt-to', 'x-sender', 'x-sender-id', 'x-hashcash', 'x-php-originating-script', 'x-provags-id',
-  'x-df-sig', 'list-unsubscribe-post', 'x-originalarrivaltime', 'x-fireeye', 'x-scanned-by', 'x-checked-by',
-]);
-const DROP_PREFIX = [
-  'arc-', 'x-ms-', 'x-microsoft-', 'x-forefront-', 'x-eop', 'x-originating-', 'x-spam', 'x-virus', 'x-gm-',
-  'x-google-', 'x-proofpoint-', 'x-mimecast-', 'x-ironport-', 'x-barracuda-', 'x-ses-', 'x-mailgun-', 'x-source',
-  'x-envelope-', 'x-yahoo-', 'x-ymail-', 'x-sg-', 'x-authenticated-', 'x-auth-', 'x-sid-', 'x-cmae-', 'x-cloudmark-',
-  'x-pobox-', 'x-tm-', 'x-mda-', 'x-exchange-antispam-', 'x-mc-', 'x-mailscanner', 'x-amavis', 'x-dspam', 'x-rspamd',
-  'x-abuse-', 'x-ovh-', 'x-ui-', 'x-vade', 'x-cse-', 'x-cnfs-', 'x-pp-', 'x-mailin-', 'x-mailjet-', 'x-mandrill-',
-  'x-sfdc-', 'x-sendgrid-', 'x-zoho-', 'x-zm-', 'x-symc-', 'x-fe-', 'x-trend', 'x-tmase-', 'x-nai-', 'x-sophos-',
-  'x-lasso-', 'x-sh-', 'x-kse-', 'x-kasl-', 'x-ninja-', 'x-sentinel', 'x-rzg-', 'x-ac-', 'x-dkim',
-];
+const DROP = new Set(['received', 'received-spf', 'dkim-signature', 'domainkey-signature', 'authentication-results', 'envelope-to', 'path', 'nntp-posting-host', 'feedback-id', 'list-unsubscribe-post']);
+const DROP_PREFIX = ['arc-'];
 
 export function headerPolicy(name: string): HeaderPolicy {
   if (!name) return 'text';
   const lower = name.toLowerCase();
   const p = POLICY.get(lower);
   if (p) return p;
-  if (DROP.has(lower) || DROP_PREFIX.some((p) => lower.startsWith(p)) || /^x-mailer-.*-id$/.test(lower)) return 'drop';
+  // an X- header is whatever its sender wanted to add: a scanner's verdict, a host, a user's name or tags
+  if (lower.startsWith('x-') || DROP.has(lower) || DROP_PREFIX.some((p) => lower.startsWith(p))) return 'drop';
   return 'text';
 }
 
@@ -601,7 +590,7 @@ export function rewriteHeaderFields(fields: readonly HeaderField[], o: HeaderRew
       } else out.push(f);
       return;
     }
-    // subject, unknown and X- headers, junk lines: unstructured text
+    // subject, unknown headers, junk lines: unstructured text
     const r = rewriteUnstructured(f, idx, name, v, colon, o, base, policy === 'subject' ? 'subject' : 'text');
     if (r !== f) changed = true;
     out.push(r);

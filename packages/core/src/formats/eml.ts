@@ -4,8 +4,9 @@
 // Policy:
 //  - address headers (From, To, Cc, ...): display names, addresses and comments as 'mail-header' segments
 //  - Subject, Thread-Topic: 'subject'; Message-ID, In-Reply-To, References, Content-ID: the ids as 'text'
-//  - transport and authentication headers (Received, DKIM-Signature, ARC-*, X-MS-Exchange-*, ...): dropped
-//  - other headers, including unknown X- headers: unstructured 'text'
+//  - transport and authentication headers (Received, DKIM-Signature, ARC-*, ...): dropped
+//  - X- headers: dropped, except the few mail clients read (X-Priority, X-Unsent, ...) and X-Original-To and its kin
+//  - other headers: unstructured 'text'
 //  - text/plain and text/html bodies in any charset and transfer encoding: 'paragraph' blocks, link targets
 //  - attachments: file name as 'file-name', content through ctx.recurse; without a handler images are copied
 //    ("not checked"), text-like parts are segmented here, message/rfc822 recurses into this handler, anything

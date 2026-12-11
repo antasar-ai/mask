@@ -343,19 +343,19 @@ describe('msg: special cases', () => {
   });
 
   it('keeps named internet headers that the header policy keeps, as in the transport headers', async () => {
-    // X-MimeOLE: a version number that looks like a phone number must not be masked here and kept there
+    // X-UID: a number that looks like a phone number must not be masked here and kept there
     const guid = new Uint8Array([0x86, 0x03, 0x02, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
-    const name = u16('X-MimeOLE');
+    const name = u16('X-UID');
     const strings = new Uint8Array(4 + name.length);
     new DataView(strings.buffer).setUint32(0, name.length, true);
     strings.set(name, 4);
     const ents = new Uint8Array(8);
     new DataView(ents.buffer).setUint32(4, 1 | (3 << 1), true);
-    const value = 'Produced By Microsoft MimeOLE V6.00.2900.3028';
+    const value = '0171 2900 3028';
     const msg = writeCfb([
       ...storage('', [
         { tag: 0x001a001f, data: u16('IPM.Note') },
-        { tag: 0x007d001f, data: u16(`X-MimeOLE: ${value}\r\n`) },
+        { tag: 0x007d001f, data: u16(`X-UID: ${value}\r\n`) },
         { tag: 0x8000001f, data: u16(value) },
       ], 32),
       { path: '__nameid_version1.0/__substg1.0_00020102', type: 'stream', content: guid },
@@ -368,7 +368,7 @@ describe('msg: special cases', () => {
   it('drops named internet headers that the header policy drops, and names other named properties', async () => {
     const guid = new Uint8Array([0x86, 0x03, 0x02, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
     const name1 = u16('x-originating-ip');
-    const name2 = u16('x-custom-owner');
+    const name2 = u16('keywords');
     const strings = new Uint8Array(4 + name1.length + 4 + name2.length + 2);
     new DataView(strings.buffer).setUint32(0, name1.length, true);
     strings.set(name1, 4);
@@ -393,7 +393,7 @@ describe('msg: special cases', () => {
     ]);
     const segs = await collectSegments(msgHandler, msg);
     expect(segs.map((s) => s.text)).not.toContain('[198.51.100.7]');
-    expect(find(segs, (s) => s.text === 'Hans Weber').ctx).toMatchObject({ kind: 'text', field: 'named:x-custom-owner' });
+    expect(find(segs, (s) => s.text === 'Hans Weber').ctx).toMatchObject({ kind: 'text', field: 'named:keywords' });
     const { output } = await rewriteWith(msgHandler, msg, {});
     const t = tree(output);
     expect(t.has('__substg1.0_8000001F')).toBe(false);

@@ -570,7 +570,7 @@ async function processProp(job: Job, st: MessageState, it: PropItem, role: Role,
       }
       return;
     }
-    if (policy === 'keep') return; // as in the transport headers: X-MimeOLE, MIME-Version, ...
+    if (policy === 'keep') return; // as in the transport headers: X-Priority, MIME-Version, ...
   }
   if (base === PT_BINARY || base === 0x00fb || base === 0x00fd || base === 0x00fe) {
     await processBinary(job, st, it, level);
