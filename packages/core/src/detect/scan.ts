@@ -9,7 +9,7 @@ import type { Segment, SegmentKind } from '../types.ts';
 import { cueValue, type CueType, ORG_META, PERSON_META, readField, trackerIdField } from './fields.ts';
 import { inList, PARTICLE_ALT, parsePersonName, parseUsername, PARTICLES, splitCamel, splitPeople } from './names.ts';
 import { EMAIL_RE, findPatterns, JIRA_MENTION_RE, RESERVED_DOMAIN, splitEmail } from './patterns.ts';
-import { anyOf, capitalise, STREET_ALONE, STREET_PREPOSITIONS, STREET_WORDS } from './words.ts';
+import { anyOf, capitalise, CLOSING, FEMALE_TITLES, GREETINGS, MALE_TITLES, STREET_ALONE, STREET_PREPOSITIONS, STREET_WORDS, TITLES } from './words.ts';
 
 export interface Candidate {
   key: string;
@@ -30,21 +30,21 @@ const CAPH = String.raw`${CAP}(?:-${CAP})*`;
 const PART = String.raw`(?:${PARTICLE_ALT})`;
 
 const HONORIFIC_RE = new RegExp(
-  String.raw`(?<![\p{L}])(Herrn?|Frau|Hr\.|Fr\.|Mr\.?|Mrs\.?|Ms\.?|Miss|Dr\.|Prof\.)((?:\s+(?:Dr\.|Prof\.|Dipl\.-\p{L}+\.?|Ing\.|med\.|rer\.\s?nat\.))*)\s+(${CAPH})((?:\s+${PART})*\s+${CAPH})?`,
+  String.raw`(?<![\p{L}])(${anyOf(TITLES)})((?:\s+(?:Dr\.|Prof\.|Dipl\.-\p{L}+\.?|Ing\.|med\.|rer\.\s?nat\.))*)\s+(${CAPH})((?:\s+${PART})*\s+${CAPH})?`,
   'gu',
 );
 const SALUTATION_RE = new RegExp(
-  String.raw`(?:^|[\n.!?;]\s*|\s)(?:Hallo|Hi|Hey|Moin|Servus|Grüezi|Gruezi|Liebe[rs]?|Dear|Hello|Guten\s+(?:Morgen|Tag|Abend)|Danke|Thanks|Thank\s+you)\s*,?\s+(${CAPH})(?:\s+(${CAPH}))?\s*(?=[,!:\n]|$)`,
+  String.raw`(?:^|[\n.!?;]\s*|\s)${anyOf(GREETINGS)}\s*,?\s+(${CAPH})(?:\s+(${CAPH}))?\s*(?=[,!:\n]|$)`,
   'gu',
 );
-const SALUTATION_STOP = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'hr', 'fr', 'herrn', 'team', 'zusammen', 'alle', 'allerseits', 'kollegen', 'kolleginnen', 'leute', 'everyone', 'all', 'folks', 'together', 'there', 'herr', 'frau', 'damen', 'ladies', 'sir', 'madam', 'jungs', 'ihr', 'euch', 'dir', 'ihnen']);
-const CLOSING_RE = /(?:^|\n)[ \t]*(?:(?:viele|beste|liebe|freundliche|herzliche|schöne|sonnige|mit\s+freundlichen|mit\s+besten|freundlichen)\s+grü(?:ß|ss)en?|grü(?:ß|ss)e|gru(?:ß|ss)|vg|lg|bg|mfg|best\s+regards|kind\s+regards|warm\s+regards|regards|best|cheers|thanks|danke|thx|ciao|bis\s+bald)[ \t]*[,!.]?[ \t]*(?:\n[ \t]*\n?[ \t]*|[ \t]+)([^\n]{2,60})/giu;
-// Words one of the patterns above must contain: a cheap test before the pattern runs (same flags, so a
-// pattern match always contains a hint match).
-const HONORIFIC_HINT = /Herr|Frau|Hr\.|Fr\.|Mr|Ms|Miss|Dr\.|Prof\./u;
-const SALUTATION_HINT = /Hallo|Hi|Hey|Moin|Servus|Grüezi|Gruezi|Liebe|Dear|Hello|Guten|Danke|Thank/u;
+// a greeting before a title or a group: Hallo Herr Weber, Hallo Team, Liebe Kollegen
+const SALUTATION_STOP = new Set(['team', 'zusammen', 'alle', 'allerseits', 'kollegen', 'kolleginnen', 'leute', 'everyone', 'all', 'folks', 'together', 'there', 'damen', 'ladies', 'jungs', 'ihr', 'euch', 'dir', 'ihnen']);
+const CLOSING_RE = new RegExp(String.raw`(?:^|\n)[ \t]*${CLOSING}[ \t]*[,!.]?[ \t]*(?:\n[ \t]*\n?[ \t]*|[ \t]+)([^\n]{2,60})`, 'giu');
+// The same words without the context around them: a cheap test before the pattern runs.
+const HONORIFIC_HINT = new RegExp(anyOf(TITLES), 'u');
+const SALUTATION_HINT = new RegExp(anyOf(GREETINGS), 'u');
+const CLOSING_HINT = new RegExp(CLOSING, 'iu');
 const TEAM_WORD = /(?:team|desk|management|support|office|büro|abteilung|gruppe|service|center|centre|hotline|redaktion|vertrieb)$/i;
-const CLOSING_HINT = /gr[üu]|vg|lg|bg|mfg|regards|best|cheers|thanks|danke|thx|ciao|bis/iu;
 const NAME_SHAPE_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH})((?:\s+${PART})*)\s+(${CAPH})(?![\p{L}\p{M}])`, 'gu');
 const MENTION_RE = /(?<![\p{L}\p{N}@.])@([\p{L}][\p{L}\p{M}._-]{1,40}[\p{L}])/gu;
 // Azure DevOps: <a href="#" data-vss-mention="version:2.0,<guid>">@Anna Schmidt</a>
@@ -249,7 +249,7 @@ export class Scanner {
     if (HONORIFIC_HINT.test(text)) for (const m of text.matchAll(HONORIFIC_RE)) {
       const a = m[3]!;
       const b = m[4]?.trim();
-      const g = /^(herrn?|hr\.|mr\.?)$/i.test(m[1]!) ? 'm' : /^(frau|fr\.|mrs\.?|ms\.?|miss)$/i.test(m[1]!) ? 'f' : undefined;
+      const g = MALE_TITLES.includes(m[1]!) ? 'm' : FEMALE_TITLES.includes(m[1]!) ? 'f' : undefined;
       if (g) for (const w of [a, b?.split(/\s+/).pop()]) if (w) reg.hintGender(w, g);
       if (b) {
         if (lex.firstGender(a) && !lex.isWord(b.split(/\s+/).pop()!)) reg.addName(a, b, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
@@ -259,7 +259,7 @@ export class Scanner {
     if (SALUTATION_HINT.test(text)) for (const m of text.matchAll(SALUTATION_RE)) {
       const a = m[1]!;
       const b = m[2];
-      if (SALUTATION_STOP.has(a.toLowerCase())) continue;
+      if (lex.isHonorific(a) || SALUTATION_STOP.has(a.toLowerCase())) continue;
       const at = m.index + m[0].indexOf(a);
       const greet = /Liebe[rs]?/u.exec(m[0])?.[0];
       if (greet === 'Lieber' || greet === 'Liebe') reg.hintGender(a, greet === 'Lieber' ? 'm' : 'f');

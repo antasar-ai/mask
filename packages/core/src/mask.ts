@@ -4,6 +4,7 @@ import { cueValue, readField, trackerIdField } from './detect/fields.ts';
 import { isParticle, splitCamel } from './detect/names.ts';
 import { findPatterns, RESERVED_DOMAIN, splitEmail } from './detect/patterns.ts';
 import { monthsInDates } from './detect/scan.ts';
+import { REGARDS } from './detect/words.ts';
 import type { Lexicon } from './lexicon.ts';
 import { PLACEHOLDER_GROUP, type LiteralType, type NameToken, type PairEntry, type Register } from './register.ts';
 import { ABBREVIATIONS, amountEdits, asciiName, isReplyPrefix, MADE_UP, MADE_UP_RE, readsAsInitials, readsAsInitialsStrict, streetBase, streetVariants, STRICT_OK, withGenitive } from './mask-shapes.ts';
@@ -52,7 +53,7 @@ const NEGATIVE_CUES = new Set([
 
 const MONTHS = new Set(['january', 'march', 'april', 'may', 'june', 'july', 'august', 'januar', 'märz', 'mai', 'juni', 'juli']);
 const MONTH_CUES = new Set(['in', 'im', 'of', 'since', 'seit', 'bis', 'until', 'by', 'anfang', 'mitte', 'ende', 'early', 'mid', 'late', 'next', 'last', 'nächsten', 'letzten', 'kommenden', 'before', 'after', 'from', 'vor', 'nach', 'ab']);
-const PHRASE_AFTER = new Set(['regards', 'wishes', 'practice', 'practices', 'case', 'effort', 'grüße', 'gruesse']);
+const PHRASE_AFTER = new Set([...REGARDS, 'wishes', 'practice', 'practices', 'case', 'effort']);
 
 
 /** The group a stand-in belongs to, for the preview's colours. */
