@@ -318,7 +318,7 @@ async function scanOnce(files: InputFile[], options: Partial<JobOptions>, device
     if (Date.now() - last > 100) (last = Date.now()), post({ type: 'progress', phase: 'read', done: i, total: files.length, detail: f.path });
     let bytes: Uint8Array | undefined;
     try {
-      const r = await j.scanFile({ ...jobFile(f), read: async () => (bytes = new Uint8Array(await f.file.arrayBuffer())) });
+      const r = await j.scanFile({ path: f.path, size: f.file.size, read: async () => (bytes = new Uint8Array(await f.file.arrayBuffer())) });
       if (bytes && r.status === 'scanned' && hasPictures(f.path, bytes, r.issues.map((x) => x.code))) pictures.push(f.path);
     } catch (e) {
       // a file that vanished or cannot be read is left out; the others go on
@@ -662,7 +662,6 @@ self.addEventListener('securitypolicyviolation', (ev) => {
   post({ type: 'error', message: `Blocked by the page's security policy: ${e.blockedURI} (${e.violatedDirective})` });
 });
 self.addEventListener('unhandledrejection', (e) => post({ type: 'error', message: message((e as PromiseRejectionEvent).reason) }));
-self.addEventListener('error', (e) => post({ type: 'error', message: (e as ErrorEvent).message }));
 
 async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Transferable[] }> {
   const entries = (): FromWorker => ({ type: 'entries', entries: job!.entries(), overview: job!.overview() });
@@ -709,7 +708,7 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
       const added = m.add.map(add);
       j.skipQuestions();
       const edits = j.getMasker().edits(m.text, j.options.markStandIns);
-      return { reply: { type: 'pasted', text: m.text, edits, overview: j.overview(), added, usedModel: r.usedModel, modelError: r.modelError, device: r.device, gpuError: r.gpuError } };
+      return { reply: { type: 'pasted', edits, overview: j.overview(), added, usedModel: r.usedModel, modelError: r.modelError, device: r.device, gpuError: r.gpuError } };
     }
     case 'key':
       try {
@@ -719,7 +718,7 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
         return { reply: { type: 'key', state: /needs its password/.test(s) ? 'locked' : /Wrong password/.test(s) ? 'wrong' : 'invalid' } };
       }
     case 'unmask':
-      return { reply: { type: 'unmasked', text: m.text, edits: (await restorer(m.key)).edits(m.text) } };
+      return { reply: { type: 'unmasked', edits: (await restorer(m.key)).edits(m.text) } };
     case 'unmask-file': {
       await setup();
       const r = await restorer(m.key);

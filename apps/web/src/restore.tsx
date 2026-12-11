@@ -119,7 +119,7 @@ export function Restore({ ui, session, error }: { ui: Ui; session: boolean; erro
             onClick={async () => {
               fresh();
               setBusy('text');
-              await ui.call({ type: 'unmask', text, key: k }).then(setOut, ui.fail);
+              await ui.call({ type: 'unmask', text, key: k }).then((r) => setOut({ text, edits: r.edits }), ui.fail);
               setBusy('');
             }}
           >

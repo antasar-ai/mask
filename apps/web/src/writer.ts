@@ -25,11 +25,9 @@ function own(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   return whole ? (bytes as Uint8Array<ArrayBuffer>) : bytes.slice();
 }
 
-function fail(e: unknown) {
-  post({ type: 'failed', message: e instanceof Error ? e.message : String(e) });
-}
+const fail = () => post({ type: 'failed' });
 
-self.addEventListener('unhandledrejection', (e) => fail((e as PromiseRejectionEvent).reason));
+self.addEventListener('unhandledrejection', fail);
 
 self.onmessage = (e: MessageEvent<ToWriter>) => {
   const m = e.data;
@@ -46,8 +44,8 @@ self.onmessage = (e: MessageEvent<ToWriter>) => {
       const outcome: FileOutcome = await j.rewriteFile({ path: m.path, size: m.file.size, read: async () => new Uint8Array(await read) });
       const bytes = outcome.bytes && own(outcome.bytes);
       post({ type: 'done', id: m.id, outcome: { ...outcome, bytes } }, bytes ? [bytes.buffer] : []);
-    } catch (err) {
-      fail(err);
+    } catch {
+      fail();
     }
   });
 };

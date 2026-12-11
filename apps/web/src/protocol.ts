@@ -1,25 +1,15 @@
 // Messages between the page and the worker that does all reading, detecting and writing. A request may
 // carry an id; the answer to it carries the same id (see call() in App.tsx). Progress has no id.
 
-import type { Edit, Entry, FileOutcome, FileResult, JobOptions, LexiconFiles, PreviewSegment, Question, WriteSnapshot } from '@antasar/mask-core';
+import type { Edit, Entry, FileOutcome, FileResult, JobOptions, LexiconFiles, MaskJob, PreviewSegment, Question, WriteSnapshot } from '@antasar/mask-core';
 
 export interface InputFile {
   path: string;
   file: File;
 }
 
-export type Summary = {
-  files: number;
-  written: number;
-  skipped: number;
-  reasons: Record<string, number>;
-  replacements: number;
-  people: number;
-  companies: number;
-  literals: Record<string, number>;
-};
-
-export type Overview = { kind: string; count: number; before?: string; after?: string }[];
+export type Summary = ReturnType<MaskJob['summary']>;
+export type Overview = ReturnType<MaskJob['overview']>;
 
 /** A key file (the restore file) and its password: from an earlier run, or for putting names back. */
 export interface KeyInput {
@@ -83,9 +73,9 @@ export type FromWorker = { id?: number } & (
   /** zipFile: name of the ZIP in the origin's private storage (OPFS); zip: the ZIP itself, where OPFS is missing. */
   /** writers: write workers started, files they wrote, files written here after a writer failed. */
   | { type: 'written'; summary: Summary; files: FileResult[]; zipFile?: string; zip?: Blob; restore?: ArrayBuffer; writers: WriterStats }
-  | ({ type: 'pasted'; text: string; edits: Edit[]; overview: Overview; added: Added[] } & ModelUse)
+  | ({ type: 'pasted'; edits: Edit[]; overview: Overview; added: Added[] } & ModelUse)
   | ({ type: 'key' } & KeyState)
-  | { type: 'unmasked'; text: string; edits: Edit[] }
+  | { type: 'unmasked'; edits: Edit[] }
   | { type: 'unmasked-file'; name: string; bytes: ArrayBuffer; count: number }
   | { type: 'held'; name: string; bytes: ArrayBuffer }
   | { type: 'done' }
@@ -120,4 +110,4 @@ export interface WriterStats {
 export type ToWriter = { type: 'init'; lexicon: LexiconFiles; snapshot: WriteSnapshot } | { type: 'file'; id: number; path: string; file: File };
 
 /** failed: the writer cannot go on (it could not start, or a file threw); its files are written by the job worker. */
-export type FromWriter = { type: 'done'; id: number; outcome: FileOutcome } | { type: 'failed'; message: string };
+export type FromWriter = { type: 'done'; id: number; outcome: FileOutcome } | { type: 'failed' };

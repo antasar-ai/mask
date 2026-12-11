@@ -6,14 +6,6 @@ declare const __EDITION__: string;
 
 export async function loadHandlers(): Promise<FormatHandler[]> {
   const list: FormatHandler[] = [];
-  if (__EDITION__ !== 'enterprise') {
-    const pdf = await import('@antasar/mask-pdf');
-    for (const h of Object.values(pdf)) if (isHandler(h)) list.push(h);
-  }
+  if (__EDITION__ !== 'enterprise') list.push((await import('@antasar/mask-pdf')).pdfHandler);
   return [...list, docxHandler, xlsxHandler, pptxHandler, emlHandler, msgHandler, ...textFamilyHandlers, textFallbackHandler];
-}
-
-function isHandler(x: unknown): x is FormatHandler {
-  const h = x as FormatHandler;
-  return !!h && typeof h === 'object' && typeof h.id === 'string' && typeof h.accepts === 'function' && typeof h.process === 'function';
 }
