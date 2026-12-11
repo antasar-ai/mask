@@ -262,15 +262,30 @@ const POLICY = new Map<string, HeaderPolicy>([
 ]);
 
 /** Transport, routing and authentication headers: they leak hosts and IPs, and edits invalidate them anyway. */
-const DROP =
-  /^(received|received-spf|x-received|dkim-signature|domainkey-signature|x-google-dkim-signature|arc-.*|authentication-results|x-original-authentication-results|x-ms-.*|x-microsoft-.*|x-forefront-.*|x-eop.*|x-originating-.*|x-originatororg|x-spam.*|x-virus.*|x-gm-.*|x-google-.*|x-proofpoint-.*|x-mimecast-.*|x-ironport-.*|x-barracuda-.*|x-ses-.*|x-mailgun-.*|x-source.*|x-sender-ip|x-envelope-.*|envelope-to|x-apparently-to|path|nntp-posting-host|x-yahoo-.*|x-ymail-.*|x-sg-.*|feedback-id|x-feedback-id|x-csa-complaints|x-msfbl|x-antiabuse|x-report-abuse|x-authenticated-.*|x-auth-.*|x-incomingheadercount|x-incomingtopheadermarker|x-sid-.*|x-cmae-.*|x-cloudmark-.*|x-pobox-.*|x-sieve|x-tm-.*|x-ip|x-orig-ip|x-delivered-to|x-rcpt-to|x-sender|x-sender-id|x-mda-.*|x-mailer-.*-id|x-exchange-antispam-.*|x-ms-tnef-correlator|x-mc-.*|x-mailscanner.*|x-amavis.*|x-dspam.*|x-rspamd.*|x-hashcash|x-abuse-.*|x-php-originating-script|x-ovh-.*|x-ui-.*|x-provags-id|x-df-sig|x-vade.*|x-cse-.*|x-cnfs-.*|x-pp-.*|x-mailin-.*|x-mailjet-.*|x-mandrill-.*|x-sfdc-.*|x-sendgrid-.*|list-unsubscribe-post|x-zoho-.*|x-zm-.*|x-originalarrivaltime|x-symc-.*|x-fe-.*|x-trend.*|x-tmase-.*|x-nai-.*|x-fireeye|x-sophos-.*|x-lasso-.*|x-sh-.*|x-kse-.*|x-kasl-.*|x-ninja-.*|x-sentinel.*|x-rzg-.*|x-ac-.*|x-ui-filterresults|x-dkim.*|x-scanned-by|x-checked-by|x-virus-scanned)$/i;
+const DROP = new Set([
+  'received', 'received-spf', 'x-received', 'dkim-signature', 'domainkey-signature', 'authentication-results',
+  'x-original-authentication-results', 'x-originatororg', 'x-sender-ip', 'envelope-to', 'x-apparently-to', 'path',
+  'nntp-posting-host', 'feedback-id', 'x-feedback-id', 'x-csa-complaints', 'x-msfbl', 'x-antiabuse',
+  'x-report-abuse', 'x-incomingheadercount', 'x-incomingtopheadermarker', 'x-sieve', 'x-ip', 'x-orig-ip',
+  'x-delivered-to', 'x-rcpt-to', 'x-sender', 'x-sender-id', 'x-hashcash', 'x-php-originating-script', 'x-provags-id',
+  'x-df-sig', 'list-unsubscribe-post', 'x-originalarrivaltime', 'x-fireeye', 'x-scanned-by', 'x-checked-by',
+]);
+const DROP_PREFIX = [
+  'arc-', 'x-ms-', 'x-microsoft-', 'x-forefront-', 'x-eop', 'x-originating-', 'x-spam', 'x-virus', 'x-gm-',
+  'x-google-', 'x-proofpoint-', 'x-mimecast-', 'x-ironport-', 'x-barracuda-', 'x-ses-', 'x-mailgun-', 'x-source',
+  'x-envelope-', 'x-yahoo-', 'x-ymail-', 'x-sg-', 'x-authenticated-', 'x-auth-', 'x-sid-', 'x-cmae-', 'x-cloudmark-',
+  'x-pobox-', 'x-tm-', 'x-mda-', 'x-exchange-antispam-', 'x-mc-', 'x-mailscanner', 'x-amavis', 'x-dspam', 'x-rspamd',
+  'x-abuse-', 'x-ovh-', 'x-ui-', 'x-vade', 'x-cse-', 'x-cnfs-', 'x-pp-', 'x-mailin-', 'x-mailjet-', 'x-mandrill-',
+  'x-sfdc-', 'x-sendgrid-', 'x-zoho-', 'x-zm-', 'x-symc-', 'x-fe-', 'x-trend', 'x-tmase-', 'x-nai-', 'x-sophos-',
+  'x-lasso-', 'x-sh-', 'x-kse-', 'x-kasl-', 'x-ninja-', 'x-sentinel', 'x-rzg-', 'x-ac-', 'x-dkim',
+];
 
 export function headerPolicy(name: string): HeaderPolicy {
   if (!name) return 'text';
   const lower = name.toLowerCase();
   const p = POLICY.get(lower);
   if (p) return p;
-  if (DROP.test(lower)) return 'drop';
+  if (DROP.has(lower) || DROP_PREFIX.some((p) => lower.startsWith(p)) || /^x-mailer-.*-id$/.test(lower)) return 'drop';
   return 'text';
 }
 
