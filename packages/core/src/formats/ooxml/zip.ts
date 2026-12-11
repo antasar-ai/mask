@@ -42,5 +42,5 @@ export function replaceEntry(e: ZipEntry, data: Uint8Array): void {
 
 /** Writes the entries in the given order. Unchanged entries keep their compressed bytes. */
 export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
-  return office(() => writeArchive({ entries: entries.map((e) => (e.changed ? withContent(e, e.content ?? new Uint8Array(0)) : e)), comment: new Uint8Array(0) }));
+  return office(() => writeArchive(entries.map((e) => (e.changed ? withContent(e, e.content ?? new Uint8Array(0)) : e))));
 }

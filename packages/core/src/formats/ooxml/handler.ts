@@ -5,11 +5,12 @@ import { SkipFileError, UnsupportedPartError, type FormatHandler, type HandlerCo
 import { decodeBytes, extOf, sameBytes } from '../encoding.ts';
 import { checkBalanced } from '../xml.ts';
 import { CONTENT_TYPES, OoxmlPackage, parseRels, relType, safeDecode, sourceOfRels } from './package.ts';
-import { appUnits, chartUnits, coreUnits, drawingUnits, emitUnits, genericUnits, relsUnits, vmlUnits } from './parts.ts';
+import { appUnits, byOrder, chartSheetUnits, chartUnits, coreUnits, drawingUnits, emitUnits, genericUnits, relsUnits, themeUnits, vmlUnits } from './parts.ts';
 import { DROPPED_RELATIONSHIP_TYPES, findRule, isMacroPart, type PartKind, type PartRule } from './policy.ts';
 import type { Unit, XmlPart } from './xmlpart.ts';
 import { IMAGE_EXT } from '../media.ts';
 import { stripImageMetadata } from '../imagemeta.ts';
+import { blankPicture, objectPictures } from './previews.ts';
 import { isCompoundFile, isZip } from './zip.ts';
 import { legacyOfficeKind } from '../legacy.ts';
 
@@ -37,10 +38,11 @@ export const SHARED_PROCESSORS: Partial<Record<PartKind, PartProcessor>> = {
   rels: (px) => relsUnits(px),
   core: (px) => coreUnits(px),
   app: (px) => appUnits(px),
-  chart: (px) => chartUnits(px),
+  chart: (px) => byOrder([...chartUnits(px), ...chartSheetUnits(px)]),
   drawingml: (px) => drawingUnits(px),
   vml: (px) => vmlUnits(px),
   generic: (px) => genericUnits(px),
+  theme: (px) => themeUnits(px),
 };
 
 
@@ -57,6 +59,7 @@ export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
       const plan = planParts(pkg, format.policy);
       applyDrops(pkg, plan);
       const rewrite = plan.filter((p) => p.rule.policy === 'rewrite' && pkg.has(p.name));
+      const previews = objectPictures(pkg, rewrite.map((p) => p.name));
       if (format.rewriteParts) format.rewriteParts(pkg, rewrite, ctx);
       else {
         for (const p of rewrite) {
@@ -66,9 +69,19 @@ export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
           emitUnits(px, proc(px, pkg, ctx), ctx);
         }
       }
-      await recurseParts(pkg, plan, ctx);
+      const unread = await recurseParts(pkg, plan, ctx);
+      const pictures = [...plan.filter((p) => p.rule.policy === 'copy' && IMAGE_EXT.has(extOf(p.name)) && pkg.has(p.name) && !previews.includes(p.name)).map((p) => p.name), ...unread];
+      if (pictures.length) {
+        const message = pictures.length === 1 ? 'A picture copied, not checked' : `${pictures.length} pictures copied, not checked`;
+        ctx.issue({ level: 'info', code: 'image-not-checked', message });
+      }
+      if (previews.length) {
+        const message = previews.length === 1 ? 'The picture of an embedded object is left empty: Office draws it again when the object is opened' : `${previews.length} pictures of embedded objects are left empty: Office draws them again when the objects are opened`;
+        ctx.issue({ level: 'info', code: 'preview-blanked', message });
+      }
       if (ctx.mode === 'scan') return input;
-      scrubPictures(pkg, plan);
+      for (const name of previews) pkg.setBytes(name, blankPicture(pkg.bytes(name), extOf(name)));
+      scrubPictures(pkg, pictures);
       return pkg.toBytes();
     },
     async verify(output) {
@@ -135,8 +148,10 @@ export function applyDrops(pkg: OoxmlPackage, plan: readonly PlannedPart[]): voi
   pkg.removeRelationships((r) => DROPPED_RELATIONSHIP_TYPES.includes(relType(r.type)));
 }
 
-async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx: HandlerContext): Promise<void> {
+/** Recurses into embedded files; returns the embedded pictures no handler reads, which are kept. */
+async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx: HandlerContext): Promise<string[]> {
   let removed = 0;
+  const pictures: string[] = [];
   for (const p of plan) {
     if (p.rule.policy !== 'recurse' || !pkg.has(p.name)) continue;
     const bytes = pkg.bytes(p.name);
@@ -149,7 +164,10 @@ async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx
       out = null;
     }
     if (out === null) {
-      if (IMAGE_EXT.has(extOf(p.name))) continue;
+      if (IMAGE_EXT.has(extOf(p.name))) {
+        pictures.push(p.name);
+        continue;
+      }
       if (!p.rule.removable) throw new UnsupportedPartError(p.name, 'embedded object that no handler can read');
       pkg.dropPart(p.name);
       removed++;
@@ -161,15 +179,16 @@ async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx
     const message = removed === 1 ? 'An embedded object was removed: it cannot be checked' : `${removed} embedded objects were removed: they cannot be checked`;
     ctx.issue({ level: 'warn', code: 'embedded-removed', message });
   }
+  return pictures;
 }
 
 /** Copied JPEG and PNG pictures lose their EXIF, XMP and text chunks: camera owner, author, place. */
-function scrubPictures(pkg: OoxmlPackage, plan: readonly PlannedPart[]): void {
-  for (const p of plan) {
-    if (p.rule.policy !== 'copy' || !PHOTO_EXT.has(extOf(p.name)) || !pkg.has(p.name)) continue;
-    const bytes = pkg.bytes(p.name);
-    const out = stripImageMetadata(bytes, extOf(p.name));
-    if (out !== bytes) pkg.setBytes(p.name, out);
+function scrubPictures(pkg: OoxmlPackage, pictures: readonly string[]): void {
+  for (const name of pictures) {
+    if (!PHOTO_EXT.has(extOf(name))) continue;
+    const bytes = pkg.bytes(name);
+    const out = stripImageMetadata(bytes, extOf(name));
+    if (out !== bytes) pkg.setBytes(name, out);
   }
 }
 const PHOTO_EXT = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png']);

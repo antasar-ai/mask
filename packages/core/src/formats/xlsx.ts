@@ -5,9 +5,9 @@
 
 import type { HandlerContext, SegmentContext } from '../types.ts';
 import { encodeText, localName } from './xml.ts';
-import { colName, parseRef, rewriteFormula, stringLiterals } from './ooxml/formula.ts';
+import { cleanSheetName, colName, parseRef, rewriteFormula, SHEET_LIMITS, stringLiterals } from './ooxml/formula.ts';
 import { makeOoxmlHandler, SHARED_PROCESSORS, type OoxmlFormat, type PlannedPart } from './ooxml/handler.ts';
-import { OoxmlPackage } from './ooxml/package.ts';
+import { OoxmlPackage, parseRels } from './ooxml/package.ts';
 import {
   appUnits,
   attributeUnits,
@@ -18,13 +18,12 @@ import {
   drawingUnits,
   emitUnit,
   genericUnits,
+  relsUnits,
   vmlUnits,
   type AttrMatcher,
 } from './ooxml/parts.ts';
 import { XLSX_POLICY } from './ooxml/policy.ts';
-import { attrUnit, elementUnit, encodeXstr, isNumeric, UnitBuilder, type Unit, type XmlPart } from './ooxml/xmlpart.ts';
-
-const SHEET_LIMITS = { maxLength: 31, forbidden: '[]:*?/\\' };
+import { attrUnit, elementUnit, encodeXstr, isNumeric, setElementText, UnitBuilder, type Unit, type XmlPart } from './ooxml/xmlpart.ts';
 
 interface SheetInfo {
   name: string;
@@ -53,6 +52,8 @@ interface FormulaRef {
   text: string;
   /** The value is a bare sheet name, not a formula. */
   bare?: boolean;
+  /** Written before the formula: '#' of a link to a place in the workbook. */
+  prefix?: string;
   literals: Map<number, string>;
 }
 
@@ -129,7 +130,7 @@ class XlsxRun {
         next = rewriteFormula(f.text, rw);
       }
       if (next === f.text) continue;
-      if (f.attr) f.px.setAttr(f.tok, f.attr, next);
+      if (f.attr) f.px.setAttr(f.tok, f.attr, (f.prefix ?? '') + next);
       else setElementText(f.px, f.tok, encodeText(next));
     }
   }
@@ -184,8 +185,7 @@ class XlsxRun {
     const taken = new Set(this.sheets.filter((s) => s.newName === undefined).map((s) => s.name.toLowerCase()));
     for (const s of this.sheets) {
       if (s.newName === undefined) continue;
-      let n = s.newName.replace(/[[\]:*?/\\]/g, '_').replace(/^'+|'+$/g, '').slice(0, 31).trim();
-      if (!n) n = 'Sheet';
+      let n = cleanSheetName(s.newName) || 'Sheet';
       let k = 2;
       const base = n;
       while (taken.has(n.toLowerCase()) || n.toLowerCase() === 'history') {
@@ -203,27 +203,51 @@ class XlsxRun {
 
   // --- styles -------------------------------------------------------------------------------------------
 
+  /** Date styles, and the text a person typed into styles: quoted text of number formats, cell style names. */
   styles(): void {
     const part = this.pkg.actual('xl/styles.xml');
     if (!part) return;
     const px = this.pkg.xml(part);
     const custom = new Map<number, string>();
     const xfs: number[] = [];
+    const units: Unit[] = [];
+    const formats: { tok: number; code: string; literals: Map<number, string> }[] = [];
+    let n = 0;
     for (let i = 0; i < px.tokens.length; i++) {
       const t = px.tokens[i]!;
       if (t.type !== 'open' && t.type !== 'selfclose') continue;
       const c = px.canon[i];
       if (c === 'x:numFmt') {
         const id = parseInt(px.attr(i, 'numFmtId')?.value ?? '', 10);
-        if (Number.isFinite(id)) custom.set(id, px.attr(i, 'formatCode')?.value ?? '');
+        const code = px.attr(i, 'formatCode')?.value ?? '';
+        if (Number.isFinite(id)) custom.set(id, code);
+        const f = { tok: i, code, literals: new Map<number, string>() };
+        [...code.matchAll(FORMAT_LITERAL)].forEach((m, k) => {
+          if (!/\p{L}/u.test(m[1]!)) return;
+          units.push({ text: m[1]!, loc: `${part}#numFmt${n}#${k}`, ctx: { kind: 'text', field: 'numFmt' }, pieces: [], order: i + k / 1000, apply: (_e, next) => void f.literals.set(k, next) });
+        });
+        formats.push(f);
+        n++;
       } else if (c === 'x:xf' && px.parentName(i) === 'x:cellXfs') {
         xfs.push(parseInt(px.attr(i, 'numFmtId')?.value ?? '0', 10) || 0);
+      } else if (c === 'x:cellStyle' && !px.attr(i, 'builtinId')) {
+        const name = px.attr(i, 'name');
+        if (name?.value) units.push(attrUnit(px, i, name, `${part}#cellStyle${i}`, { kind: 'text', field: 'cellStyle' }));
       }
     }
     xfs.forEach((id, idx) => {
       const code = custom.get(id);
       if (code !== undefined ? isDateFormat(code) : isBuiltinDate(id)) this.dateStyles.add(idx);
     });
+    this.emit(px, byOrder(units));
+    for (const f of formats) {
+      if (!f.literals.size) continue;
+      let k = 0;
+      px.setAttr(f.tok, 'formatCode', f.code.replace(FORMAT_LITERAL, (m) => {
+        const next = f.literals.get(k++);
+        return next === undefined ? m : `"${next.replace(/"/g, '')}"`;
+      }));
+    }
   }
 
   // --- shared strings -------------------------------------------------------------------------------
@@ -284,6 +308,7 @@ class XlsxRun {
     }
     const cells: CellUnit[] = [];
     const other: Unit[] = [];
+    const inline = new Map<Unit, number>();
     const rowStats = new Map<number, { nonEmpty: number; strings: number }>();
     let row = 0;
     let col = -1;
@@ -342,6 +367,7 @@ class XlsxRun {
           unit = richText(px, isOpen, loc, { kind: 'cell', valueType: 'string' });
           unit.order = i;
           isString = true;
+          inline.set(unit, isOpen);
         } else if (type === 'str' && vOpen >= 0) {
           unit = elementUnit(px, vOpen, loc, { kind: 'cell', valueType: fOpen >= 0 ? 'formula' : 'string' }, 'xstr');
           unit.order = i;
@@ -426,10 +452,13 @@ class XlsxRun {
         item.unit.loc = x.unit.loc;
         item.unit.ctx = x.unit.ctx;
         emitUnit(sst!.px, item.unit, this.ctx);
+        dropPhonetic(sst!.px, item.unit, item.open);
         continue;
       }
       if (x.sst !== undefined) sst!.items[x.sst]!.emitted = true;
       emitUnit(px, x.unit, this.ctx);
+      const is = inline.get(x.unit);
+      if (is !== undefined) dropPhonetic(px, x.unit, is);
     }
   }
 
@@ -452,6 +481,7 @@ class XlsxRun {
       item.unit.loc = `${part}#si${idx}`;
       item.unit.ctx = { kind: 'cell', valueType: 'string' };
       emitUnit(this.sst!.px, item.unit, this.ctx);
+      dropPhonetic(this.sst!.px, item.unit, item.open);
     });
   }
 
@@ -486,7 +516,16 @@ class XlsxRun {
               this.colRenames.set(name.value.toLowerCase(), next);
             }
           }
-        } else units.push(attrUnit(px, i, name, `${part}#tableColumn${n}@name`, { kind: 'header-cell' }));
+        } else {
+          const u = attrUnit(px, i, name, `${part}#tableColumn${n}@name`, { kind: 'header-cell' });
+          const old = name.value;
+          // formulas name the column too ("Tabelle1[Max Müller]")
+          u.apply = (_e, next) => {
+            px.setAttr(i, 'name', next);
+            this.colRenames.set(old.toLowerCase(), next);
+          };
+          units.push(u);
+        }
         n++;
       } else if ((c === 'x:calculatedColumnFormula' || c === 'x:totalsRowFormula') && t.type === 'open') {
         units.push(...this.formula(px, i, px.textOf(i), `${part}#${localName(c)}${n}`));
@@ -720,7 +759,7 @@ class XlsxRun {
       const t = px.tokens[i]!;
       if (t.type !== 'open' && t.type !== 'selfclose') continue;
       const c = px.canon[i];
-      if ((c === 'c:f' || c === 'cx:f' || (c && c.startsWith('xv:Fmla'))) && t.type === 'open') {
+      if ((c === 'c:f' || c === 'cx:f' || c === 'c15:f' || c === 'c15:sqref' || (c && c.startsWith('xv:Fmla'))) && t.type === 'open') {
         units.push(...this.formula(px, i, px.textOf(i), `${part}#f${n++}`));
       } else if (c === 'xdr:sp') {
         const tl = px.attr(i, 'textlink');
@@ -728,6 +767,16 @@ class XlsxRun {
       }
     }
     this.emit(px, byOrder(units));
+  }
+
+  /** Relationships: external targets are text; a link to a place in the workbook ("#'Sheet'!A1") follows sheet renames. */
+  rels(part: string): void {
+    const px = this.pkg.xml(part);
+    this.emit(px, relsUnits(px));
+    for (const r of parseRels(px, '')) {
+      if (r.external || !r.target.startsWith('#')) continue;
+      this.formulas.push({ px, tok: r.tok, attr: 'Target', text: r.target.slice(1), prefix: '#', literals: new Map() });
+    }
   }
 
   /** app.xml: TitlesOfParts entries that are sheet names follow the sheet renames. */
@@ -756,6 +805,7 @@ class XlsxRun {
 
 // --- helpers --------------------------------------------------------------------------------------------------------
 
+const FORMAT_LITERAL = /"([^"]*)"/g;
 const HEADER_FOOTER = new Set(['x:oddHeader', 'x:oddFooter', 'x:evenHeader', 'x:evenFooter', 'x:firstHeader', 'x:firstFooter']);
 const SHARED_ITEMS = new Set(['x:sharedItems', 'x:groupItems']);
 
@@ -783,21 +833,11 @@ function richText(px: XmlPart, open: number, loc: string, ctx: SegmentContext): 
   return { text: b.text, loc, ctx, pieces: b.pieces, order: open };
 }
 
-/** Replaces the text content of the element opened at i. */
-function setElementText(px: XmlPart, open: number, raw: string): void {
+/** A masked string loses its phonetic reading (rPh): it spells the old text and its offsets no longer fit. */
+function dropPhonetic(px: XmlPart, u: Unit, open: number): void {
+  if (u.result === undefined || u.result === u.text) return;
   const end = px.match[open]!;
-  let done = false;
-  if (end >= 0) {
-    for (let k = open + 1; k < end; k++) {
-      const t = px.tokens[k]!;
-      if (px.parent[k] !== open || (t.type !== 'text' && t.type !== 'cdata')) continue;
-      t.raw = done ? '' : raw;
-      t.type = 'text';
-      done = true;
-    }
-  }
-  if (!done && end >= 0) px.tokens[open]!.raw += raw;
-  px.modified = true;
+  for (let k = open + 1; k < end; k++) if (px.parent[k] === open && px.canon[k] === 'x:rPh' && px.tokens[k]!.type !== 'close') px.removeElement(k);
 }
 
 /** Numeric cells keep numbers; a non-numeric replacement turns the cell into a string cell. */
@@ -854,7 +894,7 @@ const workbookAttrs: AttrMatcher = (el, a, px, i) => {
 };
 
 // x14:filter: the newer filter of a column, written next to the old one (a filter on a column of names)
-const SHEET_ATTR_ELEMENTS = new Set(['x:hyperlink', 'x:dataValidation', 'x14:dataValidation', 'x:filter', 'x:customFilter', 'x14:filter', 'x14:customFilter', 'x:scenario', 'x:inputCells']);
+const SHEET_ATTR_ELEMENTS = new Set(['x:hyperlink', 'x:dataValidation', 'x14:dataValidation', 'x:filter', 'x:customFilter', 'x14:filter', 'x14:customFilter', 'x:scenario', 'x:inputCells', 'x:cfRule', 'x14:cfRule']);
 
 const sheetAttrs: AttrMatcher = (el, a, px, i) => {
   const ln = localName(el);
@@ -864,6 +904,8 @@ const sheetAttrs: AttrMatcher = (el, a, px, i) => {
   if (el === 'x:scenario' && a.canon === 'user') return { kind: 'author', field: 'user' };
   if (el === 'x:scenario' && (a.canon === 'comment' || a.canon === 'name')) return { kind: 'text', field: a.canon };
   if (el === 'x:inputCells' && a.canon === 'val') return { kind: 'cell', field: 'scenario' };
+  // "cell contains …": the text is also a literal of the rule's formula
+  if (ln === 'cfRule' && a.canon === 'text') return { kind: 'text', field: 'cfRule' };
   return commonAttrs(el, a, px, i);
 };
 
@@ -1020,6 +1062,11 @@ function rewriteXlsx(pkg: OoxmlPackage, parts: PlannedPart[], ctx: HandlerContex
       case 'app':
         appPart = name;
         break;
+      case 'rels':
+        run.rels(name);
+        break;
+      case 'styles':
+        break; // read with the workbook
       default: {
         const proc = SHARED_PROCESSORS[p.rule.as!];
         if (!proc) throw new Error(`no processor for ${p.rule.as}`);

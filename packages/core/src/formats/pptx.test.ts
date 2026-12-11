@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Segment } from '../types.ts';
 import { pptxHandler } from './pptx.ts';
+import { legacyHandler } from './legacy.ts';
 import { HandlerRegistry } from './registry.ts';
 import { collectSegments, rewriteWith } from '../testing.ts';
 import { allText, APP, contentTypes, CORE, CT, CUSTOM_PROPS, NS, partText, rels, XML_DECL, zipParts } from './ooxml/testkit.ts';
@@ -158,9 +159,10 @@ describe('pptx handler', () => {
     expect(slide).toContain('<a:t>Projekt_x000B_Leitung</a:t>');
   });
 
-  it('returns the input bytes when nothing changes', async () => {
+  it('writes the same parts when nothing changes', async () => {
+    const { unzipSync } = await import('fflate');
     const input = buildPptx(false);
-    expect((await rewriteWith(pptxHandler, input, {})).output).toEqual(input);
+    expect(unzipSync((await rewriteWith(pptxHandler, input, {})).output)).toEqual(unzipSync(input));
   });
 
   describe('planted leaks in dropped parts', () => {
@@ -186,5 +188,40 @@ describe('pptx handler', () => {
       expect(slide).not.toContain('rIdCx');
       expect(slide).toContain('<p:custDataLst></p:custDataLst>');
     });
+  });
+});
+
+describe('charts in a presentation', () => {
+  const CHART = `${XML_DECL}<c:chartSpace xmlns:c="${NS.c}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><c:chart><c:plotArea><c:barChart><c:ser><c:tx><c:strRef><c:f>'Team Müller'!$B$1</c:f><c:strCache><c:pt idx="0"><c:v>Umsatz</c:v></c:pt></c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:f>Müller!$A$2:$A$3</c:f></c:strRef></c:cat></c:ser></c:barChart></c:plotArea></c:chart><c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
+  const deck = (embedded: Uint8Array) =>
+    zipParts({
+      '[Content_Types].xml': contentTypes({ 'ppt/presentation.xml': `${PT}.presentation.main+xml`, 'ppt/charts/chart1.xml': CT.chart }).replace('</Types>', '<Default Extension="xls" ContentType="application/vnd.ms-excel"/></Types>'),
+      '_rels/.rels': rels([{ id: 'rId1', type: 'officeDocument', target: 'ppt/presentation.xml' }]),
+      'ppt/presentation.xml': `${XML_DECL}<p:presentation ${P}/>`,
+      'ppt/_rels/presentation.xml.rels': rels([{ id: 'rId2', type: 'chart', target: 'charts/chart1.xml' }]),
+      'ppt/charts/chart1.xml': CHART,
+      'ppt/charts/_rels/chart1.xml.rels': rels([{ id: 'rId1', type: 'package', target: '../embeddings/Microsoft_Excel_97-2003_Worksheet.xls' }]),
+      'ppt/embeddings/Microsoft_Excel_97-2003_Worksheet.xls': embedded,
+    });
+
+  it('removes the data link of a chart whose workbook it cannot check', async () => {
+    const cfb = new Uint8Array(512);
+    cfb.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    const reg = new HandlerRegistry([pptxHandler, legacyHandler]);
+    const { output, issues } = await rewriteWith(pptxHandler, deck(cfb), {}, 'a.pptx', reg);
+    expect(issues.map((i) => i.code)).toContain('embedded-removed');
+    const chart = partText(output, 'ppt/charts/chart1.xml')!;
+    expect(chart).not.toContain('externalData');
+    expect(chart).toContain('<c:f>Müller!$A$2:$A$3</c:f>');
+    expect((await pptxHandler.verify(output, ctx())).problems).toEqual([]);
+  });
+
+  it('masks the sheet names of chart ranges as the embedded workbook masks its sheets', async () => {
+    const segs = await collectSegments(pptxHandler, deck(new Uint8Array(0)));
+    for (const name of ['Team Müller', 'Müller']) expect(segs.find((s) => s.text === name)?.ctx).toEqual({ kind: 'subject', field: 'sheet', limits: { maxLength: 31, forbidden: '[]:*?/\\' } });
+    const { output } = await rewriteWith(pptxHandler, deck(new Uint8Array(0)), { Müller: 'Kaiser:Bach' });
+    const chart = partText(output, 'ppt/charts/chart1.xml')!;
+    expect(chart).toContain("<c:f>'Team Kaiser_Bach'!$B$1</c:f>");
+    expect(chart).toContain('<c:f>Kaiser_Bach!$A$2:$A$3</c:f>');
   });
 });

@@ -72,9 +72,30 @@ describe('zip handler', () => {
     expect((await zipHandler.verify(output, {} as never)).ok).toBe(true);
   });
 
-  it('returns identical bytes without edits', async () => {
+  it('writes the same entries without edits, and returns the input when scanning', async () => {
     const input = outer();
-    expect((await rewriteWith(zipHandler, input, { Nobody: 'x' }, 'a.zip', registry)).output).toBe(input);
+    const { output } = await rewriteWith(zipHandler, input, { Nobody: 'x' }, 'a.zip', registry);
+    expect(readZip(output).entries.map((e) => [e.name, e.data])).toEqual(readZip(input).entries.map((e) => [e.name, e.data]));
+    expect(await zipHandler.process(input, registry.context('a.zip', 'scan', () => undefined, () => {}))).toBe(input);
+  });
+
+  it('writes every archive anew: no comments, nothing before or between its entries', async () => {
+    const z = zipSync({ 'a.txt': [utf8('Hallo'), { mtime, comment: 'von Max Mustermann' }] });
+    const note = utf8('Archiv von Max Mustermann');
+    // a self-extractor stub before the archive, a comment after it
+    const input = new Uint8Array([...utf8('MZ Max Mustermann '), ...z.subarray(0, z.length - 2), note.length, 0, ...note]);
+    expect(readZip(input).comment).toEqual(note);
+    for (const map of [{}, { Hallo: 'Tag' }]) {
+      const { output } = await rewriteWith(zipHandler, input, map, 'a.zip', registry);
+      expect(latin1Text(output)).not.toContain('Mustermann');
+      expect(Object.keys(unzipSync(output))).toEqual(['a.txt']);
+    }
+  });
+
+  it('reads backslashes in entry names as folders', async () => {
+    const input = zipSync({ 'Projekt\\Max Mustermann.txt': [utf8('x'), { mtime }] });
+    const { output } = await rewriteWith(zipHandler, input, { 'Max Mustermann': 'Person A' }, 'a.zip', registry);
+    expect(Object.keys(unzipSync(output))).toEqual(['Projekt/Person A.txt']);
   });
 
   it('leaves out entries no handler accepts or their handler refuses, and says so without their names', async () => {

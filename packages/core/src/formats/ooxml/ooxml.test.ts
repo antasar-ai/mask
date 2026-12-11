@@ -171,3 +171,25 @@ describe('default shape names', () => {
       expect(isDefaultShapeName(n), n).toBe(false);
   });
 });
+
+describe('attribute values', () => {
+  it('keep line breaks and tabs when written back', async () => {
+    const { encodeAttr, parseAttrs } = await import('../xml.ts');
+    expect(encodeAttr('Foto\nvon\r\nAnna\tSchmidt "A"')).toBe('Foto&#10;von&#13;&#10;Anna&#9;Schmidt &quot;A&quot;');
+    expect(parseAttrs(`<a b="${encodeAttr('x\ny\tz')}"/>`)[0]!.value).toBe('x\ny\tz');
+  });
+});
+
+describe('declared encoding', () => {
+  it('reads a part in the encoding its declaration names and writes it back in it', async () => {
+    const { applyUnit, elementUnit } = await import('./xmlpart.ts');
+    const { encode1252 } = await import('../encoding.ts');
+    const bytes = encode1252('<?xml version="1.0" encoding="ISO-8859-1"?><a>MÃ¼ller</a>');
+    const px = new XmlPart('a.xml', bytes);
+    expect(px.textOf(1)).toBe('MÃ¼ller');
+    expect(px.toBytes()).toEqual(bytes);
+    const u = elementUnit(px, 1, 'a', { kind: 'text' });
+    applyUnit(px, u, [{ start: 0, end: u.text.length, text: 'Łukasz' }]);
+    expect(new TextDecoder('windows-1252').decode(px.toBytes())).toBe('<?xml version="1.0" encoding="ISO-8859-1"?><a>&#321;ukasz</a>');
+  });
+});

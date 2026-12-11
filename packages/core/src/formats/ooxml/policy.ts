@@ -14,9 +14,11 @@ export type PartKind =
   | 'drawingml'
   | 'vml'
   | 'generic'
+  | 'theme'
   | 'wml'
   | 'wml-settings'
   | 'workbook'
+  | 'styles'
   | 'sst'
   | 'sheet'
   | 'comments'
@@ -73,7 +75,7 @@ export const COMMON_POLICY: readonly PartRule[] = [
   { pattern: '**/media/*.svg', policy: 'rewrite', as: 'generic', note: 'SVG icons and diagrams: text like any XML' },
   { pattern: '**/media/**', policy: 'copy', note: 'photo metadata is removed on write' },
   { pattern: '**/embeddings/**', policy: 'recurse', removable: true, note: 'OLE objects and embedded files; the picture that shows them stays' },
-  { pattern: '**/theme/*.xml', policy: 'copy' },
+  { pattern: '**/theme/*.xml', policy: 'rewrite', as: 'theme', note: 'only the names of the theme and its sets' },
   { pattern: '**/charts/chart*.xml', policy: 'rewrite', as: 'chart' },
   { pattern: '**/charts/chartEx*.xml', policy: 'rewrite', as: 'chart' },
   { pattern: '**/charts/style*.xml', policy: 'copy' },
@@ -130,7 +132,7 @@ export const DOCX_POLICY: readonly PartRule[] = [
 export const XLSX_POLICY: readonly PartRule[] = [
   { pattern: 'xl/workbook.xml', policy: 'rewrite', as: 'workbook' },
   { pattern: 'xl/sharedStrings.xml', policy: 'rewrite', as: 'sst' },
-  { pattern: 'xl/styles.xml', policy: 'copy' },
+  { pattern: 'xl/styles.xml', policy: 'rewrite', as: 'styles', note: 'quoted text in number formats, cell style names' },
   { pattern: 'xl/calcChain.xml', policy: 'copy' },
   { pattern: 'xl/worksheets/*.xml', policy: 'rewrite', as: 'sheet' },
   { pattern: 'xl/chartsheets/*.xml', policy: 'rewrite', as: 'sheet' },

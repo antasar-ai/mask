@@ -104,8 +104,11 @@ export function encodeText(s: string): string {
   return s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
 }
 
+/** Line breaks and tabs as references: written plainly, a reader turns them into spaces. */
 export function encodeAttr(s: string, quote: '"' | "'" = '"'): string {
-  return encodeText(s).replace(quote === '"' ? /"/g : /'/g, quote === '"' ? '&quot;' : '&apos;');
+  return encodeText(s)
+    .replace(quote === '"' ? /"/g : /'/g, quote === '"' ? '&quot;' : '&apos;')
+    .replace(/[\n\r\t]/g, (c) => (c === '\n' ? '&#10;' : c === '\r' ? '&#13;' : '&#9;'));
 }
 
 export interface XmlAttr {

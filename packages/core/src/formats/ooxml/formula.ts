@@ -2,6 +2,14 @@
 // renamed sheets and renamed table columns. Not an evaluator; it only knows enough syntax to tell
 // literals, quoted sheet names and structured references from everything else.
 
+/** What Excel allows in a sheet name. */
+export const SHEET_LIMITS = { maxLength: 31, forbidden: '[]:*?/\\' };
+
+/** A replacement made into a valid sheet name; empty when nothing is left of it. */
+export function cleanSheetName(s: string): string {
+  return s.replace(/[[\]:*?/\\]/g, '_').replace(/^'+|'+$/g, '').slice(0, 31).trim();
+}
+
 export interface FormulaPart {
   type: 'str' | 'sheet' | 'struct' | 'text';
   start: number;

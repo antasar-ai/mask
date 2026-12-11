@@ -2,10 +2,12 @@
 // DrawingML shapes, VML and a generic fallback. Each returns the units of one part.
 
 import type { HandlerContext, SegmentContext, SegmentKind } from '../../types.ts';
-import { localName } from '../xml.ts';
+import { utf8 } from '../encoding.ts';
+import { encodeText, localName } from '../xml.ts';
+import { cleanSheetName, rewriteFormula, SHEET_LIMITS, tokenizeFormula } from './formula.ts';
 import { relType } from './package.ts';
 import { paragraphUnits } from './paragraphs.ts';
-import { applyUnit, attrUnit, elementUnit, isNumeric, UnitBuilder, type CanonAttr, type Unit, type XmlPart } from './xmlpart.ts';
+import { applyUnit, attrUnit, elementUnit, isNumeric, setElementText, UnitBuilder, type CanonAttr, type Unit, type XmlPart } from './xmlpart.ts';
 
 // --- emitting -----------------------------------------------------------------------------------
 
@@ -93,8 +95,11 @@ export function isDefaultShapeName(v: string): boolean {
   return words.length > 0 && words.every((w) => SHAPE_WORDS.has(w) || /(platzhalter|placeholder)$/.test(w));
 }
 
-/** Attributes found in every Office XML part: authors and user IDs, alt text, tooltips. */
-export const COMMON_ATTR_HINTS = ['author=', 'initials=', 'userId=', 'userName=', 'descr=', 'title=', 'name=', 'tooltip=', 'alt='];
+/** Attributes found in every Office XML part: authors and user IDs, alt text, tooltips, signers, WordArt. */
+export const COMMON_ATTR_HINTS = ['author=', 'initials=', 'userId=', 'userName=', 'descr=', 'title=', 'name=', 'tooltip=', 'alt=', 'suggestedsigner', 'signinginstructions=', 'string='];
+
+/** A signature line names who signs, with title and address, and what they are told. */
+const SIGNER_ATTRS = new Set(['o:suggestedsigner', 'o:suggestedsigner2', 'o:suggestedsigneremail', 'o:signinginstructions']);
 
 export const commonAttrs: AttrMatcher = (el, a) => {
   const ln = localName(a.canon);
@@ -108,6 +113,9 @@ export const commonAttrs: AttrMatcher = (el, a) => {
     return { kind: 'attribute', field: a.canon };
   }
   if (el.startsWith('v:') && (a.canon === 'alt' || a.canon === 'o:title')) return { kind: 'attribute', field: a.canon };
+  if (el === 'o:signatureline' && SIGNER_ATTRS.has(a.canon)) return { kind: 'author', field: a.canon };
+  // WordArt: the text of a VML text path
+  if (el === 'v:textpath' && a.canon === 'string') return { kind: 'text', field: 'textpath' };
   return undefined;
 };
 
@@ -126,9 +134,65 @@ export function relsUnits(px: XmlPart): Unit[] {
     if (!target || !target.value) continue;
     const id = attrs.find((a) => a.name === 'Id')?.value ?? String(i);
     const type = relType(attrs.find((a) => a.name === 'Type')?.value ?? '');
-    units.push(attrUnit(px, i, target, `${px.name}#${id}`, { kind: 'attribute', field: type === 'hyperlink' ? 'hyperlink' : type }));
+    units.push(decodedLink(px, attrUnit(px, i, target, `${px.name}#${id}`, { kind: 'attribute', field: type === 'hyperlink' ? 'hyperlink' : type })));
   }
   return units;
+}
+
+const ESCAPE = /%[0-9A-Fa-f]{2}/;
+const ESCAPES = /(?:%[0-9A-Fa-f]{2})+/y;
+const LATIN1 = new TextDecoder('windows-1252');
+
+/**
+ * A link with %XX escapes as the text it stands for: "Max%20M%C3%BCller" reads "Max Müller". The
+ * replacement goes back escaped; what no edit touches keeps its escapes as they were.
+ */
+export function decodedLink(px: XmlPart, u: Unit): Unit {
+  if (!ESCAPE.test(u.text)) return u;
+  const { text, at } = percentDecode(u.text);
+  return { ...u, text, pieces: [], apply: (edits) => applyUnit(px, u, edits.map((e) => ({ start: at[e.start]!, end: at[e.end]!, text: percentEncode(e.text) }))) };
+}
+
+/** Escapes decoded as UTF-8, a byte that is no UTF-8 as Windows-1252; at[k] is the raw offset of text offset k. */
+function percentDecode(s: string): { text: string; at: number[] } {
+  let text = '';
+  const at: number[] = [];
+  for (let i = 0; i < s.length; ) {
+    ESCAPES.lastIndex = i;
+    const run = ESCAPES.exec(s);
+    if (!run) {
+      at.push(i);
+      text += s[i++];
+      continue;
+    }
+    const bytes = Uint8Array.from(run[0].slice(1).split('%'), (h) => parseInt(h, 16));
+    for (let b = 0; b < bytes.length; ) {
+      const lead = bytes[b]!;
+      const n = lead < 0x80 ? 1 : lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 0;
+      let ch: string | undefined;
+      if (n && b + n <= bytes.length) {
+        try {
+          ch = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(b, b + n));
+        } catch {
+          ch = undefined;
+        }
+      }
+      const len = ch === undefined ? 1 : n;
+      ch ??= LATIN1.decode(bytes.subarray(b, b + 1));
+      // both halves of a surrogate pair start where the character starts: an edit never splits an escape
+      for (let k = 0; k < ch.length; k++) at.push(i + b * 3);
+      text += ch;
+      b += len;
+    }
+    i += run[0].length;
+  }
+  at.push(s.length);
+  return { text, at };
+}
+
+/** Escapes what a URL cannot hold as it is: spaces, non-ASCII letters, %. */
+function percentEncode(s: string): string {
+  return s.replace(/[^A-Za-z0-9\-._~!$&'()*+,;=:@/\\?#]+/g, (m) => [...utf8(m)].map((b) => `%${b.toString(16).toUpperCase().padStart(2, '0')}`).join(''));
 }
 
 // --- document properties --------------------------------------------------------------------------------
@@ -163,7 +227,8 @@ export function appUnits(px: XmlPart): Unit[] {
       units.push(elementUnit(px, i, `${px.name}#${ln}`, { kind: 'metadata', field: ln }));
     } else if ((name === 'vt:lpstr' || name === 'vt:lpwstr') && px.hasAncestor(i, vectorOf)) {
       const field = px.hasAncestor(i, new Set(['ep:HLinks'])) ? 'HLinks' : 'TitlesOfParts';
-      units.push(elementUnit(px, i, `${px.name}#${field}${n++}`, { kind: 'metadata', field }));
+      const u = elementUnit(px, i, `${px.name}#${field}${n++}`, { kind: 'metadata', field });
+      units.push(field === 'HLinks' ? decodedLink(px, u) : u);
     }
   }
   return units;
@@ -197,12 +262,51 @@ export function chartUnits(px: XmlPart): Unit[] {
   return byOrder(units);
 }
 
+const BLOCK = /^(?:div|p|br|li|tr|td|th|h[1-6])$/i;
+
+const RANGE = new Set(['c:f', 'cx:f', 'c15:f', 'c15:sqref']);
+
+/**
+ * Sheet names in the ranges of a chart in Word or PowerPoint. The embedded workbook masks its sheet names
+ * on its own; these are masked alike (same text, same kind), so the chart still names its sheets.
+ */
+export function chartSheetUnits(px: XmlPart): Unit[] {
+  const units: Unit[] = [];
+  let n = 0;
+  for (let i = 0; i < px.tokens.length; i++) {
+    if (px.tokens[i]!.type !== 'open' || !RANGE.has(px.canon[i]!)) continue;
+    const open = i;
+    let formula = px.textOf(i);
+    const names = new Set<string>();
+    for (const p of tokenizeFormula(formula)) if (p.type === 'sheet' && p.ext === undefined) for (const name of p.names!) names.add(name);
+    for (const name of names) {
+      units.push({
+        text: name,
+        loc: `${px.name}#sheet${n++}`,
+        ctx: { kind: 'subject', field: 'sheet', limits: SHEET_LIMITS },
+        pieces: [],
+        order: i,
+        apply: (_e, next) => {
+          const to = cleanSheetName(next) || name;
+          const out = rewriteFormula(formula, { sheet: (s, ext) => (ext === undefined && s === name ? to : undefined) });
+          if (out === formula) return;
+          formula = out;
+          setElementText(px, open, encodeText(out));
+        },
+      });
+    }
+  }
+  return units;
+}
+
 /** VML (legacy shapes, Excel note boxes): text inside text boxes, alt text and image titles. */
 export function vmlUnits(px: XmlPart): Unit[] {
   const units: Unit[] = [...attributeUnits(px, commonAttrs, COMMON_ATTR_HINTS)];
   let n = 0;
   const box = new Set(['v:textbox']);
   let current: { b: UnitBuilder; open: number; box: number } | undefined;
+  // runs of one line (<font>Bernd </font><font>Hu</font><font>ber</font>) are one text; lines end at blocks
+  let broken = false;
   const flush = () => {
     if (current && current.b.hasText) {
       units.push({ text: current.b.text, loc: `${px.name}#textbox${n}`, ctx: { kind: 'paragraph' }, pieces: current.b.pieces, order: current.open });
@@ -220,14 +324,24 @@ export function vmlUnits(px: XmlPart): Unit[] {
       // Text boxes in Word VML carry w:txbxContent, handled as paragraphs; here only HTML-like content.
       if (px.hasAncestor(i, new Set(['w:txbxContent']))) continue;
       if (!t.raw.trim()) continue;
-      if (current.b.text && /\S$/.test(current.b.text)) current.b.addSeparator('\n');
+      if (broken && current.b.text && /\S$/.test(current.b.text)) current.b.addSeparator('\n');
+      broken = false;
       current.b.addText(px, i);
     } else if (current && t.type === 'selfclose' && /^br$/i.test(localName(px.canon[i]))) {
       current.b.addAtom(i, '\n');
+    } else if (current && (t.type === 'open' || t.type === 'close' || t.type === 'selfclose') && BLOCK.test(localName(px.canon[i]))) {
+      broken = true;
     }
   }
   flush();
   return byOrder(units);
+}
+
+const THEME_NAMED = new Set(['a:theme', 'a:clrScheme', 'a:fontScheme', 'a:fmtScheme']);
+
+/** Themes: the names of a theme and its colour, font and effect sets often name the company. Fonts stay. */
+export function themeUnits(px: XmlPart): Unit[] {
+  return attributeUnits(px, (el, a) => (THEME_NAMED.has(el) && a.canon === 'name' ? { kind: 'attribute', field: localName(el) } : undefined), [], THEME_NAMED);
 }
 
 // --- generic --------------------------------------------------------------------------------------------------

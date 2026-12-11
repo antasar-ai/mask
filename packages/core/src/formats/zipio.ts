@@ -1,6 +1,6 @@
 // The one ZIP reader and writer, for ZIP archives and Office packages alike: zip-bomb limits, CRC
 // check on every inflated entry, and a writer that keeps entry order, times, attributes, extra
-// fields and unchanged entries' compressed bytes exactly.
+// fields and unchanged entries' compressed bytes exactly. Comments are never written: free text.
 
 import { deflateSync, inflateSync } from 'fflate';
 import { SkipFileError } from '../types.ts';
@@ -267,11 +267,11 @@ export function isCompoundFile(head: Uint8Array): boolean {
 
 /** Writes entries in the given order. Entries keep their metadata; data must be the compressed bytes.
  * ZIP64 extra fields are dropped; archives that would need them are refused. */
-export function writeZip(archive: ZipArchive): Uint8Array {
+export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
   const parts: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
-  for (const entry of archive.entries) {
+  for (const entry of entries) {
     const e = { ...entry, centralExtra: stripExtra(entry.centralExtra, [0x0001]), localExtra: stripExtra(entry.localExtra, [0x0001]) };
     if (e.csize > 0xfffffffe || e.usize > 0xfffffffe || offset > 0xfffffffe) throw new SkipFileError('zip-too-large', 'ZIP output over 4 GB');
     const flags = e.flags & ~0x8; // sizes go into the local header, no data descriptor
@@ -290,7 +290,7 @@ export function writeZip(archive: ZipArchive): Uint8Array {
     dv.setUint16(28, e.localExtra.length, true);
     local.set(e.rawName, 30);
     local.set(e.localExtra, 30 + e.rawName.length);
-    const cen = new Uint8Array(46 + e.rawName.length + e.centralExtra.length + e.comment.length);
+    const cen = new Uint8Array(46 + e.rawName.length + e.centralExtra.length);
     const cv = new DataView(cen.buffer);
     cv.setUint32(0, 0x02014b50, true);
     cv.setUint16(4, e.versionMadeBy, true);
@@ -304,27 +304,24 @@ export function writeZip(archive: ZipArchive): Uint8Array {
     cv.setUint32(24, e.usize, true);
     cv.setUint16(28, e.rawName.length, true);
     cv.setUint16(30, e.centralExtra.length, true);
-    cv.setUint16(32, e.comment.length, true);
+    cv.setUint16(32, 0, true);
     cv.setUint16(36, e.internalAttr, true);
     cv.setUint32(38, e.externalAttr, true);
     cv.setUint32(42, offset, true);
     cen.set(e.rawName, 46);
     cen.set(e.centralExtra, 46 + e.rawName.length);
-    cen.set(e.comment, 46 + e.rawName.length + e.centralExtra.length);
     parts.push(local, e.data);
     central.push(cen);
     offset += local.length + e.data.length;
   }
   const cd = concat(central);
-  const end = new Uint8Array(22 + archive.comment.length);
+  const end = new Uint8Array(22);
   const ev = new DataView(end.buffer);
   ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, archive.entries.length, true);
-  ev.setUint16(10, archive.entries.length, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
   ev.setUint32(12, cd.length, true);
   ev.setUint32(16, offset, true);
-  ev.setUint16(20, archive.comment.length, true);
-  end.set(archive.comment, 22);
   return concat([...parts, cd, end]);
 }
 

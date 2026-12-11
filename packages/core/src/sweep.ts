@@ -7,7 +7,7 @@ import * as CFB from 'cfb';
 import { unzipSync } from 'fflate';
 import { decodeBytes, extOf, utf8 } from './formats/encoding.ts';
 import { decompressRtf } from './formats/msg/lzfu.ts';
-import { BINARY_EXT } from './formats/media.ts';
+import { BINARY_EXT, VECTOR_EXT } from './formats/media.ts';
 import { decodeEntities } from './formats/xml.ts';
 import { ZIP_LIMITS } from './formats/zipio.ts';
 import type { Register } from './register.ts';
@@ -82,6 +82,12 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
   const leaks: SweepLeak[] = [];
   const unchecked = (part: string, why: string) => void leaks.push({ part: part || 'the file', text: '', unchecked: why });
   const scan = (part: string, data: Uint8Array, depth: number) => {
+    // EMF and WMF keep their text as UTF-16 and ANSI records: a picture of an embedded table shows its names
+    if (VECTOR_EXT.has(extOf(part))) {
+      check(part, utf16(data));
+      check(part, latin1(data));
+      return;
+    }
     if (BINARY_EXT.has(extOf(part))) return;
     if (depth > MAX_DEPTH) return unchecked(part, 'nested too deeply');
     if (data[0] === 0x50 && data[1] === 0x4b && data[2] === 0x03 && data[3] === 0x04) {
@@ -92,7 +98,7 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
         entries = unzipSync(data, {
           filter: (f) => {
             names.push(f.name);
-            if (BINARY_EXT.has(extOf(f.name))) return false;
+            if (BINARY_EXT.has(extOf(f.name)) && !VECTOR_EXT.has(extOf(f.name))) return false;
             if (f.originalSize <= ZIP_LIMITS.maxTotal) return true;
             unchecked(`${part}/${f.name}`, 'too large');
             return false;
@@ -147,7 +153,9 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
     // a mail's quoted-printable body as its text: "Wo=\nchen" is one word, "M=C3=BCl=\nler" a name
     const t = markupText(QP_MAIL.test(raw) ? quotedPrintableText(raw) : raw);
     // decoded entities can be markup again (Word 2003 XML keeps equations as escaped XML in an attribute)
-    check(part, t.includes('&') ? withoutFonts(decodeEntities(t)) : t);
+    const u = t.includes('&') ? withoutFonts(decodeEntities(t)) : t;
+    // a link names a folder or a mail subject with %XX escapes: "Anna%20M%C3%BCller"
+    check(part, ESCAPED.test(u) ? percentText(u) : u);
   };
   /** A text over PIECE: decoded piece by piece, as UTF-8 and as Windows-1252 unless it says UTF-16. */
   const pieces = (part: string, data: Uint8Array) => {
@@ -256,6 +264,20 @@ function quotedPrintableText(t: string): string {
         return latin1(bytes);
       }
     });
+}
+
+const ESCAPED = /%[0-9A-Fa-f]{2}/;
+
+/** %XX runs decoded as UTF-8 (Windows-1252 where that fails). */
+function percentText(t: string): string {
+  return t.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    const bytes = Uint8Array.from(run.slice(1).split('%'), (h) => parseInt(h, 16));
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      return latin1(bytes);
+    }
+  });
 }
 
 function lineAt(text: string, at: number): number {

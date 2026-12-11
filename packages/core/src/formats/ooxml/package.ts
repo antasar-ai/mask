@@ -1,5 +1,6 @@
 // An Office package: ZIP entries, [Content_Types].xml and relationships. Parts are parsed lazily and
-// written back only when changed, so untouched parts keep their exact compressed bytes.
+// written back only when changed, so untouched parts keep their exact compressed bytes. The archive itself
+// is always written anew: no comment, nothing before or between the entries survives.
 
 import { SkipFileError } from '../../types.ts';
 import { decodeEntities } from '../xml.ts';
@@ -24,14 +25,12 @@ export class OoxmlPackage {
   entries: ZipEntry[];
   private byName = new Map<string, ZipEntry>();
   private parsed = new Map<string, XmlPart>();
-  dirty = false;
 
   constructor(input: Uint8Array) {
     this.input = input;
     if (isCompoundFile(input)) throw new SkipFileError('encrypted', 'The file is password-protected (encrypted Office package)');
     if (!isZip(input)) throw new SkipFileError('corrupt', 'Not an Office Open XML package (no ZIP signature)');
     this.entries = readZip(input);
-    this.dirty = this.entries.some((e) => e.renamed); // written back under the one name we read
     for (const e of this.entries) {
       if (isDir(e.name)) continue;
       const key = e.name.toLowerCase();
@@ -78,7 +77,6 @@ export class OoxmlPackage {
     if (!e) throw new Error(`missing part ${name}`);
     replaceEntry(e, data);
     this.parsed.delete(name.toLowerCase());
-    this.dirty = true;
   }
 
   remove(name: string): void {
@@ -87,7 +85,6 @@ export class OoxmlPackage {
     this.byName.delete(key);
     this.parsed.delete(key);
     this.entries = this.entries.filter((e) => e.name.toLowerCase() !== key);
-    this.dirty = true;
   }
 
   /** Writes parsed parts that were modified back into their entries. */
@@ -98,13 +95,11 @@ export class OoxmlPackage {
       if (!e) continue;
       replaceEntry(e, px.toBytes());
       px.modified = false;
-      this.dirty = true;
     }
   }
 
   toBytes(): Uint8Array {
     this.flush();
-    if (!this.dirty) return this.input;
     const ct = this.entries.findIndex((e) => e.name === CONTENT_TYPES);
     const ordered = ct > 0 ? [this.entries[ct]!, ...this.entries.filter((_, i) => i !== ct)] : this.entries;
     return writeZip(ordered);
@@ -264,9 +259,9 @@ export function parseRels(px: XmlPart, source: string): Relationship[] {
 /**
  * Elements that are meaningless without their relationship and are removed with it. An embedded object
  * in Word or Excel goes, its picture stays; PowerPoint's p:oleObj only loses its r:id (optional there),
- * as the picture is inside it.
+ * as the picture is inside it. A chart without its workbook keeps its cached values, not a dead data link.
  */
-const REMOVE_WITH_REL = new Set(['w:attachedTemplate', 'p:custData', 'w:dataSource', 'w:headerSource', 'w:src', 'x:customPr', 'o:OLEObject', 'w:objectEmbed', 'x:oleObject']);
+const REMOVE_WITH_REL = new Set(['w:attachedTemplate', 'p:custData', 'w:dataSource', 'w:headerSource', 'w:src', 'x:customPr', 'o:OLEObject', 'w:objectEmbed', 'x:oleObject', 'c:externalData', 'cx:externalData']);
 /** Containers that must not stay empty once their children went with a relationship. */
 const REMOVE_IF_EMPTY = new Set(['x:customProperties', 'x:oleObjects', 'mc:AlternateContent']);
 /** Judged by their mc:AlternateContent: emptied, all of them go with it. */

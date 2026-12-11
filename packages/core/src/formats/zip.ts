@@ -1,6 +1,6 @@
 // ZIP archives: every entry goes through ctx.recurse, entry names are rewritten per path component.
 // Reader and writer in zipio.ts keep entry order, times, attributes, extra fields and unchanged
-// entries' compressed bytes exactly. An archive without changes is returned as is.
+// entries' compressed bytes exactly. The archive is always written anew, without its comments.
 
 import { SkipFileError, UnsupportedPartError, type FormatHandler, type HandlerContext, type VerifyResult } from '../types.ts';
 import { extOf, utf8 } from './encoding.ts';
@@ -24,9 +24,9 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
   const archive = readZip(input);
   // Name components: each distinct component is one segment, rewritten the same way everywhere.
   const renamed = new Map<string, string>();
-  // .DS_Store, Thumbs.db, desktop.ini, __MACOSX/ and ._ AppleDouble files are left out of the output
-  const entries = archive.entries.filter((e) => !isSystemFile(e.name));
-  let changed = entries.length !== archive.entries.length || entries.some((e) => e.renamed);
+  // .DS_Store, Thumbs.db, desktop.ini, __MACOSX/ and ._ AppleDouble files are left out of the output. A name
+  // written on Windows may separate folders with backslashes, which unpackers read as folders: so do we.
+  const entries = archive.entries.filter((e) => !isSystemFile(e.name)).map((e) => (e.name.includes('\\') ? { ...e, name: e.name.replace(/\\/g, '/') } : e));
   for (const e of entries) {
     const comps = e.name.split('/');
     comps.forEach((c, i) => {
@@ -77,21 +77,14 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
         if (bytes && IMAGE_EXT.has(extOf(e.name))) {
           ctx.issue({ level: 'info', code: 'not-checked', message: `Image ${e.name} copied, not checked`, part: e.name });
           const clean = ctx.mode === 'write' ? stripImageMetadata(bytes, extOf(e.name)) : bytes;
-          if (clean !== bytes) {
-            entry = withContent(e, clean);
-            changed = true;
-          }
+          if (clean !== bytes) entry = withContent(e, clean);
         } else {
           leftOut++;
-          changed = true;
           continue;
         }
-      } else if (!sameBytes(result, bytes!)) {
-        entry = withContent(e, result);
-        changed = true;
-      }
+      } else if (!sameBytes(result, bytes!)) entry = withContent(e, result);
     }
-    if (name !== e.name) {
+    if (name !== e.name || e.rawName.includes(0x5c)) {
       entry = {
         ...entry,
         name,
@@ -101,7 +94,6 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
         centralExtra: stripExtra(entry.centralExtra, [0x7075, 0x0001]),
         localExtra: stripExtra(entry.localExtra, [0x7075, 0x0001]),
       };
-      changed = true;
     }
     out.push(entry);
   }
@@ -110,8 +102,8 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
     const message = leftOut === 1 ? 'A file in the archive was left out: it cannot be checked' : `${leftOut} files in the archive were left out: they cannot be checked`;
     ctx.issue({ level: 'warn', code: 'entry-left-out', message });
   }
-  if (ctx.mode === 'scan' || !changed) return input;
-  return writeZip({ entries: out, comment: archive.comment });
+  if (ctx.mode === 'scan') return input;
+  return writeZip(out);
 }
 
 export const zipHandler: FormatHandler = {
