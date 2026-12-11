@@ -9,6 +9,7 @@ import type { Segment, SegmentKind } from '../types.ts';
 import { cueValue, type CueType, ORG_META, PERSON_META, readField, trackerIdField } from './fields.ts';
 import { inList, PARTICLE_ALT, parsePersonName, parseUsername, PARTICLES, splitCamel, splitPeople } from './names.ts';
 import { EMAIL_RE, findPatterns, JIRA_MENTION_RE, RESERVED_DOMAIN, splitEmail } from './patterns.ts';
+import { anyOf, capitalise, STREET_ALONE, STREET_PREPOSITIONS, STREET_WORDS } from './words.ts';
 
 export interface Candidate {
   key: string;
@@ -67,19 +68,22 @@ export function monthsInDates(text: string): Set<number> {
   return out;
 }
 const LASTFIRST_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH}),\s+(${CAP})(?![\p{L}\p{M}])`, 'gu');
+// every street ends in a house number: 12, 3a, 12-14
+const HOUSE = String.raw`\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?`;
+const PREPOSITION = anyOf(STREET_PREPOSITIONS, { sep: ' ' });
+// Hauptstraße 5, Konrad-Adenauer-Straße 1, An der Alster 3
 const STREET_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])((?:\p{Lu}[\p{L}\p{M}.-]*(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad|markt|graben|wall|stieg|promenade|landstraße|landstrasse|quai|kai|gürtel|lände|zeile|steg|halde|-(?:Straße|Strasse|Str\.|Weg|Allee|Platz|Gasse|Ring|Damm|Ufer|Chaussee|Steig|Pfad|Markt|Graben|Wall|Promenade)))|(?:(?:Am|An der|An den|Auf der|Auf dem|Im|In der|In den|Unter den|Zum|Zur|Hinter der|Vor dem)\s+\p{Lu}[\p{L}\p{M}-]+))\s+(\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?)(?![\p{L}\p{N}])`,
+  String.raw`(?<![\p{L}\p{M}])((?:\p{Lu}[\p{L}\p{M}.-]*(?:${anyOf(STREET_WORDS)}|-${anyOf(STREET_WORDS.map(capitalise))}))|(?:${PREPOSITION}\s+\p{Lu}[\p{L}\p{M}-]+))\s+(${HOUSE})(?![\p{L}\p{N}])`,
   'gu',
 );
-// Würzburger Ufer 15, Lange Straße 3, Alte Landstraße 12; Swiss and Austrian: Limmatquai 114, Rossauer Lände 3, Lerchenfelder Gürtel 9
-// Am Graben 16, In der Au 3a: preposition and noun, taken as a street only when a postcode and town follow.
-const STREET3_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])((?:Am|An der|An den|Auf der|Auf dem|Im|In der|In den|Zum|Zur|Unter den|Hinter der|Hinter dem|Vor dem|Bei der|Alte|Alter|Neue|Neuer)\s+\p{Lu}[\p{L}\p{M}-]+)\s+(\d{1,4}\s?[a-zA-Z]?)(?=,?\s+\d{5}\s+\p{Lu})`,
-  'gu',
-);
-
+// Würzburger Ufer 15, Lange Straße 3, Alte Landstraße 12; Swiss and Austrian: Rossauer Lände 3, Lerchenfelder Gürtel 9
 const STREET2_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])(\p{Lu}[\p{L}\p{M}]+(?:er|e|es)\s+(?:Straße|Strasse|Str\.|Weg|Allee|Platz|Ring|Ufer|Damm|Gasse|Markt|Chaussee|Steig|Pfad|Graben|Wall|Promenade|Landstraße|Landstrasse|Tor|Hof|Brücke|Kai|Quai|Lände|Zeile|Gürtel))\s+(\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?)(?![\p{L}\p{N}])`,
+  String.raw`(?<![\p{L}\p{M}])(\p{Lu}[\p{L}\p{M}]+(?:er|e|es)\s+${anyOf([...STREET_WORDS, ...STREET_ALONE].map(capitalise))})\s+(${HOUSE})(?![\p{L}\p{N}])`,
+  'gu',
+);
+// Am Graben 16, In der Au 3a, Alte Gasse 3: a street whatever the noun, when a postcode and town follow
+const STREET3_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])((?:${PREPOSITION}|Alte|Alter|Neue|Neuer)\s+\p{Lu}[\p{L}\p{M}-]+)\s+(\d{1,4}\s?[a-zA-Z]?)(?=,?\s+\d{5}\s+\p{Lu})`,
   'gu',
 );
 /** The hyphenated word around text[at..at+len] is a city or a never-mask term. */
@@ -343,8 +347,8 @@ export class Scanner {
     }
     for (const m of text.matchAll(STREET_RE)) {
       const street = m[1]!;
-      // "In den Jahren 1990", "Am Montag 3": a preposition before an ordinary word is no street
-      if (/^(?:Am|An|Auf|Im|In|Unter|Zum|Zur|Hinter|Vor)\s/.test(street) && lex.isOrdinary(street.split(/\s+/).pop()!)) continue;
+      // "In den Jahren 1990", "Am Montag 3": a preposition (the only street with a space) before an ordinary word is no street
+      if (/\s/.test(street) && lex.isOrdinary(street.split(/\s+/).pop()!)) continue;
       reg.addLiteral('address', m[0], ctxAt(m.index).path, street);
     }
   }

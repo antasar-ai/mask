@@ -42,3 +42,14 @@ const PHONE_WORDS = ['tel.', 'telefon', 'mobil', 'mobile', 'handy', 'phone', 'fa
 /** Right before a number in text, also as a signature's one-letter label: "T: ", "M ". */
 export const PHONE_TEXT_WORDS = [...PHONE_WORDS, 'fon', 'cell', 'rufnummer', 'whatsapp', 't', 'm', 'f'];
 export const PHONE_HEADER_WORDS = [...PHONE_WORDS, 'telefonnummer', 'tel. nr.', 'mobilnummer', 'mobiltelefon', 'handynummer', 'phone number', 'mobile phone', 'faxnummer'];
+
+// ---- streets ---------------------------------------------------------------------------------------------
+
+/** The last word of a street: Hauptstraße, Konrad-Adenauer-Straße, Alte Landstraße, Limmatquai, Rossauer Lände. */
+export const STREET_WORDS = ['straße', 'strasse', 'str.', 'weg', 'allee', 'platz', 'gasse', 'ring', 'damm', 'ufer', 'chaussee', 'steig', 'pfad', 'markt', 'graben', 'wall', 'stieg', 'promenade', 'landstraße', 'landstrasse', 'quai', 'kai', 'gürtel', 'lände', 'zeile', 'steg', 'halde'];
+/** Street words only as a word of their own (Brandenburger Tor 1): glued, they end Monitor and Bahnhof. */
+export const STREET_ALONE = ['tor', 'hof', 'brücke'];
+/** A preposition and a noun: Am Graben 16, In der Au 3a. */
+export const STREET_PREPOSITIONS = ['Am', 'An der', 'An den', 'Auf der', 'Auf dem', 'Im', 'In der', 'In den', 'Unter den', 'Zum', 'Zur', 'Hinter der', 'Hinter dem', 'Vor dem', 'Bei der'];
+
+export const capitalise = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);

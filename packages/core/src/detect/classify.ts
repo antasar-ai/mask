@@ -2,6 +2,7 @@
 
 import { inList, isParticle, parsePersonName } from './names.ts';
 import type { Candidate, Scanner } from './scan.ts';
+import { anyOf, STREET_WORDS } from './words.ts';
 import type { Context, Register } from '../register.ts';
 import { nameKey } from '../text/normalize.ts';
 
@@ -252,7 +253,7 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
   }
 }
 
-const STREET_END = /(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad|markt|graben|wall|promenade|quai|kai|gürtel|lände|zeile|steg|street|road|avenue|lane|drive|way)$/i;
+const STREET_END = new RegExp(`${anyOf([...STREET_WORDS, 'street', 'road', 'avenue', 'lane', 'drive', 'way'])}$`, 'i');
 
 /**
  * A company the model names. Its distinctive words get a stand-in; ordinary words (Logistik, Rechenzentrum),
