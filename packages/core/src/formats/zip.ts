@@ -3,7 +3,7 @@
 // entries' compressed bytes exactly. The archive is always written anew, without its comments.
 
 import { SkipFileError, UnsupportedPartError, type FormatHandler, type HandlerContext, type VerifyResult } from '../types.ts';
-import { extOf, utf8 } from './encoding.ts';
+import { extOf, sameBytes, utf8 } from './encoding.ts';
 import { IMAGE_EXT, isSystemFile } from './media.ts';
 import { stripImageMetadata } from './imagemeta.ts';
 import { rewriteText } from './text.ts';
@@ -12,13 +12,6 @@ import { entryBytes, readZip, stripExtra, withContent, writeZip, type ZipEntry }
 export { readZip, ZIP_LIMITS } from './zipio.ts';
 
 const FORBIDDEN_NAME_CHARS = '/\\:*?"<>|';
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
 
 async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8Array> {
   const archive = readZip(input);

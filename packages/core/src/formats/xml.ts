@@ -135,11 +135,6 @@ export function parseAttrs(rawTag: string): XmlAttr[] {
   return attrs;
 }
 
-/** Returns the tag with one attribute value replaced (value given decoded). */
-export function setAttr(rawTag: string, attr: XmlAttr, value: string): string {
-  return rawTag.slice(0, attr.valueStart) + encodeAttr(value, attr.quote) + rawTag.slice(attr.valueEnd);
-}
-
 /** Local name without namespace prefix: "w:t" -> "t". */
 export function localName(name: string | undefined): string {
   if (!name) return '';

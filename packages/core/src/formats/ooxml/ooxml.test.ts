@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import { colName, parseRef, rewriteFormula, stringLiterals, tokenizeFormula } from './formula.ts';
 import { relsPartFor, removeReferences, resolveTarget, sourceOfRels } from './package.ts';
-import { DOCX_POLICY, findRule, globToRegExp, isMacroPart, normalizePartName, PPTX_POLICY, XLSX_POLICY } from './policy.ts';
+import { DOCX_POLICY, findRule, globToRegExp, isMacroPart, PPTX_POLICY, XLSX_POLICY } from './policy.ts';
 import { distributeEdits, SkipFileError } from '../../types.ts';
 import { decodeXstr, encodeXstr, isTextPiece, type Piece, XmlPart } from './xmlpart.ts';
 import { ZIP_LIMITS } from '../zipio.ts';
-import { crc32, inflateEntry, readZip, writeZip } from './zip.ts';
+import { crc32, inflateEntry, readZip, writeZip } from './package.ts';
 import { claimSize } from './testkit.ts';
 
 describe('zip', () => {
@@ -60,11 +60,6 @@ describe('policy', () => {
     expect(isMacroPart('xl/vbaProject.bin')).toBe(true);
   });
 
-  it('normalises part names for the inventory', () => {
-    expect(normalizePartName('ppt/slides/slide12.xml')).toBe('ppt/slides/slide#.xml');
-    expect(normalizePartName('ppt/comments/modernComment_12C_3A2B4C5D.xml')).toBe('ppt/comments/modernComment_#_#.xml');
-    expect(normalizePartName('xl/worksheets/_rels/sheet2.xml.rels')).toBe('xl/worksheets/_rels/sheet#.xml.rels');
-  });
 });
 
 describe('relationships', () => {

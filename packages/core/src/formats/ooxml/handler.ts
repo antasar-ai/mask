@@ -4,14 +4,13 @@
 import { SkipFileError, UnsupportedPartError, type FormatHandler, type HandlerContext, type VerifyResult } from '../../types.ts';
 import { extOf, sameBytes } from '../encoding.ts';
 import { checkTokens } from '../xml.ts';
-import { CONTENT_TYPES, OoxmlPackage, parseRels, relType, safeDecode, sourceOfRels } from './package.ts';
+import { CONTENT_TYPES, isCompoundFile, isZip, OoxmlPackage, parseRels, relType, safeDecode, sourceOfRels } from './package.ts';
 import { appUnits, byOrder, chartSheetUnits, chartUnits, coreUnits, drawingUnits, emitUnits, genericUnits, relsUnits, themeUnits, vmlUnits } from './parts.ts';
 import { DROPPED_RELATIONSHIP_TYPES, findRule, isMacroPart, type PartKind, type PartRule } from './policy.ts';
 import type { Unit, XmlPart } from './xmlpart.ts';
 import { IMAGE_EXT } from '../media.ts';
-import { stripImageMetadata } from '../imagemeta.ts';
+import { PHOTO_EXT, stripImageMetadata } from '../imagemeta.ts';
 import { blankPicture, objectPictures } from './previews.ts';
-import { isCompoundFile, isZip } from './zip.ts';
 import { legacyOfficeKind } from '../legacy.ts';
 
 export type PartProcessor = (px: XmlPart, pkg: OoxmlPackage, ctx: HandlerContext) => Unit[];
@@ -194,7 +193,6 @@ function scrubPictures(pkg: OoxmlPackage, pictures: readonly string[]): void {
     if (out !== bytes) pkg.setBytes(name, out, true);
   }
 }
-const PHOTO_EXT = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png']);
 
 // --- verify ---------------------------------------------------------------------------------------------
 

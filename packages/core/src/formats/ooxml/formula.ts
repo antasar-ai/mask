@@ -127,10 +127,8 @@ export function tokenizeFormula(f: string): FormulaPart[] {
 
 function readIdent(f: string, from: number): { end: number; names: string[] } | undefined {
   let j = from;
-  if (j >= f.length || !IDENT_START.test(f[j]!)) {
-    // Sheet names may start with a digit only when quoted; accept digits for external refs like [1]2024!A1? No.
-    return undefined;
-  }
+  // an unquoted sheet name never starts with a digit
+  if (j >= f.length || !IDENT_START.test(f[j]!)) return undefined;
   while (j < f.length && IDENT.test(f[j]!)) j++;
   const first = f.slice(from, j);
   if (f[j] === ':' && j + 1 < f.length && IDENT_START.test(f[j + 1]!)) {

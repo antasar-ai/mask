@@ -61,7 +61,6 @@ export const DOCX_FORMAT: OoxmlFormat = {
   mainPart: 'word/document.xml',
   processors: {
     wml: (px) => wmlUnits(px),
-    'wml-settings': (px) => wmlUnits(px),
   },
 };
 

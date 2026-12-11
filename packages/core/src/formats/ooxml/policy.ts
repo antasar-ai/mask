@@ -16,7 +16,6 @@ export type PartKind =
   | 'generic'
   | 'theme'
   | 'wml'
-  | 'wml-settings'
   | 'workbook'
   | 'styles'
   | 'sst'
@@ -111,7 +110,7 @@ const WORD_PARTS: readonly PartRule[] = [
   { pattern: 'styles.xml', policy: 'rewrite', as: 'wml' },
   { pattern: 'stylesWithEffects.xml', policy: 'rewrite', as: 'wml' },
   { pattern: 'numbering.xml', policy: 'rewrite', as: 'wml' },
-  { pattern: 'settings.xml', policy: 'rewrite', as: 'wml-settings' },
+  { pattern: 'settings.xml', policy: 'rewrite', as: 'wml' },
   { pattern: 'webSettings.xml', policy: 'copy' },
   { pattern: 'fontTable.xml', policy: 'copy' },
 ];
@@ -226,22 +225,4 @@ export function findRule(table: readonly PartRule[], part: string): PartRule | u
 const macroRes = MACRO_PARTS.map(globToRegExp);
 export function isMacroPart(part: string): boolean {
   return macroRes.some((re) => re.test(part));
-}
-
-/**
- * A part name with numbers and hex IDs replaced by '#', for inventories:
- * "ppt/slides/slide12.xml" -> "ppt/slides/slide#.xml", "ppt/comments/modernComment_12C_3A2B4C5D.xml" ->
- * "ppt/comments/modernComment_#_#.xml".
- */
-export function normalizePartName(part: string): string {
-  return part
-    .split('/')
-    .map((seg) =>
-      seg.replace(/[^_.\-\s]+/g, (tok) => {
-        if (tok.length >= 3 && /[0-9]/.test(tok) && /^[0-9a-f]+$/i.test(tok)) return '#';
-        if (/^\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/i.test(tok)) return '#';
-        return tok.replace(/[0-9]+/g, '#');
-      }),
-    )
-    .join('/');
 }

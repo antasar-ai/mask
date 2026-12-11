@@ -2,7 +2,7 @@
 // processors: a unit is one segment whose text is made of pieces (text tokens, atoms such as tabs,
 // or attribute values). Edits on the unit text are mapped back onto the pieces.
 
-import { checkEdits, distributeEdits, type Edit, type SegmentContext } from '../../types.ts';
+import { applyEdits, distributeEdits, type Edit, type SegmentContext } from '../../types.ts';
 import { decodeBytes, encodeString, type TextEncodingName } from '../encoding.ts';
 import { refsForUnrepresentable } from '../html.ts';
 import { xmlEncodingHint } from '../xmlfile.ts';
@@ -236,9 +236,7 @@ export class XmlPart {
     if (end < 0) return s;
     for (let k = i + 1; k < end; k++) {
       const t = this.tokens[k]!;
-      if (this.parent[k] !== i) continue;
-      if (t.type === 'text') s += decodeEntities(t.raw);
-      else if (t.type === 'cdata') s += t.raw.slice(9, -3);
+      if (this.parent[k] === i && (t.type === 'text' || t.type === 'cdata')) s += tokenText(t);
     }
     return s;
   }
@@ -384,16 +382,7 @@ export function encodePieceText(s: string, enc: PieceEncoding | undefined): stri
 
 /** Applies unit edits to the part tokens. */
 export function applyUnit(px: XmlPart, u: Unit, edits: Edit[]): void {
-  checkEdits(u.text, edits);
-  let newText = '';
-  {
-    let at = 0;
-    for (const e of edits) {
-      newText += u.text.slice(at, e.start) + e.text;
-      at = e.end;
-    }
-    newText += u.text.slice(at);
-  }
+  const newText = applyEdits(u.text, edits);
   u.result = newText;
   if (u.apply) {
     u.apply(edits, newText);

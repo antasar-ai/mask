@@ -1,11 +1,14 @@
 // An Office package: ZIP entries, [Content_Types].xml and relationships. Parts are parsed lazily and
 // written back only when changed, so untouched parts keep their exact compressed bytes. The archive itself
-// is always written anew: no comment, nothing before or between the entries survives.
+// is always written anew: no comment, nothing before or between the entries survives. The ZIP layer is the
+// shared one (../zipio.ts) with the Office reasons for its errors (corrupt, encrypted, too-large).
 
 import { SkipFileError } from '../../types.ts';
 import { decodeEntities } from '../xml.ts';
+import { entryBytes, isCompoundFile, isZip, readZip as readArchive, withContent, writeZip as writeArchive, type ZipEntry as RawEntry } from '../zipio.ts';
 import { XmlPart } from './xmlpart.ts';
-import { inflateEntry, isCompoundFile, isZip, readZip, replaceEntry, writeZip, type ZipEntry } from './zip.ts';
+
+export { crc32, isCompoundFile, isZip } from '../zipio.ts';
 
 export const CONTENT_TYPES = '[Content_Types].xml';
 
@@ -92,9 +95,8 @@ export class OoxmlPackage {
   flush(): void {
     for (const [key, px] of this.parsed) {
       if (!px.modified) continue;
-      const e = this.byName.get(key);
-      if (!e) continue;
-      replaceEntry(e, px.toBytes());
+      // remove() forgets the parsed part with its entry
+      replaceEntry(this.byName.get(key)!, px.toBytes());
       px.modified = false;
     }
   }
@@ -129,25 +131,6 @@ export class OoxmlPackage {
     return this.rels(source)
       .filter((r) => !r.external && r.resolved && (!typeSuffix || relType(r.type) === typeSuffix))
       .map((r) => this.actual(r.resolved!) ?? r.resolved!);
-  }
-
-  // --- content types ---------------------------------------------------------------------------
-
-  contentType(part: string): string | undefined {
-    const px = this.xml(CONTENT_TYPES);
-    const want = `/${part}`.toLowerCase();
-    const ext = part.slice(part.lastIndexOf('.') + 1).toLowerCase();
-    let def: string | undefined;
-    for (let i = 0; i < px.tokens.length; i++) {
-      const c = px.canon[i];
-      if (c !== 'ct:Override' && c !== 'ct:Default') continue;
-      const a = px.attrs(i);
-      if (c === 'ct:Override') {
-        const pn = a.find((x) => x.name === 'PartName')?.value;
-        if (pn && safeDecode(pn).toLowerCase() === want) return a.find((x) => x.name === 'ContentType')?.value;
-      } else if (a.find((x) => x.name === 'Extension')?.value.toLowerCase() === ext) def = a.find((x) => x.name === 'ContentType')?.value;
-    }
-    return def;
   }
 
   // --- dropping ----------------------------------------------------------------------------------
@@ -310,4 +293,47 @@ function hasElementContent(px: XmlPart, open: number): boolean {
     if ((t.type === 'open' || t.type === 'selfclose') && t.raw && !MC_BRANCH.has(px.canon[k]!)) return true;
   }
   return false;
+}
+
+// --- ZIP ------------------------------------------------------------------------------------------
+
+export interface ZipEntry extends RawEntry {
+  /** Uncompressed bytes, set by inflateEntry() or by a replacement. */
+  content?: Uint8Array;
+  /** True when content replaced the original. */
+  changed: boolean;
+  /** Written uncompressed. */
+  store?: boolean;
+}
+
+const REASON: Record<string, string> = { 'zip-corrupt': 'corrupt', 'zip-password': 'encrypted', 'zip-too-large': 'too-large', 'zip-unsupported': 'corrupt' };
+
+function office<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof SkipFileError && REASON[e.reason]) throw new SkipFileError(REASON[e.reason]!, e.message);
+    throw e;
+  }
+}
+
+/** Reads the central directory. Throws SkipFileError('corrupt') when the archive cannot be read. */
+export function readZip(bytes: Uint8Array): ZipEntry[] {
+  return office(() => readArchive(bytes).entries.map((e) => ({ ...e, changed: false })));
+}
+
+/** Uncompressed content of an entry, checked against its size and CRC. */
+export function inflateEntry(e: ZipEntry): Uint8Array {
+  return (e.content ??= office(() => entryBytes(e)));
+}
+
+export function replaceEntry(e: ZipEntry, data: Uint8Array, store = false): void {
+  e.content = data;
+  e.changed = true;
+  e.store = store;
+}
+
+/** Writes the entries in the given order. Unchanged entries keep their compressed bytes. */
+export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
+  return office(() => writeArchive(entries.map((e) => (e.changed ? withContent(e, e.content ?? new Uint8Array(0), e.store) : e))));
 }

@@ -17,6 +17,7 @@ import {
   COMMON_ATTR_HINTS,
   drawingUnits,
   emitUnit,
+  emitUnits,
   genericUnits,
   relsUnits,
   vmlUnits,
@@ -72,16 +73,11 @@ class XlsxRun {
   /** Header cells of tables, by sheet part (lowercase) and cell reference. */
   tableHeaders = new Map<string, Map<string, HeaderCell | null>>();
   externalIndex = new Map<string, number>();
-  done = new Set<string>();
 
   constructor(pkg: OoxmlPackage, ctx: HandlerContext) {
     this.pkg = pkg;
     this.ctx = ctx;
     this.write = ctx.mode === 'write';
-  }
-
-  emit(px: XmlPart, units: Unit[]): void {
-    for (const u of units) emitUnit(px, u, this.ctx);
   }
 
   // --- formulas -------------------------------------------------------------------------------------
@@ -182,7 +178,7 @@ class XlsxRun {
       }
     }
     units.push(...attributeUnits(px, workbookAttrs, [...COMMON_ATTR_HINTS, 'url='], new Set(['x:customWorkbookView', 'x15ac:absPath'])));
-    this.emit(px, byOrder(units));
+    emitUnits(px, byOrder(units), this.ctx);
     this.resolveSheetNames(px);
   }
 
@@ -246,7 +242,7 @@ class XlsxRun {
       const code = custom.get(id);
       if (code !== undefined ? isDateFormat(code) : isBuiltinDate(id)) this.dateStyles.add(idx);
     });
-    this.emit(px, byOrder(units));
+    emitUnits(px, byOrder(units), this.ctx);
     for (const f of formats) {
       if (!f.literals.size) continue;
       let k = 0;
@@ -539,7 +535,7 @@ class XlsxRun {
       }
     }
     units.push(...attributeUnits(px, tableAttrs, COMMON_ATTR_HINTS, new Set(['x:tableColumn', 'x:filter', 'x:customFilter', 'x14:filter', 'x14:customFilter'])));
-    this.emit(px, byOrder(units));
+    emitUnits(px, byOrder(units), this.ctx);
   }
 
   queryTable(part: string): void {
@@ -556,7 +552,7 @@ class XlsxRun {
       } else units.push(attrUnit(px, i, name, `${part}#queryTableField${n}@name`, { kind: 'header-cell' }));
       n++;
     }
-    this.emit(px, byOrder(units));
+    emitUnits(px, byOrder(units), this.ctx);
   }
 
   // --- comments ---------------------------------------------------------------------------------------------------
@@ -576,7 +572,7 @@ class XlsxRun {
         units.push(u);
       }
     }
-    this.emit(px, byOrder(units));
+    emitUnits(px, byOrder(units), this.ctx);
   }
 
   threadedComments(part: string): void {
@@ -608,7 +604,7 @@ class XlsxRun {
       };
       units.push(u);
     }
-    this.emit(px, byOrder(units));
+    emitUnits(px, byOrder(units), this.ctx);
   }
 
   persons(part: string): void {
@@ -617,7 +613,7 @@ class XlsxRun {
       if (el === 'tc:person' && a.canon === 'displayName') return { kind: 'author', field: 'displayName' };
       return commonAttrs(el, a, p, i);
     };
-    this.emit(px, attributeUnits(px, match, COMMON_ATTR_HINTS, new Set(['tc:person'])));
+    emitUnits(px, attributeUnits(px, match, COMMON_ATTR_HINTS, new Set(['tc:person'])), this.ctx);
   }
 
   // --- pivot tables -------------------------------------------------------------------------------------------------
@@ -654,7 +650,7 @@ class XlsxRun {
     }
     units.push(...attributeUnits(px, pivotCacheAttrs, [...COMMON_ATTR_HINTS, 'caption=', 'refreshedBy='], undefined));
     this.pivotFieldNames.set(part.toLowerCase(), names);
-    this.emit(px, byOrder(units));
+    emitUnits(px, byOrder(units), this.ctx);
   }
 
   pivotCacheRecords(part: string, definition: string | undefined): void {
@@ -681,12 +677,12 @@ class XlsxRun {
       if (names[p]) ctx.field = names[p];
       units.push(attrUnit(px, i, v, `${part}#r${rec}c${p}`, ctx));
     }
-    this.emit(px, units);
+    emitUnits(px, units, this.ctx);
   }
 
   pivotTable(part: string): void {
     const px = this.pkg.xml(part);
-    this.emit(px, attributeUnits(px, pivotTableAttrs, [...COMMON_ATTR_HINTS, 'Caption=', ' n=', 'caption='], undefined));
+    emitUnits(px, attributeUnits(px, pivotTableAttrs, [...COMMON_ATTR_HINTS, 'Caption=', ' n=', 'caption='], undefined), this.ctx);
   }
 
   // --- external links, connections, slicers, controls ---------------------------------------------------------------
@@ -728,17 +724,17 @@ class XlsxRun {
       }
     }
     units.push(...attributeUnits(px, externalAttrs, COMMON_ATTR_HINTS, new Set(['x:ddeLink', 'x:oleLink'])));
-    this.emit(px, byOrder(units));
+    emitUnits(px, byOrder(units), this.ctx);
   }
 
   connections(part: string): void {
     const px = this.pkg.xml(part);
-    this.emit(px, attributeUnits(px, connectionAttrs, COMMON_ATTR_HINTS, CONNECTION_ELEMENTS));
+    emitUnits(px, attributeUnits(px, connectionAttrs, COMMON_ATTR_HINTS, CONNECTION_ELEMENTS), this.ctx);
   }
 
   slicer(part: string): void {
     const px = this.pkg.xml(part);
-    this.emit(px, attributeUnits(px, slicerAttrs, [...COMMON_ATTR_HINTS, 'caption=', 'sourceName=', 'sourceCaption=', ' c=', ' n='], undefined));
+    emitUnits(px, attributeUnits(px, slicerAttrs, [...COMMON_ATTR_HINTS, 'caption=', 'sourceName=', 'sourceCaption=', ' c=', ' n='], undefined), this.ctx);
   }
 
   ctrlProp(part: string): void {
@@ -755,7 +751,7 @@ class XlsxRun {
         if (v?.value) units.push(attrUnit(px, i, v, `${part}#item${n++}`, { kind: 'text', field: 'item' }));
       }
     }
-    this.emit(px, byOrder(units));
+    emitUnits(px, byOrder(units), this.ctx);
   }
 
   /** Charts, drawings and VML: shared processing plus formula references to sheets. */
@@ -773,13 +769,13 @@ class XlsxRun {
         if (tl?.value) units.push(...this.formula(px, i, tl.value, `${part}#textlink${n++}`, 'textlink'));
       }
     }
-    this.emit(px, byOrder(units));
+    emitUnits(px, byOrder(units), this.ctx);
   }
 
   /** Relationships: external targets are text; a link to a place in the workbook ("#'Sheet'!A1") follows sheet renames. */
   rels(part: string): void {
     const px = this.pkg.xml(part);
-    this.emit(px, relsUnits(px));
+    emitUnits(px, relsUnits(px), this.ctx);
     for (const r of parseRels(px, '')) {
       if (r.external || !r.target.startsWith('#')) continue;
       this.defer({ px, tok: r.tok, attr: 'Target', text: r.target.slice(1), prefix: '#', literals: new Map() });
@@ -791,7 +787,7 @@ class XlsxRun {
     const px = this.pkg.xml(part);
     const units = appUnits(px);
     const oldText = new Map(units.map((u) => [u, u.text]));
-    this.emit(px, units);
+    emitUnits(px, units, this.ctx);
     if (!this.write || !this.renames.size) return;
     for (const u of units) {
       if (u.ctx.field !== 'TitlesOfParts') continue;
@@ -1063,7 +1059,7 @@ function rewriteXlsx(pkg: OoxmlPackage, parts: PlannedPart[], ctx: HandlerContex
       }
       case 'generic': {
         const px = pkg.xml(name);
-        run.emit(px, genericUnits(px));
+        emitUnits(px, genericUnits(px), ctx);
         break;
       }
       case 'app':
@@ -1078,7 +1074,7 @@ function rewriteXlsx(pkg: OoxmlPackage, parts: PlannedPart[], ctx: HandlerContex
         const proc = SHARED_PROCESSORS[p.rule.as!];
         if (!proc) throw new Error(`no processor for ${p.rule.as}`);
         const px = pkg.xml(name);
-        run.emit(px, proc(px, pkg, ctx));
+        emitUnits(px, proc(px, pkg, ctx), ctx);
       }
     }
   }

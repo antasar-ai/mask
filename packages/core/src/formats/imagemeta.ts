@@ -4,10 +4,13 @@
 
 import { concatBytes, sameBytes } from './encoding.ts';
 
+/** The pictures stripImageMetadata strips. */
+export const PHOTO_EXT: ReadonlySet<string> = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png']);
+
 /** JPEG and PNG without their metadata; the same array when there was none. */
 export function stripImageMetadata(bytes: Uint8Array, ext: string): Uint8Array {
   try {
-    if ((ext === 'jpg' || ext === 'jpeg' || ext === 'jpe' || ext === 'jfif') && bytes[0] === 0xff && bytes[1] === 0xd8) return stripJpeg(bytes);
+    if (PHOTO_EXT.has(ext) && ext !== 'png' && bytes[0] === 0xff && bytes[1] === 0xd8) return stripJpeg(bytes);
     if (ext === 'png' && isPng(bytes)) return stripPng(bytes);
   } catch {
     // a truncated or odd file: copy it as it was

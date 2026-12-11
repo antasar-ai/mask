@@ -7,14 +7,13 @@
 
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { readZip, isCompoundFile, isZip } from '../packages/core/src/formats/ooxml/zip.ts';
+import { readZip, isCompoundFile, isZip } from '../packages/core/src/formats/ooxml/package.ts';
 import {
   DOCX_POLICY,
   XLSX_POLICY,
   PPTX_POLICY,
   findRule,
   isMacroPart,
-  normalizePartName,
   type PartRule,
 } from '../packages/core/src/formats/ooxml/policy.ts';
 
@@ -42,6 +41,23 @@ function walk(dir: string, out: string[] = []): string[] {
     else if (formatOf(n)) out.push(p);
   }
   return out;
+}
+
+/**
+ * A part name with numbers and hex IDs replaced by '#':
+ * "ppt/comments/modernComment_12C_3A2B4C5D.xml" -> "ppt/comments/modernComment_#_#.xml".
+ */
+function normalizePartName(part: string): string {
+  return part
+    .split('/')
+    .map((seg) =>
+      seg.replace(/[^_.\-\s]+/g, (tok) => {
+        if (tok.length >= 3 && /[0-9]/.test(tok) && /^[0-9a-f]+$/i.test(tok)) return '#';
+        if (/^\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/i.test(tok)) return '#';
+        return tok.replace(/[0-9]+/g, '#');
+      }),
+    )
+    .join('/');
 }
 
 /** Pattern for the inventory: numbers become '#'; names of embedded files keep only their extension. */

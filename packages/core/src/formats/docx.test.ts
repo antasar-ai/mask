@@ -451,7 +451,7 @@ describe('pictures inside a document', () => {
 
   it('stores a stripped picture instead of packing it again', async () => {
     const { output } = await rewriteWith(docxHandler, input(), NAMES);
-    const { readZip } = await import('./ooxml/zip.ts');
+    const { readZip } = await import('./ooxml/package.ts');
     const methods = Object.fromEntries(readZip(output).map((e) => [e.name, e.method]));
     expect([methods['word/media/photo.jpeg'], methods['word/media/shot.png'], methods['word/document.xml']]).toEqual([0, 0, 8]);
   });

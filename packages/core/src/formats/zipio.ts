@@ -4,7 +4,7 @@
 
 import { deflateSync, inflateSync } from 'fflate';
 import { SkipFileError } from '../types.ts';
-import { fromUtf8, utf8 } from './encoding.ts';
+import { concatBytes, fromUtf8, utf8 } from './encoding.ts';
 
 /** Limits against zip bombs. */
 export const ZIP_LIMITS = {
@@ -93,19 +93,7 @@ export function stripExtra(extra: Uint8Array, ids: readonly number[]): Uint8Arra
     if (!ids.includes(id)) parts.push(extra.subarray(i, i + 4 + len));
     i += 4 + len;
   }
-  return concat(parts);
-}
-
-function concat(parts: readonly Uint8Array[]): Uint8Array {
-  let n = 0;
-  for (const p of parts) n += p.length;
-  const out = new Uint8Array(n);
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
-  return out;
+  return concatBytes(parts);
 }
 
 export function readZip(b: Uint8Array): ZipArchive {
@@ -314,7 +302,7 @@ export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
     central.push(cen);
     offset += local.length + e.data.length;
   }
-  const cd = concat(central);
+  const cd = concatBytes(central);
   const end = new Uint8Array(22);
   const ev = new DataView(end.buffer);
   ev.setUint32(0, 0x06054b50, true);
@@ -322,6 +310,6 @@ export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
   ev.setUint16(10, entries.length, true);
   ev.setUint32(12, cd.length, true);
   ev.setUint32(16, offset, true);
-  return concat([...parts, cd, end]);
+  return concatBytes([...parts, cd, end]);
 }
 
