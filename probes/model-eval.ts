@@ -7,14 +7,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   HandlerRegistry,
-  LEXICON_FILES,
-  Lexicon,
   MaskJob,
-  parseLexiconFiles,
   textFallbackHandler,
   textFamilyHandlers,
   utf8,
-  type LexiconFiles,
   type NerModel,
   type NerSpan,
 } from '@antasar/mask-core';

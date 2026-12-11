@@ -17,7 +17,7 @@
 
 import * as CFB from 'cfb';
 import type { Edit, FileIssue, FormatHandler, HandlerContext, SegmentContext, SegmentKind, VerifyResult } from '../../types.ts';
-import { SkipFileError, UnsupportedPartError } from '../../types.ts';
+import { SkipFileError, UnsupportedPartError, applyEdits } from '../../types.ts';
 import { concatBytes, decodeBytes, encodeString, extOf, sameBytes, startsWithBytes } from '../encoding.ts';
 import { parseEntity } from '../eml.ts';
 import { writeCfb, type CfbEntry } from './cfb-write.ts';
@@ -34,7 +34,7 @@ import {
 } from './charset.ts';
 import { htmlToText, rewriteHtml, sniffHtmlCharset } from './html-text.ts';
 import { compressRtf, decompressRtf } from './lzfu.ts';
-import { headerPolicy, joinHeaders, rewriteHeaderFields, splitHeaders, unicodeRaw, applyAll } from './mime-headers.ts';
+import { headerPolicy, joinHeaders, rewriteHeaderFields, splitHeaders, unicodeRaw } from './mime-headers.ts';
 import {
   MV_FLAG,
   PT_BINARY,
@@ -146,7 +146,6 @@ const COPY_BINARY = new Set([0x0071, 0x65e2, 0x65e3, 0x3013, 0x3709, 0x3702, 0x3
 const SYNC_IDS = new Set([0x1006, 0x1007, 0x1008, 0x1010, 0x1011]);
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'tif', 'tiff', 'emf', 'wmf', 'webp', 'heic', 'ico', 'svg']);
-const TEXT_EXT = new Set(['txt', 'text', 'log', 'md', 'csv', 'tsv', 'ics', 'vcs', 'vcf', 'json', 'xml', 'htm', 'html']);
 
 const PS_INTERNET_HEADERS = '8603020000000000c000000000000046';
 
@@ -321,7 +320,7 @@ function rewriteSpans(job: Job, value: string, spans: readonly Span[], loc: stri
     if (limits) ctx.limits = limits;
     const edits = job.seg(text, loc + s.suffix, ctx);
     if (edits) {
-      let nt = applyAll(text, edits);
+      let nt = applyEdits(text, edits);
       if (s.sanitize) nt = s.sanitize(nt);
       reps.push({ start: s.start, end: s.end, text: nt });
     }
@@ -599,7 +598,7 @@ async function processProp(job: Job, st: MessageState, it: PropItem, role: Role,
       if (role.record) ctx.record = level === 'message' ? recBase + role.record : role.record;
       if (limits) ctx.limits = limits;
       const edits = job.seg(sv.text, loc, ctx);
-      if (edits) nt = applyAll(sv.text, edits);
+      if (edits) nt = applyEdits(sv.text, edits);
       break;
     }
     case 'addr':
@@ -681,7 +680,7 @@ async function processMultiString(job: Job, st: MessageState, it: PropItem, unic
     if (limits) ctx.limits = limits;
     const edits = job.seg(sv.text, vp, ctx);
     if (!edits) continue;
-    const text = applyAll(sv.text, edits);
+    const text = applyEdits(sv.text, edits);
     let enc = unicode ? utf16le(text) : encodeCharset(text, st.charset);
     if (!enc) enc = encodeCharset(text.replace(/[^\x00-\x7f]/g, '?'), 'us-ascii')!;
     const nb = concatBytes([enc, sv.tail]);
@@ -869,21 +868,6 @@ async function processAttachment(job: Job, msg: MessageState, path: string, dept
         }
       } else if (mime.startsWith('image/') || IMAGE_EXT.has(ext)) {
         job.issue('info', 'image-not-checked', 'Image attachment copied, not checked', name);
-      } else if (mime.startsWith('text/') || TEXT_EXT.has(ext)) {
-        const d = decodeBytes(bytes);
-        const all: Edit[] = [];
-        plainTextBlocks(d.text).forEach((b, k) => {
-          const edits = job.seg(b.text, `${data.stream}#p${k}`, { kind: 'paragraph' });
-          if (edits) for (const e of nodeEdits(b, edits).get(0) ?? []) all.push(e);
-        });
-        if (all.length && job.write) {
-          const nt = applyNodeEdits(d.text, all.sort((a, b) => a.start - b.start));
-          let out = encodeString(nt, d.encoding, d.bom);
-          if (d.encoding === 'windows-1252' && new TextDecoder('windows-1252').decode(out) !== nt) out = encodeString(nt, 'utf-8', true);
-          job.set(data.stream, out);
-          if (data.entry) setSize(data.entry, bytes.length, out.length, 0);
-          st.psChanged = true;
-        }
       } else {
         removeAttachmentData(job, st, data);
       }

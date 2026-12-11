@@ -2,6 +2,7 @@
 // transport headers of .msg (PR_TRANSPORT_MESSAGE_HEADERS). Untouched fields keep their exact bytes and folding.
 
 import type { Rewrite, SegmentContext } from '../../types.ts';
+import { applyEdits } from '../../types.ts';
 import { binaryToBytes, bytesToBinary, decodeBase64, decodeCharset, encodeBase64, isValidUtf8 } from './charset.ts';
 
 export interface HeaderField {
@@ -516,21 +517,21 @@ export function rewriteHeaderFields(fields: readonly HeaderField[], o: HeaderRew
           const d = decodePhrase(v.slice(item.group.start, item.group.end), o.codec);
           if (d.text) {
             const edits = o.rewrite({ text: d.text, loc: `${base}#${k}.group`, ctx: ctx('mail-header', record) });
-            if (edits?.length) spans.push({ ...item.group, text: encodePhrase(applyAll(d.text, edits), d) });
+            if (edits?.length) spans.push({ ...item.group, text: encodePhrase(applyEdits(d.text, edits), d) });
           }
         }
         if (item.display) {
           const d = decodePhrase(v.slice(item.display.start, item.display.end), o.codec);
           if (d.text) {
             const edits = o.rewrite({ text: d.text, loc: `${base}#${k}.name`, ctx: ctx('mail-header', record) });
-            if (edits?.length) spans.push({ ...item.display, text: encodePhrase(applyAll(d.text, edits), d) });
+            if (edits?.length) spans.push({ ...item.display, text: encodePhrase(applyEdits(d.text, edits), d) });
           }
         }
         if (item.addr) {
           const text = o.codec.decode(unfold(v.slice(item.addr.start, item.addr.end))).replace(/\s+/g, '');
           if (text) {
             const edits = o.rewrite({ text, loc: `${base}#${k}.addr`, ctx: ctx('mail-header', record) });
-            if (edits?.length) spans.push({ ...item.addr, text: o.codec.encode(applyAll(text, edits).replace(/[\s<>,]/g, '')) });
+            if (edits?.length) spans.push({ ...item.addr, text: o.codec.encode(applyEdits(text, edits).replace(/[\s<>,]/g, '')) });
           }
         }
         item.comments.forEach((c, ci) => {
@@ -538,7 +539,7 @@ export function rewriteHeaderFields(fields: readonly HeaderField[], o: HeaderRew
           const text = decodeEncodedWords(o.codec.decode(unfold(raw))).trim();
           if (!text) return;
           const edits = o.rewrite({ text, loc: `${base}#${k}.c${ci}`, ctx: ctx('mail-header', record) });
-          if (edits?.length) spans.push({ ...c, text: encodeComment(applyAll(text, edits)) });
+          if (edits?.length) spans.push({ ...c, text: encodeComment(applyEdits(text, edits)) });
         });
       });
       if (spans.length && o.mode === 'write') {
@@ -557,7 +558,7 @@ export function rewriteHeaderFields(fields: readonly HeaderField[], o: HeaderRew
         if (!/\p{L}{2}/u.test(raw)) return;
         const text = decodeEncodedWords(o.codec.decode(unfold(raw))).trim();
         const edits = o.rewrite({ text, loc: `${base}#r${nRest++}`, ctx: ctx('text') });
-        if (edits?.length) spans.push({ start: from, end: to, text: ' ' + encodeComment(applyAll(text, edits)) });
+        if (edits?.length) spans.push({ start: from, end: to, text: ' ' + encodeComment(applyEdits(text, edits)) });
       };
       for (const m of v.matchAll(/<([^<>]*)>/g)) {
         const s = m.index + 1;
@@ -567,7 +568,7 @@ export function rewriteHeaderFields(fields: readonly HeaderField[], o: HeaderRew
         if (!text) continue;
         const edits = o.rewrite({ text, loc: `${base}#${k++}`, ctx: ctx('text') });
         if (edits?.length) {
-          const nt = applyAll(text, edits).replace(/\s+/g, '-').replace(/[<>]/g, '');
+          const nt = applyEdits(text, edits).replace(/\s+/g, '-').replace(/[<>]/g, '');
           spans.push({ start: s, end: s + m[1]!.length, text: o.codec.encode(nt) });
         }
       }
@@ -609,7 +610,7 @@ function rewriteUnstructured(
   const c: SegmentContext = { kind, field: name || 'header' };
   const edits = o.rewrite({ text, loc: base, ctx: c });
   if (!edits?.length || o.mode !== 'write') return f;
-  const nt = applyAll(text, edits);
+  const nt = applyEdits(text, edits);
   if (!f.name) return { name: '', raw: o.codec.encode(nt.replace(/[\r\n]+/g, ' ')) };
   const enc = encodeUnstructured(nt.replace(/[\r\n]+/g, ' '), info.first?.encoding ?? 'Q');
   return { name: f.name, raw: foldField(f.name, enc, o.eol) };
@@ -618,16 +619,6 @@ function rewriteUnstructured(
 function encodeComment(text: string): string {
   if (/[^\x20-\x7e]/.test(text)) return encodeWords(text, 'Q', true);
   return text.replace(/([()\\])/g, '\\$1');
-}
-
-export function applyAll(text: string, edits: readonly { start: number; end: number; text: string }[]): string {
-  let out = '';
-  let at = 0;
-  for (const e of edits) {
-    out += text.slice(at, e.start) + e.text;
-    at = e.end;
-  }
-  return out + text.slice(at);
 }
 
 // ---- parameters (Content-Type, Content-Disposition) -----------------------------------------------------------

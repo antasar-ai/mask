@@ -4,10 +4,11 @@ import { writeMsg } from '../../../../../tools/fixtures/src/writers/msg.ts';
 import type { MailSpec } from '../../../../../tools/fixtures/src/writers/types.ts';
 import type { FileIssue, Segment } from '../../types.ts';
 import { emlHandler } from '../eml.ts';
+import { textHandler } from '../text.ts';
 import { HandlerRegistry } from '../registry.ts';
 import { collectSegments, rewriteWith } from '../../testing.ts';
 import { type CfbEntry, cfbNameCompare, writeCfb } from './cfb-write.ts';
-import { compressRtf, decompressRtf, rtfCrc, storeRtf } from './lzfu.ts';
+import { UNCOMPRESSED, compressRtf, decompressRtf, rtfCrc } from './lzfu.ts';
 import { msgBodies, msgHandler } from './msg.ts';
 import { parseProps, serializeProps, u32 } from './props.ts';
 
@@ -43,6 +44,9 @@ const MAP = {
   'h.weiss@example.com': 'h.wagner@example.org',
 };
 
+// a text attachment goes to the text handler, as in the app
+const REG = new HandlerRegistry([msgHandler, textHandler]);
+
 function find(segs: Segment[], pred: (s: Segment) => boolean): Segment {
   const s = segs.find(pred);
   if (!s) throw new Error('segment not found');
@@ -64,7 +68,7 @@ const fromU16 = (b: Uint8Array) => new TextDecoder('utf-16le').decode(b);
 
 describe('msg: segments', () => {
   it('finds names, addresses, subjects, ids, headers, bodies and attachments with kind, field and record', async () => {
-    const segs = await collectSegments(msgHandler, writeMsg(spec), 'a.msg');
+    const segs = await collectSegments(msgHandler, writeMsg(spec), 'a.msg', REG);
     const byLoc = (loc: string) => find(segs, (s) => s.loc === loc);
     expect(byLoc('__substg1.0_0C1A001F')).toMatchObject({ text: 'Jürgen Müller', ctx: { kind: 'mail-header', field: 'From', record: 'message/sender' } });
     expect(byLoc('__substg1.0_0C1F001F').ctx).toMatchObject({ kind: 'mail-header', field: 'From', record: 'message/sender' });
@@ -96,7 +100,7 @@ describe('msg: segments', () => {
     // attachments
     const a0 = '__attach_version1.0_#00000000';
     for (const tag of ['3707001F', '3704001F', '3001001F']) expect(byLoc(`${a0}/__substg1.0_${tag}`).ctx).toMatchObject({ kind: 'file-name', record: a0 });
-    expect(byLoc(`${a0}/__substg1.0_37010102#p0`).text).toBe('Notiz von Jürgen Müller');
+    expect(find(segs, (s) => s.loc.startsWith('Notizen Müller.txt>')).text).toBe('Notiz von Jürgen Müller');
     // unique locs, envelope before bodies
     expect(new Set(segs.map((s) => s.loc)).size).toBe(segs.length);
     const firstBody = segs.findIndex((s) => s.ctx.kind === 'paragraph');
@@ -105,7 +109,7 @@ describe('msg: segments', () => {
 
   it('scan returns the input; write locs equal scan locs; images are reported', async () => {
     const msg = writeMsg(spec);
-    const reg = new HandlerRegistry([msgHandler]);
+    const reg = REG;
     const scan: string[] = [];
     const issues: FileIssue[] = [];
     expect(await msgHandler.process(msg, reg.context('a.msg', 'scan', (s) => void scan.push(s.loc), (i) => issues.push(i)))).toBe(msg);
@@ -119,10 +123,10 @@ describe('msg: segments', () => {
 describe('msg: rewrite', () => {
   it('masks every place, drops address-bearing binaries and transport headers, keeps bodies in sync', async () => {
     const msg = writeMsg(spec);
-    const { output, issues } = await rewriteWith(msgHandler, msg, MAP, 'a.msg');
+    const { output, issues } = await rewriteWith(msgHandler, msg, MAP, 'a.msg', REG);
     expect(issues.filter((i) => i.level !== 'info')).toEqual([]);
     expect(await msgHandler.verify(output, null as never)).toEqual({ ok: true, problems: [] });
-    const all = (await collectSegments(msgHandler, output)).map((s) => s.text).join('\n');
+    const all = (await collectSegments(msgHandler, output, 'a.msg', REG)).map((s) => s.text).join('\n');
     for (const k of Object.keys(MAP)) expect(all).not.toContain(k);
     expect(all).toContain('Peter Schulz');
     expect(all).toContain('Wagner, Hans');
@@ -479,7 +483,12 @@ describe('LZFu', () => {
     expect(decompressRtf(compressRtf(random)).rtf).toEqual(random);
     const big = Uint8Array.from('{\\rtf1 ' + 'Gruss Hans Weber\\par '.repeat(3000) + '}', (c) => c.charCodeAt(0));
     expect(compressRtf(big).length).toBeLessThan(big.length / 4);
-    const stored = storeRtf(big);
+    // the uncompressed "MELA" form: sizes, type, no CRC
+    const stored = new Uint8Array(16 + big.length);
+    new DataView(stored.buffer).setUint32(0, big.length + 12, true);
+    new DataView(stored.buffer).setUint32(4, big.length, true);
+    new DataView(stored.buffer).setUint32(8, UNCOMPRESSED, true);
+    stored.set(big, 16);
     expect(decompressRtf(stored)).toMatchObject({ type: 'MELA', rtf: big });
     // the example of [MS-OXRTFCP] 3.1.1
     const spec1 = new Uint8Array([

@@ -38,7 +38,6 @@ export const MADE_UP_RE = /^[BDFGHKLMNPRSTVWZ]+$/;
 export const STRICT_OK = new Set('KG CH ML DL PR MS DR FR AL BL GL TL HL SM BA BG CW KW CC GF AD AM AP OT PO PM QA SE LK JF FB MA BR AK SC OS'.split(' '));
 
 /** Exported for tests only. */
-export const readsAsInitialsStrictForTest = (text: string, start: number, end: number, known?: (s: string) => boolean) => readsAsInitialsStrict(text, start, end, known);
 
 export function readsAsInitialsStrict(text: string, start: number, end: number, known?: (s: string) => boolean): boolean {
   if (text[start - 1] === '(' && text[end] === ')') return true;

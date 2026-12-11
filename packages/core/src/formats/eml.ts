@@ -12,7 +12,7 @@
 //    else fails the file. TNEF (winmail.dat) fails the file. S/MIME signatures are removed, encryption skips the file.
 
 import type { Edit, FileIssue, FormatHandler, HandlerContext, SegmentContext, VerifyResult } from '../types.ts';
-import { SkipFileError, UnsupportedPartError } from '../types.ts';
+import { SkipFileError, UnsupportedPartError, applyEdits } from '../types.ts';
 import { decodeBytes, encodeString, extOf, sameBytes, startsWithBytes } from './encoding.ts';
 import {
   binaryToBytes,
@@ -270,7 +270,7 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
   for (const [text, at, only] of names) {
     const edits = ctx.rewrite({ text, loc: `${loc}${at}`, ctx: { kind: 'file-name', record: loc || 'message' } });
     if (edits?.length && write) {
-      const newName = applyEditsTo(text, edits);
+      const newName = applyEdits(text, edits);
       fields = fields.map((f) => {
         const l = f.name.toLowerCase();
         if (l !== 'content-type' && l !== 'content-disposition') return f;
@@ -431,16 +431,6 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
   if (!headersChanged && newBody === null) return null;
   const headerText = headersChanged ? fieldsText(fields, ent.eol) : ent.headerText;
   return headerText + (ent.sep || (newBody !== null && newBody !== '' ? ent.eol : '')) + (newBody ?? ent.body);
-}
-
-function applyEditsTo(text: string, edits: readonly Edit[]): string {
-  let out = '';
-  let at = 0;
-  for (const e of edits) {
-    out += text.slice(at, e.start) + e.text;
-    at = e.end;
-  }
-  return out + text.slice(at);
 }
 
 /** Replaces a multipart/signed entity by its signed content: the signature (with certificates) is dropped. */

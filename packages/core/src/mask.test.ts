@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Masker, readsAsInitialsStrictForTest as strict } from './mask.ts';
+import { Masker } from './mask.ts';
+import { readsAsInitialsStrict as strict } from './mask-shapes.ts';
 import { Register } from './register.ts';
 import { testLexicon } from './testing.ts';
 

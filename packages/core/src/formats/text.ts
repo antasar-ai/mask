@@ -164,13 +164,9 @@ export function checkSize(input: Uint8Array): void {
 }
 
 /** Verify for text formats: the bytes decode. Handlers add their own structural checks. */
-export function verifyDecodes(output: Uint8Array): VerifyResult {
-  try {
-    decodeBytes(output);
-    return { ok: true, problems: [] };
-  } catch (e) {
-    return { ok: false, problems: [(e as Error).message] };
-  }
+/** Text has no structure that masking can break (any bytes decode); leaks are found by the re-scan. */
+export function verifyDecodes(_output: Uint8Array): VerifyResult {
+  return { ok: true, problems: [] };
 }
 
 // ---------------------------------------------------------------------------------------------

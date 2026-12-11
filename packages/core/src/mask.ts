@@ -8,7 +8,6 @@ import type { Lexicon } from './lexicon.ts';
 import { PLACEHOLDER_GROUP, type LiteralType, type NameToken, type PairEntry, type Register } from './register.ts';
 import { ABBREVIATIONS, amountEdits, asciiName, isReplyPrefix, MADE_UP, MADE_UP_RE, readsAsInitials, readsAsInitialsStrict, streetBase, streetVariants, STRICT_OK, withGenitive } from './mask-shapes.ts';
 import { Draw, hash, surnameHead } from './standins.ts';
-export { readsAsInitialsStrictForTest } from './mask-shapes.ts';
 import { leakMatcher, type SweepMatchers } from './sweep.ts';
 import { fold, Matcher, type Hit } from './text/matcher.ts';
 import { dropSpecial, matchCase, nameKey, spellings, stripDiacritics } from './text/normalize.ts';

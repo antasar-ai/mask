@@ -186,11 +186,3 @@ export function compressRtf(rtf: Uint8Array): Uint8Array {
   out.set(data, 16);
   return out;
 }
-
-/** The uncompressed "MELA" form. */
-export function storeRtf(rtf: Uint8Array): Uint8Array {
-  const out = new Uint8Array(16 + rtf.length);
-  out.set(header(rtf.length + 12, rtf.length, UNCOMPRESSED, 0));
-  out.set(rtf, 16);
-  return out;
-}

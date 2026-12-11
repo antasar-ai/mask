@@ -1,9 +1,6 @@
 // The property stream of an Outlook .msg storage ([MS-OXMSG] 2.4): a header (32 bytes for the top-level
 // message, 24 for an embedded message, 8 for recipients and attachments) and 16-byte entries.
 
-export const PT_SHORT = 0x0002;
-export const PT_LONG = 0x0003;
-export const PT_BOOLEAN = 0x000b;
 export const PT_OBJECT = 0x000d;
 export const PT_STRING8 = 0x001e;
 export const PT_UNICODE = 0x001f;
