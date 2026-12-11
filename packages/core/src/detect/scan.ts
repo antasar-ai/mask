@@ -149,7 +149,7 @@ export class Scanner {
   /** Running text was left out of texts because of the budget: texts do not hold the whole folder. */
   partial = false;
   private textChars = 0;
-  private seenTexts = new Set<string>();
+  private seenTexts = new Map<string, string>();
   /** Keys of the candidates already counted for the file being scanned (files are scanned one at a time). */
   private inFile = new Set<string>();
   private inFilePath = '';
@@ -196,13 +196,15 @@ export class Scanner {
     this.collectCandidates(text, ctxAt, path);
     if (kind !== 'file-name' && this.textChars >= this.textBudget) this.partial = true;
     else if (kind !== 'file-name') {
-      const t = own(text); // the copy, so the file's whole string is not kept alive by a slice
-      this.texts.push({ text: t, path, kind });
-      // a repeated text is read once (classify.ts), so only the first counts
-      if (!this.seenTexts.has(t)) {
-        this.seenTexts.add(t);
+      // one copy per distinct text, so the file's whole string is not kept alive by a slice, and a repeated
+      // text is not copied again; a repeated text is read once (classify.ts), so only the first counts
+      let t = this.seenTexts.get(text);
+      if (t === undefined) {
+        t = own(text);
+        this.seenTexts.set(t, t); // the copy as the key too: a slice as key would keep its file alive
         this.textChars += t.length;
       }
+      this.texts.push({ text: t, path, kind });
     }
   }
 

@@ -484,6 +484,59 @@ describe('stand-ins that make sense', () => {
     expect(out).toMatch(new RegExp(`Verantwortlich: ${ini}\\n$`));
   });
 
+  it('keeps "Best regards", "Best Practices" and a month at the start of a line when Paul Best and Eva May are in the job', async () => {
+    const words = new Lexicon({
+      ...TEST_LEXICON,
+      firstNames: [...TEST_LEXICON.firstNames, { n: 'Paul', g: 'm' }, { n: 'Eva', g: 'f' }],
+      surnames: [...TEST_LEXICON.surnames, { n: 'Best', w: true }, { n: 'May', w: true }],
+      dictionary: [...TEST_LEXICON.dictionary, 'best', 'may', 'regards', 'practices'],
+    });
+    const job = new MaskJob(words, registry(), { markStandIns: false });
+    const text = 'Paul Best, Eva May\nTeam. Best Practices sind dokumentiert.\nMay 2026 ist der Termin.\nPaul will update the board before May.\nBest regards,\nHerr Best\n';
+    await job.scanFile(file('a.txt', text));
+    await job.classify(undefined);
+    job.skipQuestions();
+    const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
+    expect(out).toContain('Team. Best Practices sind');
+    expect(out).toContain('\nMay 2026 ist');
+    expect(out).toContain('before May.');
+    expect(out).toContain('\nBest regards,\n');
+    expect(out).not.toMatch(/Paul|Herr Best|Eva May/);
+  });
+
+  it('masks a surname after a section or list number, and keeps "5 Mark" as money', async () => {
+    const words = new Lexicon({ ...TEST_LEXICON, surnames: [...TEST_LEXICON.surnames, { n: 'Klinke', w: true }], dictionary: [...TEST_LEXICON.dictionary, 'klinke'] });
+    const job = new MaskJob(words, registry(), { markStandIns: false });
+    const text = 'Rolf Klinke, Max Koch\n§ 4 KLINKE hat das Risiko gesetzt.\n4. Koch berichtet.\nNr. 7 Klinke prüft.\nDas kostet 5 Mark.\n';
+    await job.scanFile(file('a.txt', text));
+    await job.classify(undefined);
+    job.skipQuestions();
+    const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
+    expect(out).not.toMatch(/klinke|Koch/i);
+    expect(out).toContain('kostet 5 Mark.');
+  });
+
+  it('masks a dotted mention whole, also when the surname is a word, and a file name like the text', async () => {
+    const words = new Lexicon({
+      ...TEST_LEXICON,
+      firstNames: [...TEST_LEXICON.firstNames, { n: 'Wolf', g: 'm' }],
+      surnames: [...TEST_LEXICON.surnames, { n: 'Wolf', w: true }],
+      dictionary: [...TEST_LEXICON.dictionary, 'wolf'],
+    });
+    const job = new MaskJob(words, registry(), { markStandIns: false });
+    const text = 'Sabine Wolf kommt.\nFrage an @sabine.wolf, sabine_wolf und sabine-wolf.\n';
+    const name = 'Wolf Sabine - Statusbericht.txt';
+    await job.scanFile(file(name, text));
+    await job.classify(undefined);
+    job.skipQuestions();
+    const out = fromUtf8((await job.writeFile(file(name, text)))!.bytes);
+    expect(out).not.toMatch(/sabine|wolf/i);
+    const [, f, l] = /^(\p{L}+) (\p{L}+) kommt/u.exec(out)!;
+    expect(job.files.get(name)!.outPath).toBe(`${l} ${f} - Statusbericht.txt`);
+    // Wolf is also a first name, but here it is Sabine's surname
+    expect(job.getMasker().maskText('Wolf')).toBe(l);
+  });
+
   it('takes the gender of a stand-in from the greeting', async () => {
     const { job } = await mask('Lieber Quirin, danke.\nLiebe Ewelina, danke.\n');
     const m = job.getMasker();

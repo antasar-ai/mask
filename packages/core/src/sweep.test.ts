@@ -116,6 +116,12 @@ describe('raw sweep', () => {
     expect(rawSweep(utf8(pdf), register('Lehmann', 'Footer'), groups).map((l) => l.text)).toEqual(['Lehmann']);
   });
 
+  it('reads a quoted-printable mail body as its text: a soft line break splits no word', () => {
+    const mail = (body: string) => utf8(`Subject: x\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n${body}\r\n`);
+    expect(rawSweep(mail('verschiebt sich um zwei Wo=\r\nchen.'), register('Chen'), groups)).toEqual([]);
+    expect(rawSweep(mail('Gru=C3=9F, Herr M=C3=BCl=\r\nler'), register('Müller'), groups).map((l) => l.text)).toEqual(['Müller']);
+  });
+
   it('keeps escaped angle brackets in text as text', () => {
     expect(markupText('<w:t>&lt;Mueller&gt;</w:t>')).toContain('Mueller');
     expect(markupText('<p style="font-family:&quot;Latha&quot;;color:red">Hallo</p>')).not.toContain('Latha');

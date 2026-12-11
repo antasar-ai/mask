@@ -88,7 +88,10 @@ function findNumbers(text: string, hits: PatternHit[]) {
   for (const m of text.matchAll(IBAN_RE)) {
     if (validIban(m[0])) hits.push({ type: 'iban', start: m.index, end: m.index + m[0].length, text: m[0] });
   }
-  for (const m of text.matchAll(PHONE_RE)) {
+  // a run of 18 digits or more is never part of a phone (15 at most, after 00); hidden from the pattern, whose
+  // nested groups would otherwise try every split of the run before giving up
+  const phoneText = /\d{18}/.test(text) ? text.replace(/\d{18,}/g, (run) => 'x'.repeat(run.length)) : text;
+  for (const m of phoneText.matchAll(PHONE_RE)) {
     const s = m[0].trim();
     const start = m.index + m[0].indexOf(s);
     const before = text.slice(Math.max(0, start - 24), start);

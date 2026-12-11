@@ -300,6 +300,9 @@ export class MaskJob {
 
   /** Masked files that failed a check, by input path: Save anyway takes one from here. */
   readonly held = new Map<string, Uint8Array>();
+  /** The most bytes held in all: past it, a failed file is only left out. */
+  holdTotal = 256 * 1024 * 1024;
+  private heldBytes = 0;
 
   private readonly outPaths = new Map<string, string>();
 
@@ -329,9 +332,18 @@ export class MaskJob {
    * names collide get "(2)" in the order they are recorded.
    */
   record(outcome: FileOutcome): { path: string; bytes: Uint8Array } | null {
-    const r = outcome.result;
+    let r = outcome.result;
     if (r.status !== 'written' || !outcome.bytes) {
-      if (r.status === 'skipped' && outcome.bytes) this.held.set(r.path, outcome.bytes);
+      if (r.status === 'skipped' && outcome.bytes) {
+        const before = this.held.get(r.path)?.length ?? 0;
+        if (this.heldBytes - before + outcome.bytes.length <= this.holdTotal) {
+          this.held.set(r.path, outcome.bytes);
+          this.heldBytes += outcome.bytes.length - before;
+        } else {
+          if (before) (this.held.delete(r.path), (this.heldBytes -= before));
+          r = { ...r, held: false, detail: `${r.detail ?? ''}; not kept for Save anyway: the files kept already take ${Math.round(this.heldBytes / 1048576)} MB` };
+        }
+      }
       this.files.set(r.path, r);
       return null;
     }
@@ -440,17 +452,31 @@ export class MaskJob {
     const ofType = (...t: string[]) => lits.filter((l) => t.includes(l.type));
     // an example that shows the change; none when nothing of that kind changes
     const ex = (...list: (string | undefined)[]) => {
-      for (const s of list.slice(0, 50)) if (s && m.maskText(s) !== s) return { before: s, after: m.maskText(s) };
+      for (const s of list.slice(0, 50)) {
+        const after = s && m.maskText(s);
+        if (s && after !== s) return { before: s, after };
+      }
       return {};
     };
-    const pair = [...this.reg.pairs.values()].sort((a, b) => b.mentions - a.mentions).find((p) => m.maskText(`${p.first} ${p.last}`) !== `${p.first} ${p.last}`);
     const out: { kind: string; count: number; before?: string; after?: string }[] = [];
     if (g.person) {
-      out.push({ kind: 'people', count: this.reg.peopleCount(), ...ex(pair && `${pair.first} ${pair.last}`) });
+      // the most mentioned pair that changes
+      let pair = {};
+      for (const p of [...this.reg.pairs.values()].sort((a, b) => b.mentions - a.mentions)) {
+        const before = `${p.first} ${p.last}`;
+        const after = m.maskText(before);
+        if (after === before) continue;
+        pair = { before, after };
+        break;
+      }
+      out.push({ kind: 'people', count: this.reg.peopleCount(), ...pair });
       out.push({ kind: 'emails', count: ofType('email').length, ...ex(...ofType('email').map((l) => l.text)) });
       out.push({ kind: 'phones', count: ofType('phone').length, ...ex(...ofType('phone').map((l) => l.text)) });
     }
-    if (g.org) out.push({ kind: 'companies', count: this.reg.activeOrgs().length, ...ex(...this.reg.activeOrgs().map((o) => o.name)) });
+    if (g.org) {
+      const orgs = this.reg.activeOrgs();
+      out.push({ kind: 'companies', count: orgs.length, ...ex(...orgs.map((o) => o.name)) });
+    }
     if (g.address) out.push({ kind: 'addresses', count: ofType('address').length, ...ex(...ofType('address').map((l) => l.text)) });
     if (g.ids) out.push({ kind: 'ids', count: ofType('iban', 'id', 'secret').length, ...ex(...ofType('iban', 'id', 'secret').map((l) => l.text)) });
     const custom = this.options.customWords.filter(Boolean);

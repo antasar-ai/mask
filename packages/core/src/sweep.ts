@@ -132,7 +132,9 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
       return;
     }
     if (data.length > PIECE) return pieces(part, data);
-    const t = markupText(decodeBytes(data).text);
+    const raw = decodeBytes(data).text;
+    // a mail's quoted-printable body as its text: "Wo=\nchen" is one word, "M=C3=BCl=\nler" a name
+    const t = markupText(QP_MAIL.test(raw) ? quotedPrintableText(raw) : raw);
     // decoded entities can be markup again (Word 2003 XML keeps equations as escaped XML in an attribute)
     check(part, t.includes('&') ? withoutFonts(decodeEntities(t)) : t);
   };
@@ -216,6 +218,22 @@ function isAddressType(path: string, content: Uint8Array): boolean {
 const PDF_STREAM = /\bstream\r?\n[\s\S]*?\bendstream\b/g;
 const PDF_NAME = /\/[^\s/<>[\]()%{}]+/g;
 const PDF_FONT_FAMILY = /\/FontFamily\s*\([^)]*\)/g;
+
+const QP_MAIL = /^content-transfer-encoding:[ \t]*quoted-printable/im;
+
+/** Soft line breaks removed and =XX runs decoded as UTF-8 (Windows-1252 where that fails). */
+function quotedPrintableText(t: string): string {
+  return t
+    .replace(/=\r?\n/g, '')
+    .replace(/(?:=[0-9A-Fa-f]{2})+/g, (run) => {
+      const bytes = Uint8Array.from(run.slice(1).split('='), (h) => parseInt(h, 16));
+      try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch {
+        return latin1(bytes);
+      }
+    });
+}
 
 function lineAt(text: string, at: number): number {
   let n = 1;

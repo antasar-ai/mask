@@ -26,6 +26,14 @@ describe('initials that are also abbreviations', () => {
     expect(strict('DE/SM', 3, 5, known)).toBe(false);
   });
 
+  it('reads a labelled list and a double surname as people', () => {
+    const known = (x: string) => ['SL', 'VB'].includes(x);
+    expect(strict('Teilnehmer: SL, PR', 16, 18, known)).toBe(true);
+    expect(strict('Teilnehmer: VB, PR', 16, 18, known)).toBe(true);
+    expect(strict('Teilnehmer: ES, Spengler-Friedl', 12, 14)).toBe(true);
+    expect(strict('Teilnehmer: ES, [[Spengler-Friedl]]', 12, 14)).toBe(true);
+  });
+
   for (const [text, ini, want] of cases) {
     it(`${want ? 'replaces' : 'keeps'} ${ini} in "${text.trim()}"`, () => {
       const i = text.indexOf(ini);

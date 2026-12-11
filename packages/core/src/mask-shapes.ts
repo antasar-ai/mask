@@ -55,8 +55,9 @@ export function readsAsInitialsStrict(text: string, start: number, end: number, 
 }
 
 const LIST_SEP = /[,;/]/;
-// one person in a list: Anna Schmidt, Konstantina von Hagenow, MÜLLER
-const PEOPLE_ITEM = new RegExp(String.raw`^(?:\p{Lu}[\p{Ll}'’-]+(?:\s+(?:(?:${PARTICLE_ALT})\s+)*\p{Lu}[\p{Ll}'’-]+){0,3}|\p{Lu}{4,})$`, 'u');
+// one person in a list: Anna Schmidt, Konstantina von Hagenow, Spengler-Friedl, MÜLLER
+const PEOPLE_WORD = String.raw`\p{Lu}[\p{Ll}'’-]+(?:(?<=-)\p{Lu}[\p{Ll}'’-]+)*`;
+const PEOPLE_ITEM = new RegExp(String.raw`^(?:${PEOPLE_WORD}(?:\s+(?:(?:${PARTICLE_ALT})\s+)*${PEOPLE_WORD}){0,3}|\p{Lu}{4,})$`, 'u');
 
 /** The initials are one item of a , ; / list on their line, and a neighbouring item reads as a name (not more codes like DE, AT). */
 function inPeopleList(text: string, start: number, end: number, known?: (s: string) => boolean): boolean {
@@ -71,13 +72,12 @@ function inPeopleList(text: string, start: number, end: number, known?: (s: stri
   const sepAfter = /^\s*[,;/]/.test(after);
   if (!sepBefore && !sepAfter) return false;
   const items = line.split(LIST_SEP).map((x) => x.trim());
-  // Anna Schmidt, Konstantina von Hagenow, [[Lea Hoffmann]], MÜLLER
-  const nameLike = (x: string) =>
-    PEOPLE_ITEM.test(x.replace(/^.*:\s*/, '').replace(/^\[\[|\]\]$/g, ''));
-  const prev = sepBefore ? before.replace(/\s*[,;/]\s*$/, '').split(LIST_SEP).pop()?.trim() : undefined;
-  const next = sepAfter ? after.replace(/^\s*[,;/]\s*/, '').split(LIST_SEP)[0]?.trim() : undefined;
+  // Teilnehmer: SL, [[Lea Hoffmann]]: the label and the marks are not part of the item
+  const item = (x: string | undefined) => x?.replace(/^.*:\s*/, '').replace(/^\[\[|\]\]$/g, '');
+  const prev = item(sepBefore ? before.replace(/\s*[,;/]\s*$/, '').split(LIST_SEP).pop()?.trim() : undefined);
+  const next = item(sepAfter ? after.replace(/^\s*[,;/]\s*/, '').split(LIST_SEP)[0]?.trim() : undefined);
   // a neighbour that is someone's initials, or a substitute for them, counts too: the answer must not change when the text is masked again
-  return items.length >= 2 && [prev, next].some((x) => x !== undefined && (nameLike(x) || !!known?.(x)));
+  return items.length >= 2 && [prev, next].some((x) => x !== undefined && (PEOPLE_ITEM.test(x) || !!known?.(x)));
 }
 
 export function withGenitive(list: string[]): string[] {
