@@ -1,6 +1,6 @@
-# Typecheck, unit tests, the leak benchmark on six generated project folders, and the app in headless
-# Chromium. The AI model is not downloaded here: the benchmark and the browser test run on lists and
-# patterns, and a single leak or lost keep term fails the run.
+# Typecheck, unit tests, the leak benchmark on six generated project folders and one eight times larger,
+# and the app in headless Chromium. The AI model is not downloaded here: the benchmark and the browser
+# test run on lists and patterns, and a single leak or lost keep term fails the run.
 name: CI
 on:
   push:
@@ -25,5 +25,8 @@ jobs:
       - name: Leak benchmark without the model
         run: |
           for s in 1 2 3 4 5 7; do pnpm bench --seed $s --no-model --max-leaks 0 --min-keep 1; done
+      # eight times the files: list shapes and spellings that one folder does not reach
+      - name: Leak benchmark at scale 8
+        run: pnpm bench --seed 2 --scale 8 --no-model --max-leaks 0 --min-keep 1
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e
