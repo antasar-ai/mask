@@ -1,7 +1,7 @@
 // Part inventory of Word, Excel and PowerPoint files: which part names occur, how often, and whether
 // the current part policy covers them. Reads ZIP directories only, never part contents.
 //
-//   node probes/part-inventory.ts <folder> [--out probes/results/part-inventory.json] [--label name]
+//   node probes/part-inventory.ts <folder> [--out probes/results/local-inventory.json] [--label name]
 //
 // Results on files from this machine go to probes/results/local-*.json, which git ignores.
 

@@ -348,7 +348,7 @@ antasar-mask/
   apps/web/        Apache-2.0  UI (React, Vite, Tailwind, shadcn/ui), workers, file system adapter,
                                encrypted OPFS store, model runtime, system check, export guides
   fixtures/                    corpus generator, held-out name lists, golden files, labelled evaluation set
-  probes/                      model, write-speed and part-inventory probes (see build order)
+  probes/                      model, precision and part-inventory probes
 ```
 
 The split lets us bundle the core elsewhere later: a Node privacy proxy, a desktop build, a CLI. The compiler enforces the boundary, because `core` builds without the DOM library.

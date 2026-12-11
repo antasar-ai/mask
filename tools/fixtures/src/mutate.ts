@@ -1009,10 +1009,10 @@ export function buildMutants(): Mutant[] {
 /** Seed and people of a mutant. */
 const castKey = (m: Mutant) => `${m.seed}|${m.people.map(full).join(',')}`;
 
-/** The CI subset: every operator and variant once, on one seed each (rotating), first person only. */
 // operators whose leaks show on some seeds only (a dotted login, a surname-first file name): every seed runs
 const EVERY_SEED = new Set(['mention', 'file-name']);
 
+/** The CI subset: every operator and variant once, on one seed each (rotating), first person only. */
 export function quickMutants(all: Mutant[]): Mutant[] {
   const seen = new Set<string>();
   let i = 0;

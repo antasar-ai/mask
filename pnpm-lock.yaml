@@ -108,9 +108,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      fflate:
-        specifier: ^0.8.4
-        version: 0.8.4
 
   tools/fixtures:
     devDependencies:
