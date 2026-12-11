@@ -69,3 +69,13 @@ describe('json handler', () => {
     expect((await jsonHandler.verify(utf8('{"a":[1,2}'), {} as never)).ok).toBe(false);
   });
 });
+
+describe('json numbers', () => {
+  it('are segments too, so a phone or staff number under a cued key is replaced', async () => {
+    const src = '{"name": "Max", "phone": 491711234567, "personalnummer": 4711, "points": 3}';
+    const segs = await collectSegments(jsonHandler, utf8(src), 'a.json');
+    expect(segs.find((s) => s.text === '491711234567')!.ctx).toMatchObject({ kind: 'json-value', field: 'phone', valueType: 'number' });
+    const { output } = await rewriteWith(jsonHandler, utf8(src), { '491711234567': '[phone]' });
+    expect(JSON.parse(fromUtf8(output))).toEqual({ name: 'Max', phone: '[phone]', personalnummer: 4711, points: 3 });
+  });
+});

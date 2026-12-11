@@ -19,11 +19,29 @@ export function decodeBytes(bytes: Uint8Array, hint?: TextEncodingName): Decoded
     return { text: new TextDecoder('utf-16be').decode(bytes.subarray(2)), encoding: 'utf-16be', bom: true };
   }
   if (hint && hint !== 'utf-8') return { text: new TextDecoder(hint).decode(bytes), encoding: hint, bom: false };
+  const u16 = sniffUtf16(bytes);
+  if (u16) return { text: new TextDecoder(u16).decode(bytes), encoding: u16, bom: false };
   try {
     return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf-8', bom: false };
   } catch {
     return { text: new TextDecoder('windows-1252').decode(bytes), encoding: 'windows-1252', bom: false };
   }
+}
+
+/** UTF-16 without a byte order mark: most ASCII text then has a zero in every other byte. */
+function sniffUtf16(bytes: Uint8Array): 'utf-16le' | 'utf-16be' | undefined {
+  const n = Math.min(bytes.length, 4096) & ~1;
+  if (n < 4) return undefined;
+  let evenZero = 0;
+  let oddZero = 0;
+  for (let i = 0; i < n; i += 2) {
+    if (bytes[i] === 0) evenZero++;
+    if (bytes[i + 1] === 0) oddZero++;
+  }
+  const pairs = n / 2;
+  if (oddZero > pairs * 0.6 && evenZero < pairs * 0.1) return 'utf-16le';
+  if (evenZero > pairs * 0.6 && oddZero < pairs * 0.1) return 'utf-16be';
+  return undefined;
 }
 
 export function encodeString(text: string, encoding: TextEncodingName, bom = false): Uint8Array {

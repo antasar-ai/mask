@@ -394,9 +394,15 @@ function controlRatio(text: string): number {
   return control / text.length;
 }
 
+// a mail saved under another name: its encoded body would be copied as it is
+const ENCODED_MAIL = /^content-transfer-encoding:[ \t]*(?:base64|quoted-printable)[ \t]*\r?$/im;
+
 export const textFallbackHandler: FormatHandler = {
   id: 'text-fallback',
   accepts: (_name, head) => looksLikeText(head),
-  process: (input, ctx) => processText(input, ctx, false),
+  process: (input, ctx) => {
+    if (ENCODED_MAIL.test(decodeBytes(input).text)) throw new SkipFileError('unsupported', 'A mail with an encoded body, saved under a name that is not .eml');
+    return processText(input, ctx, false);
+  },
   verify: async (output) => verifyDecodes(output),
 };

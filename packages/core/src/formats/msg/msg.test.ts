@@ -420,6 +420,26 @@ describe('msg: special cases', () => {
     expect(v.problems[0]).toMatch(/0037001F declares 99 bytes/);
   });
 
+  it('fails a TNEF attachment by its MIME tag, whatever its name', async () => {
+    const issues: FileIssue[] = [];
+    const msg = writeCfb([
+      ...storage('', [{ tag: 0x001a001f, data: u16('IPM.Note') }], 32),
+      ...storage('__attach_version1.0_#00000000/', [{ tag: 0x37050003, value: 1 }, { tag: 0x3707001f, data: u16('daten.dat') }, { tag: 0x370e001f, data: u16('application/ms-tnef') }, { tag: 0x37010102, data: new Uint8Array([0x78, 0x9f, 0x3e, 0x22]) }], 8),
+    ]);
+    const reg = new HandlerRegistry([msgHandler]);
+    await msgHandler.process(msg, reg.context('a.msg', 'scan', () => undefined, (i) => issues.push(i)));
+    expect(issues).toEqual([expect.objectContaining({ level: 'fail', code: 'tnef' })]);
+  });
+
+  it('finds property streams whose names are written in lower case', async () => {
+    const entries = storage('', [{ tag: 0x001a001f, data: u16('IPM.Note') }, { tag: 0x0037001f, data: u16('Hallo Hans Weber') }], 32);
+    for (const e of entries) e.path = e.path.replace(/__substg1\.0_([0-9A-F]{8})$/, (_m, t: string) => `__substg1.0_${t.toLowerCase()}`);
+    const { output } = await rewriteWith(msgHandler, writeCfb(entries), { Weber: 'Kurz' });
+    const t = tree(output);
+    expect(fromU16((t.get('__substg1.0_0037001f') ?? t.get('__substg1.0_0037001F'))!)).toBe('Hallo Hans Kurz');
+    expect(await msgHandler.verify(writeCfb(entries), null as never)).toEqual({ ok: true, problems: [] });
+  });
+
   it('accepts .msg and .oft compound files only', () => {
     const head = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
     expect(msgHandler.accepts('x.msg', head)).toBe(true);

@@ -49,7 +49,8 @@ export function unfold(s: string): string {
 
 // ---- RFC 2047 -----------------------------------------------------------------------------------------------
 
-const EW = /=\?([^?\s]+)\?([QqBb])\?([^?\s]*)\?=/g;
+// encoded text may hold spaces where a mailer did not encode them; mail programs read it so too
+const EW = /=\?([^?\s]+)\?([QqBb])\?([^?\r\n]*?)\?=/g;
 
 function qDecode(s: string): Uint8Array {
   const out: number[] = [];
@@ -313,8 +314,14 @@ export function parseAddressList(v: string): AddrItem[] {
       const s = trimSpan(v, itemStart, end, comments);
       if (s) {
         const text = stripComments(v, s, comments);
-        const lastSpace = Math.max(text.lastIndexOf(' '), text.lastIndexOf('\t'));
-        if (lastSpace > 0 && /@/.test(text.slice(lastSpace + 1)) && !/"/.test(text)) {
+        // the last space outside quotes: "Klaus Krause" klaus@x.de, but not "john doe"@x.de
+        let lastSpace = -1;
+        for (let k = 0, q = false; k < text.length; k++) {
+          if (text[k] === '\\') k++;
+          else if (text[k] === '"') q = !q;
+          else if (!q && (text[k] === ' ' || text[k] === '\t')) lastSpace = k;
+        }
+        if (lastSpace > 0 && /@/.test(text.slice(lastSpace + 1)) && !/"/.test(text.slice(lastSpace + 1))) {
           const off = rawOffset(v, s, comments, lastSpace + 1);
           const ds = trimSpan(v, s.start, off, comments);
           if (ds) item.display = ds;
@@ -700,8 +707,11 @@ export function parseStructured(rawValue: string): ParsedStructured {
 
 /** Value of a parameter, with RFC 2231 continuations and charsets and RFC 2047 encoded words decoded. */
 export function paramValue(ps: ParsedStructured, name: string, codec: RawCodec = binaryRaw): string | undefined {
-  const all = ps.params.filter((p) => p.name === name);
+  let all = ps.params.filter((p) => p.name === name);
   if (!all.length) return undefined;
+  // RFC 2231: the extended form wins over a plain one given for older readers
+  const ext = all.filter((p) => p.extended || p.section !== undefined);
+  if (ext.length) all = ext.some((p) => p.section !== undefined) ? ext.filter((p) => p.section !== undefined) : [ext[0]!];
   const sorted = [...all].sort((a, b) => (a.section ?? 0) - (b.section ?? 0));
   if (sorted.some((p) => p.extended || p.section !== undefined)) {
     let charset = '';

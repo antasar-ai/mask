@@ -175,7 +175,8 @@ function openTree(input: Uint8Array): Tree {
     const e = cfb.FileIndex[k]!;
     // unused directory slots (type 0, no name) are listed by the cfb library; they are not parts
     if ((e.type !== 1 && e.type !== 2) || !e.name) return;
-    const rel = full.startsWith(rootPath) ? full.slice(rootPath.length) : full;
+    // names compare without case in a compound file; some writers use lower-case hex in property streams
+    const rel = (full.startsWith(rootPath) ? full.slice(rootPath.length) : full).replace(/(__substg1\.0_|__attach_version1\.0_#|__recip_version1\.0_#)([0-9A-Fa-f]{8})/g, (_m, a: string, h: string) => a + h.toUpperCase());
     const isStorage = rel.endsWith('/');
     entries.set(rel, e);
     const trimmed = isStorage ? rel.slice(0, -1) : rel;
@@ -844,7 +845,8 @@ async function processAttachment(job: Job, msg: MessageState, path: string, dept
   } else if (data?.stream && job.has(data.stream)) {
     const bytes = job.read(data.stream);
     const ext = extOf(name);
-    if (ext === 'dat' && /winmail/i.test(name)) {
+    // TNEF by its type or its signature, whatever the attachment is called
+    if ((ext === 'dat' && /winmail/i.test(name)) || mime === 'application/ms-tnef' || mime === 'application/vnd.ms-tnef' || (bytes[0] === 0x78 && bytes[1] === 0x9f && bytes[2] === 0x3e && bytes[3] === 0x22)) {
       job.issue('fail', 'tnef', 'TNEF attachment (winmail.dat) cannot be masked', name);
     } else {
       let result: Uint8Array | null;

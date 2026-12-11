@@ -35,7 +35,7 @@ const SKIP = new Set(
   (
     'fonttbl colortbl stylesheet listtable listoverridetable rsidtbl generator xmlnstbl mmathPr themedata colorschememapping ' +
     'datastore latentstyles pict objdata blipuid panose falt bkmkstart bkmkend pgdsctbl filetbl listpicture fontemb fontfile ' +
-    'private wgrffmtfilter defchp defpap shppict nonshppict shpinst sp sn sv passwordhash ftnsep ftnsepc aftnsep aftnsepc ' +
+    'private wgrffmtfilter defchp defpap shppict nonshppict sn passwordhash ftnsep ftnsepc aftnsep aftnsepc ' +
     'atrfstart atrfend objclass result macrosig fchars lchars pnseclvl pntxta pntxtb listname'
   ).split(' '),
 );
@@ -324,6 +324,10 @@ function walk(rtf: string): { atoms: Atom[]; streams: Stream[]; info: RtfScan } 
           const b2 = parseInt(rtf.slice(end + 2, end + 4), 16);
           text = new TextDecoder(cs).decode(new Uint8Array([b, Number.isNaN(b2) ? 0x3f : b2]));
           end += 4;
+        } else if (isLead(b, cs) && end < n && rtf.charCodeAt(end) >= 0x20 && rtf.charCodeAt(end) < 0x7f && !'\\{}'.includes(rtf[end]!)) {
+          // the trail byte is often written as a plain character: \'83e
+          text = new TextDecoder(cs).decode(new Uint8Array([b, rtf.charCodeAt(end)]));
+          end += 1;
         } else text = decodeByte(b, cs);
         groupStart = false;
         pushAtom({ start: i, end, text, literal: false, afterCtrl, uc: st.uc, charset: cs });
@@ -450,9 +454,16 @@ export function rewriteRtf(rtf: string, opts: RtfRewriteOptions): string | undef
   };
   for (const s of streams) {
     if (s.html) {
-      // markup: link targets and alt/title texts
+      // markup: link targets and alt/title texts; a group without a tag holds text that is shown
       const lead = s.map.text.indexOf('<');
-      if (lead < 0 || /\S/.test(s.map.text.slice(0, lead))) continue;
+      if (lead < 0 || /\S/.test(s.map.text.slice(0, lead))) {
+        const t = s.map.trim();
+        if (/\p{L}{2}/u.test(t.text)) {
+          const edits = opts.rewrite({ text: t.text, loc: `${opts.loc}#h${nOther++}`, ctx: ctxOf('text', 'htmltag') });
+          if (edits?.length) collect(t, edits.map((e) => ({ ...e, text: e.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') })));
+        }
+        continue;
+      }
       const tagMap = s.map.slice(lead, s.map.length);
       const frag = tagMap.text;
       for (const a of parseHtmlAttrs(frag)) {
@@ -483,6 +494,14 @@ export function rewriteRtf(rtf: string, opts: RtfRewriteOptions): string | undef
     if (s.field === 'fldinst') {
       // HYPERLINK "target": only the target is a link address
       const m = /^HYPERLINK\s+(?:\\l\s+)?"([^"]*)"/i.exec(t.text);
+      // \o "tooltip" after the target: shown when the pointer rests on the link (the switch is a control word here)
+      if (m) {
+        for (const tip of t.text.slice(m[0].length).matchAll(/"([^"]+)"/g)) {
+          const from = m[0].length + tip.index + 1;
+          const sub = t.slice(from, from + tip[1]!.length);
+          collect(sub, opts.rewrite({ text: sub.text, loc: `${opts.loc}#tip${nOther++}`, ctx: ctxOf('attribute', 'title') }));
+        }
+      }
       if (m) {
         const from = m[0].length - m[1]!.length - 1;
         t = t.slice(from, from + m[1]!.length);

@@ -74,13 +74,13 @@ export function walkMarkup(tokens: XmlToken[], opts: MarkupOptions, rewrite: Han
   let c = 0;
   const skipped = () => stack.some((n) => opts.isSkipped(n));
 
-  // A comment is a segment of its own and does not end the text around it. Conditional comments and
-  // commented-out markup are code, as in mail bodies (msg/html-text.ts).
+  // A comment is a segment of its own and does not end the text around it, commented-out markup included.
+  // The inside of a conditional comment is tokenized as markup; as in mail bodies (msg/html-text.ts).
   const doComment = (ti: number) => {
     const tok = tokens[ti]!;
     const tail = tok.raw.endsWith('-->') ? 3 : 0;
     const inner = tok.raw.slice(4, tok.raw.length - tail);
-    if (inner.startsWith('[') || inner.includes('<') || !/\p{L}{2}/u.test(inner)) return;
+    if (inner.startsWith('[') || !/\p{L}{2}/u.test(inner)) return;
     const lead = inner.length - inner.trimStart().length;
     const edits = rewrite({ text: inner.trim(), loc: `#c${++c}`, ctx: { kind: 'text', field: 'comment' } });
     if (!edits || !edits.length) return;
@@ -267,7 +267,13 @@ export function tokenizeHtml(html: string): XmlToken[] {
     const lt = html.indexOf('<', i);
     if (lt < 0) break;
     const c = html.charCodeAt(lt + 1);
-    if (html.startsWith('<!--', lt)) {
+    // the inside of a conditional comment is markup that Outlook and Word render: <!--[if gte mso 9]><xml>…<![endif]-->
+    const cond = html.startsWith('<!--[if', lt) ? html.indexOf(']>', lt + 7) : -1;
+    if (cond > 0 && !html.startsWith('<!-->', cond + 1) && html.indexOf('-->', lt + 4) > cond) {
+      pushText(lt);
+      out.push({ type: 'doctype', raw: html.slice(lt, cond + 2) });
+      i = textStart = cond + 2;
+    } else if (html.startsWith('<!--', lt)) {
       pushText(lt);
       const e = html.indexOf('-->', lt + 4);
       const end = e < 0 ? n : e + 3;
@@ -398,11 +404,14 @@ async function processHtml(input: Uint8Array, ctx: HandlerContext): Promise<Uint
       caseInsensitive: true,
       groupCtx: (g) => {
         if (g.element === 'title' && g.path.includes('head')) return { kind: 'subject', field: 'title' };
+        // Word's <xml> block: o:Author, o:LastAuthor
+        if (g.path.includes('xml')) return { kind: 'metadata', field: g.element.slice(g.element.indexOf(':') + 1) };
         if (g.element === 'td' || g.element === 'th') return { kind: g.element === 'th' ? 'header-cell' : 'cell' };
         return { kind: 'paragraph' };
       },
       attrCtx: (el, at, attrs) => {
-        if (at.name === 'href' || at.name === 'title' || at.name === 'alt') return { kind: 'attribute', field: at.name };
+        // o:title, v:alt: Office's VML shapes carry a name like title and alt do
+        if (at.name === 'href' || at.name === 'title' || at.name === 'alt' || /^[a-z]+:(?:title|alt)$/.test(at.name)) return { kind: 'attribute', field: at.name };
         if (el === 'meta' && at.name === 'content') {
           const name = attrs.find((x) => x.name === 'name' || x.name === 'property')?.value.toLowerCase();
           if (name && (META_FIELDS.has(name) || name.endsWith(':author') || name.endsWith(':title'))) return { kind: 'metadata', field: name };

@@ -6,6 +6,7 @@
 import * as CFB from 'cfb';
 import { unzipSync } from 'fflate';
 import { decodeBytes, extOf, utf8 } from './formats/encoding.ts';
+import { decompressRtf } from './formats/msg/lzfu.ts';
 import { BINARY_EXT } from './formats/media.ts';
 import { decodeEntities } from './formats/xml.ts';
 import { ZIP_LIMITS } from './formats/zipio.ts';
@@ -113,7 +114,17 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
           if (f.type !== 2 || !f.content || f.content.length === 0) return;
           const content = f.content instanceof Uint8Array ? f.content : Uint8Array.from(f.content as ArrayLike<number>);
           const path = doc.FullPaths[i] ?? f.name;
-          if (path.includes('__substg1.0_1009')) return; // compressed RTF: checked by the handler's own re-scan
+          if (/__substg1\.0_10090102$/i.test(path)) {
+            // compressed RTF: its text, every destination included (shape alt text, fields, htmltag groups)
+            let rtf: string;
+            try {
+              rtf = latin1(decompressRtf(content).rtf);
+            } catch {
+              return unchecked(`${part}/${path}`, 'compressed RTF does not open');
+            }
+            check(`${part}/${path}`, withoutFonts(rtfPlain(rtf)));
+            return;
+          }
           if (isAddressType(path, content)) return; // "SMTP" or "EX", whatever a detector thought of it
           const name = `${part}/${path}`;
           check(name, withoutFonts(utf16(content)));
@@ -176,6 +187,18 @@ const FONT_CSS = /font-family\s*:(?:&quot;|&#39;|&apos;|[^;}<>\n])*/gi;
 
 /** Blanks a match but keeps the line breaks it covers, so a hit in a flat file keeps its line number. */
 const blank = (m: string) => ' ' + m.replace(/[^\n]/g, '');
+
+/** RTF as text: escaped characters decoded, control words, the font table and binary pictures removed. */
+function rtfPlain(rtf: string): string {
+  return rtf
+    .replace(/\{\\fonttbl(?:[^{}]|\{[^{}]*\})*\}/g, ' ')
+    .replace(/\\bin(\d+) ?/g, (m, n: string) => (Number(n) > 0 ? ' ' : m))
+    .replace(/\\'([0-9a-fA-F]{2})/g, (_m, h: string) => new TextDecoder('windows-1252').decode(Uint8Array.of(parseInt(h, 16))))
+    .replace(/\\u(-?\d+) ?(?:\\'[0-9a-fA-F]{2}|\?)?/g, (_m, n: string) => String.fromCharCode((Number(n) + 65536) % 65536))
+    .replace(/\\[a-zA-Z]+-?\d* ?/g, ' ')
+    .replace(/\\[*~_-]/g, ' ')
+    .replace(/[{}]/g, ' ');
+}
 
 function withoutFonts(t: string): string {
   return t

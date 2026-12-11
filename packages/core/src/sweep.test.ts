@@ -122,6 +122,16 @@ describe('raw sweep', () => {
     expect(rawSweep(mail('Gru=C3=9F, Herr M=C3=BCl=\r\nler'), register('Müller'), groups).map((l) => l.text)).toEqual(['Müller']);
   });
 
+  it('reads the compressed RTF body of an Outlook mail', async () => {
+    const CFB = await import('cfb');
+    const { compressRtf } = await import('./formats/msg/lzfu.ts');
+    const rtf = String.raw`{\rtf1\ansi{\fonttbl{\f0 Arial;}}{\shp{\*\shpinst{\sp{\sn wzDescription}{\sv Herr M\'fcller}}}}Hallo\par}`;
+    const cfb = CFB.utils.cfb_new();
+    CFB.utils.cfb_add(cfb, '__substg1.0_10090102', compressRtf(Uint8Array.from(rtf, (c) => c.charCodeAt(0))));
+    const msg = Uint8Array.from(CFB.write(cfb, { type: 'array' }) as ArrayLike<number>);
+    expect(rawSweep(msg, register('Müller'), groups).map((l) => l.text)).toEqual(['Müller']);
+  });
+
   it('keeps escaped angle brackets in text as text', () => {
     expect(markupText('<w:t>&lt;Mueller&gt;</w:t>')).toContain('Mueller');
     expect(markupText('<p style="font-family:&quot;Latha&quot;;color:red">Hallo</p>')).not.toContain('Latha');
