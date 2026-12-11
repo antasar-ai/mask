@@ -17,7 +17,7 @@ import {
   type NerModel,
   type RestoreData,
 } from '@antasar/mask-core';
-import { unzipSync, Zip, ZipPassThrough } from 'fflate';
+import { Zip, ZipPassThrough } from 'fflate';
 import { loadHandlers } from './handlers.ts';
 import { modelFiles, type ModelDtype } from '@antasar/mask-model/files';
 import type { PiiModel } from '@antasar/mask-model';
@@ -263,8 +263,6 @@ async function previousJob(k?: KeyInput) {
   return { previous: data.entries, previousSeed: data.seed };
 }
 
-const OFFICE = /\.(docx|docm|dotx|xlsx|xlsm|pptx|pptm|ppsx|potx)$/i;
-const MEDIA_PART = /(^|\/)media\/[^/]+\.(png|jpe?g|gif|bmp|tiff?|webp|emf|wmf|emz|wmz|heic)$/i;
 const enc = new TextEncoder();
 const PDF_IMAGE = [enc.encode('/Subtype/Image'), enc.encode('/Subtype /Image')];
 
@@ -278,21 +276,12 @@ function contains(hay: Uint8Array, needle: Uint8Array): boolean {
 }
 
 /**
- * Pictures inside a file, which nobody checks: mails and ZIP files report them; an Office file keeps them
- * under media/ in its package (its directory is listed, nothing unpacked); a PDF names each picture
- * /Subtype/Image in plain text, as picture streams are never compressed into object streams.
+ * Pictures inside a file, which nobody checks: mail, ZIP and Office handlers report them; a PDF names each
+ * picture /Subtype/Image in plain text, as picture streams are never compressed into object streams.
  */
 function hasPictures(path: string, bytes: Uint8Array, codes: string[]): boolean {
   if (codes.some((c) => c === 'image-not-checked' || c === 'not-checked')) return true;
-  if (/\.pdf$/i.test(path)) return PDF_IMAGE.some((n) => contains(bytes, n));
-  if (!OFFICE.test(path)) return false;
-  let found = false;
-  try {
-    unzipSync(bytes, { filter: (f) => ((found ||= MEDIA_PART.test(f.name)), false) });
-  } catch {
-    /* the scan reports a damaged file */
-  }
-  return found;
+  return /\.pdf$/i.test(path) && PDF_IMAGE.some((n) => contains(bytes, n));
 }
 
 type Scanned = ModelUse & { pictures: string[]; job: MaskJob };
