@@ -1,6 +1,6 @@
 // Pass 2: context-free replacement. Two global name maps, one company map, fixed rules for the rest.
 
-import { cueValue, fieldCue, trackerIdField } from './detect/cues.ts';
+import { cueValue, readField, trackerIdField } from './detect/fields.ts';
 import { isParticle, splitCamel } from './detect/names.ts';
 import { findPatterns, RESERVED_DOMAIN, splitEmail } from './detect/patterns.ts';
 import { monthsInDates } from './detect/scan.ts';
@@ -468,7 +468,7 @@ export class Masker {
   private cellPlaceholder(text: string, kind: string, field: string | undefined): Edit | undefined {
     if (!field || (kind !== 'cell' && kind !== 'json-value' && kind !== 'attribute')) return undefined;
     const g = this.opts.groups;
-    const cue = fieldCue(field);
+    const cue = readField(field).cue;
     const type = cue && cueValue(cue, text) ? cue : kind === 'json-value' && trackerIdField(field, text) ? 'id' : undefined;
     if (!type || !g[PLACEHOLDER_GROUP[type]!]) return undefined;
     const start = text.length - text.trimStart().length;

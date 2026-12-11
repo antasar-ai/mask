@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NerModel, NerSpan } from './detect/classify.ts';
-import { classifyField } from './detect/scan.ts';
+import { readField } from './detect/fields.ts';
 import { textFallbackHandler, textFamilyHandlers } from './formats/text-family.ts';
 import { HandlerRegistry } from './formats/registry.ts';
 import { emlHandler } from './formats/eml.ts';
@@ -45,23 +45,29 @@ Max Koch
 Helix Logistik GmbH | Hauptstraße 12, 80331 München
 `;
 
-describe('classifyField', () => {
+describe('readField', () => {
   it('reads person, org and address columns', () => {
-    expect(classifyField('Assignee')).toBe('person');
-    expect(classifyField('Verantwortlich')).toBe('person');
-    expect(classifyField('fields.assignee.displayName')).toBe('person');
-    expect(classifyField('Kunde')).toBe('org');
-    expect(classifyField('Straße')).toBe('address');
-    expect(classifyField('Summary')).toBeUndefined();
-    expect(classifyField('fields.summary')).toBeUndefined();
+    expect(readField('Assignee').cls).toBe('person');
+    expect(readField('Verantwortlich').cls).toBe('person');
+    expect(readField('fields.assignee.displayName').cls).toBe('person');
+    expect(readField('Kunde').cls).toBe('org');
+    expect(readField('Straße').cls).toBe('address');
+    expect(readField('Summary').cls).toBeUndefined();
+    expect(readField('fields.summary').cls).toBeUndefined();
   });
   it('takes a JSON name key as a person only under a person key', () => {
-    expect(classifyField('value[].fields.System.AssignedTo.displayName')).toBe('person');
-    expect(classifyField('issues[].fields.comment.comments[].author.name')).toBe('person');
-    expect(classifyField('issues[].fields.status.name')).toBeUndefined();
-    expect(classifyField('issues[].fields.priority.name')).toBeUndefined();
-    expect(classifyField('issues[].fields.components[].name')).toBeUndefined();
-    expect(classifyField('fields.storyPoints.name')).toBeUndefined();
+    expect(readField('value[].fields.System.AssignedTo.displayName').cls).toBe('person');
+    expect(readField('issues[].fields.comment.comments[].author.name').cls).toBe('person');
+    expect(readField('issues[].fields.status.name').cls).toBeUndefined();
+    expect(readField('issues[].fields.priority.name').cls).toBeUndefined();
+    expect(readField('issues[].fields.components[].name').cls).toBeUndefined();
+    expect(readField('fields.storyPoints.name').cls).toBeUndefined();
+  });
+  it('reads the cue of a header as written and of a JSON path by its last key', () => {
+    expect(readField('Pers.-Nr.').cue).toBe('id');
+    expect(readField('employees[].phone').cue).toBe('phone');
+    expect(readField('Geb.-Datum').cue).toBe('date');
+    expect(readField('Kunde').cue).toBeUndefined();
   });
 });
 

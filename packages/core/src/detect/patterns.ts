@@ -1,5 +1,7 @@
 // Personal data with a fixed shape: emails, phone numbers, IBANs, tax and staff IDs, secrets.
 
+import { anyOf, ID_NEAR_WORDS, ID_TEXT_WORDS, PHONE_TEXT_WORDS } from './words.ts';
+
 export type PatternType = 'email' | 'phone' | 'iban' | 'id' | 'secret';
 
 export interface PatternHit {
@@ -15,7 +17,9 @@ export const EMAIL_RE = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}
 
 // +49 89 123456-78, 0049 (0)89 1234567, 089/1234567, 0171 2345678, +41 44 123 45 67, (089) 12 34 56
 const PHONE_RE = /(?<![\p{L}\p{N}+])(?:(?:\+|00)\d{1,3}[\s.\-/]*(?:\(0\)[\s.\-/]*)?|\(?0)\d{1,5}\)?(?:[\s.\-/]*\d{1,8}){1,5}(?![\p{L}\p{N}])/gu;
-const PHONE_CUE = /(?:tel|telefon|fon|phone|mobil|mobile|handy|fax|cell|durchwahl|rufnummer|whatsapp|t|m|f)\.?\s*[:.]?\s*$/i;
+// a cue word right before a value; a dot is optional, a space may be a hyphen or several spaces
+const CUE = { sep: String.raw`[-\s]*`, dot: String.raw`\.?` };
+const PHONE_CUE = new RegExp(String.raw`${anyOf(PHONE_TEXT_WORDS, CUE)}\.?\s*[:.]?\s*$`, 'i');
 
 const IBAN_RE = /(?<![A-Z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?(?![A-Z0-9])/g;
 
@@ -25,21 +29,23 @@ const ID_RULES: { re: RegExp; cue?: RegExp }[] = [
   // German tax ID, social security number, staff and customer numbers: only after a cue word
   {
     re: /(?<![\p{L}\p{N}])[A-Z]{0,3}[-\s]?\d[\d\s/-]{3,16}\d[A-Z]?(?![\p{L}\p{N}])/gu,
-    cue: /(?:steuer-?id(?:-?nr)?|steuernummer|idnr|identifikationsnummer|sozialversicherungs(?:nummer|-?nr)|sv-?nr|rentenversicherungsnummer|personal-?(?:nummer|nr)|pers\.?-?nr|mitarbeiter-?(?:nummer|nr|id)|employee\s*(?:id|no|number)|staff\s*(?:id|no)|kunden-?(?:nummer|nr)|customer\s*(?:id|no|number)|ausweis-?(?:nummer|nr)|pass(?:port)?-?(?:nummer|nr|no)|führerschein-?(?:nummer|nr)|krankenversicherten-?(?:nummer|nr)|vertragsnummer)\s*[:#.]?\s*$/i,
+    cue: new RegExp(String.raw`${anyOf(ID_TEXT_WORDS, CUE)}\s*[:#.]?\s*$`, 'i'),
   },
   // card numbers, checked with Luhn below
   { re: /(?<![\p{N}])(?:\d[ -]?){12,18}\d(?![\p{N}])/gu },
 ];
 
-const LOOSE_ID_CUE = /(?:steuer-?id|steuernummer|sozialversicherungs|sv-?nr|personal-?(?:nummer|nr)|pers\.?-?nr|mitarbeiter-?(?:nummer|nr|id)|employee\s*(?:id|no|number)|staff\s*(?:id|no|number)|personnel\s*(?:id|no|number)|kunden-?(?:nummer|nr)|customer\s*(?:id|no|number)|ausweis|passport|reisepass|führerschein|krankenversicherten|versicherungsnummer)/i;
+const LOOSE_ID_CUE = new RegExp(anyOf(ID_NEAR_WORDS, CUE), 'i');
 
 const SECRET_RE = /(?:passwor[dt]|kennwort|pwd|pin|api[-_ ]?key|token|secret|zugangsdaten)\s*[:=]\s*(\S{4,})/gi;
 
+/** Jira mentions: [~accountid:557058:f581…], [~jdoe]. */
+export const JIRA_MENTION_RE = /\[~(?:accountid:)?([^\]\s]{2,80})\]/dgi;
+
+export const UUID = String.raw`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`;
 // Jira and Azure DevOps user identifiers. Group 1 is the identifier; the markup around it stays.
-const UUID = String.raw`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`;
 const TRACKER_IDS: RegExp[] = [
-  // Jira mentions: [~accountid:557058:f581…], [~jdoe]
-  /\[~(?:accountid:)?([^\]\s]{2,80})\]/dgi,
+  JIRA_MENTION_RE,
   // Jira Cloud account IDs: 557058:f58131cb-…, also inside avatar URLs and "date;accountId;text" comment cells
   new RegExp(String.raw`(?<![\p{L}\p{N}])([0-9a-f]{6}:${UUID})(?![\p{L}\p{N}])`, 'dgiu'),
   // Jira Server / Data Center user keys
