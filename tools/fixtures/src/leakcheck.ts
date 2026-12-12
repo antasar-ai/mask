@@ -73,6 +73,9 @@ function wordRegex(s: string): RegExp {
   return new RegExp(`(?<![${L}])${variantSource(s)}(?:s|'s|’s|')?(?![${L}])`, s.length <= 2 ? 'u' : 'iu');
 }
 
+/** The same regex with the g flag, for findRegex with a skip. */
+const everywhere = (re: RegExp) => new RegExp(re.source, `${re.flags}g`);
+
 function fold(s: string): string {
   return asciiSlug(s).replace(/[^a-z0-9]/g, '');
 }
@@ -211,7 +214,8 @@ function checkPlanted(p: Planted, ft: FileText, truth: Index): Hit | null {
         if (h) return h;
       }
       for (const n of personNeedles(p, person)) {
-        const h = findRegex(ft, wordRegex(n), n) ?? findInHandles(ft, n, person ? [...nameParts(person.first), ...nameParts(person.last)] : []);
+        // "Bär" is also searched as "baer" and "bar", in any case: inside base64 (attachments, images) that occurs by chance
+        const h = findRegex(ft, everywhere(wordRegex(n)), n, inBase64Run) ?? findInHandles(ft, n, person ? [...nameParts(person.first), ...nameParts(person.last)] : []);
         if (h) return h;
       }
       return null;
@@ -244,7 +248,7 @@ function checkPlanted(p: Planted, ft: FileText, truth: Index): Hit | null {
       if (org && p.value === org.domain) return findRegex(ft, new RegExp(esc(org.domain), 'i'), org.domain);
       const words = (org?.distinctive ?? []).filter((d) => p.value.toLowerCase().includes(d.toLowerCase()));
       for (const w of words.length ? words : [p.value]) {
-        const h = findRegex(ft, wordRegex(w), w);
+        const h = findRegex(ft, everywhere(wordRegex(w)), w, inBase64Run);
         if (h) return h;
       }
       return null;

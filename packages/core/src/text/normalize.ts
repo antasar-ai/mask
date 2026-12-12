@@ -40,8 +40,20 @@ export function spellings(s: string): string[] {
 }
 
 /** Key for grouping: lowercase, umlauts folded, diacritics removed. */
+/** Keys already made: the scan asks for the same few thousand words millions of times. */
+const KEYS = new Map<string, string>();
+
 export function nameKey(s: string): string {
-  return stripDiacritics(foldUmlauts(s.trim())).toLowerCase().replace(/\s+/g, ' ');
+  let k = KEYS.get(s);
+  if (k !== undefined) return k;
+  // plain ASCII has no umlaut and nothing to decompose: the folding below would change nothing
+  k = /[^\x00-\x7F]/.test(s) ? stripDiacritics(foldUmlauts(s.trim())).toLowerCase().replace(/\s+/g, ' ') : s.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (s.length <= 64) {
+    if (KEYS.size >= 100_000) KEYS.clear();
+    // a copy as the key: a word cut from a file would otherwise keep the whole file in memory
+    KEYS.set((' ' + s).slice(1), k);
+  }
+  return k;
 }
 
 export function isCapitalized(s: string): boolean {

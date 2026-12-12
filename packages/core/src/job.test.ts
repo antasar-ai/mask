@@ -5,7 +5,7 @@ import { textFallbackHandler, textFamilyHandlers } from './formats/text-family.t
 import { HandlerRegistry } from './formats/registry.ts';
 import { emlHandler } from './formats/eml.ts';
 import { fromUtf8, utf8 } from './formats/encoding.ts';
-import { MaskJob, type JobFile, type JobOptions } from './job.ts';
+import { MaskJob, scanContent, type JobFile, type JobOptions } from './job.ts';
 import { readRestoreFile, Restorer, writeRestoreFile } from './restore.ts';
 import { TEST_LEXICON, testLexicon } from './testing.ts';
 import { Lexicon } from './lexicon.ts';
@@ -439,15 +439,34 @@ describe('stand-ins marked [[like this]]', () => {
   const text = 'Max Müller prüft das. Müllers Team liefert, Herr Müller meldet sich: max.mueller@contoso-it.de\n';
   const csv = 'Key;Summary;Assignee\nPRJ-1;Müller prüft;Max Müller\n';
 
-  it('marks names in text and cells, keeps emails unmarked, and puts the real text back exactly', async () => {
+  it('marks everything replaced in text and cells, emails too, and puts the real text back exactly', async () => {
     const { job, out } = await run([file('a.txt', text), file('a.csv', csv)]);
     const t = out.get('a.txt')!;
-    expect(t).toMatch(/^\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\] prüft das\. \[\[\p{Lu}\p{L}+\]\](?:s|') Team liefert, Herr \[\[\p{Lu}\p{L}+\]\] meldet sich: [a-z]+\.[a-z]+@[\w-]+\.example\n$/u);
+    expect(t).toMatch(/^\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\] prüft das\. \[\[\p{Lu}\p{L}+\]\](?:s|') Team liefert, Herr \[\[\p{Lu}\p{L}+\]\] meldet sich: \[\[[a-z]+\.[a-z]+@[\w-]+\.example\]\]\n$/u);
     expect(out.get('a.csv')).toMatch(/^Key;Summary;Assignee\nPRJ-1;\[\[\p{Lu}\p{L}+\]\] prüft;\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\]\n$/u);
     const r = new Restorer(job.restoreData().entries);
-    expect(r.restore(t).text).toBe(text.replace('max.mueller@contoso-it.de', r.restore(t).text.match(/\S+@\S+/)![0]));
-    expect(r.restore(t).text).toContain('Max Müller prüft das. Müllers Team liefert, Herr Müller meldet sich');
+    expect(r.restore(t).text).toBe(text);
     expect(r.restore(out.get('a.csv')!).text).toBe(csv);
+  });
+
+  it('marks phones, IDs and initials as [[phone]], [[id]], [[TK]]; restore keeps the placeholder', async () => {
+    const note = 'Max Müller (MM) ist unter +49 30 1234567 erreichbar, IBAN DE89 3704 0044 0532 0130 00.\nMM prüft.\n';
+    const { job, out } = await run([file('a.txt', note), file('b.csv', 'Name;Kürzel\nMax Müller;MM\n')]);
+    const t = out.get('a.txt')!;
+    expect(t).toMatch(/^\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\] \(\[\[[A-Z]{2}\]\]\) ist unter \[\[phone\]\] erreichbar, IBAN \[\[iban\]\]\.\n\[\[[A-Z]{2}\]\] prüft\.\n$/u);
+    const r = new Restorer(job.restoreData().entries);
+    expect(r.restore(t).text).toBe('Max Müller (MM) ist unter [phone] erreichbar, IBAN [iban].\nMM prüft.\n');
+    // masking the masked file again changes nothing: no second pair of brackets
+    expect(job.getMasker().maskText(t)).toBe(t);
+  });
+
+  it('marks a host name whole and leaves links unmarked, so they still work', async () => {
+    const note = 'Max Müller (max.mueller@contoso-it.de) betreut contoso-it.de. Mehr unter contoso-it.de/team, https://contoso-it.de/login und www.contoso-it.de.\n';
+    const { job, out } = await run([file('a.txt', note)]);
+    const t = out.get('a.txt')!;
+    expect(t).toMatch(/betreut \[\[([\w-]+)\.de\]\]\. Mehr unter \1\.de\/team, https:\/\/\1\.de\/login und www\.\1\.de\.\n$/u);
+    expect(t).not.toContain('contoso');
+    expect(new Restorer(job.restoreData().entries).restore(t).text).toBe(note);
   });
 
   it('puts names back into an AI answer with or without the marks, and leaves unknown marks alone', async () => {
@@ -591,5 +610,68 @@ describe('email addresses that fit their stand-in', () => {
     expect(id).toMatch(/^[0-9a-f]{8}@mail\.example$/);
     expect(b).toContain(`In-Reply-To: <${id}>`);
     expect(b).toContain('Subject: AW: Test');
+  });
+});
+
+describe('the same job however it is spread over threads', () => {
+  // enough text for several documents and several model calls, a name the model and the rules both see,
+  // repeated pieces, a mail with headers, and a file no handler reads
+  const files: JobFile[] = [];
+  for (let i = 0; i < 40; i++) {
+    const lines = Array.from({ length: 20 + i * 12 }, (_, j) => `Bericht ${i}.${j}: Zorbas Okonkwo hat die Matrix abgestimmt, Frau Weber prüft Ticket INC${100000 + i * 1000 + j}.`);
+    files.push(file(`Projekt ${i % 4}/Bericht_${i}_Okonkwo.txt`, lines.join('\n') + '\nStatus: offen\n'));
+  }
+  files.push(file('Mail/a.eml', 'From: Anna Lehmann <anna.lehmann@contoso-it.de>\nTo: Zorbas Okonkwo <z.okonkwo@contoso-it.de>\nSubject: Matrix\n\nHallo Zorbas,\nbitte prüfen.\nViele Grüße\nAnna\n'));
+  files.push(file('bild.bin', '\u0000\u0001'));
+  const state = (job: MaskJob) =>
+    JSON.stringify({
+      reg: job.reg.snapshot(),
+      candidates: [...job.scanner.candidates.values()].map((c) => ({ ...c, files: [...c.files] })),
+      texts: job.scanner.texts,
+      partial: job.scanner.partial,
+      files: [...job.files.values()],
+    }, (_k, v) => (v instanceof Set ? [...v] : v instanceof Map ? [...v] : v));
+
+  it('scans files on any thread in any order and applies them in input order to the same state', async () => {
+    for (const budget of [20_000_000, 50_000]) {
+      const one = new MaskJob(testLexicon(), registry(), { seed: 't', fullTextBudget: budget });
+      for (const f of files) await one.scanFile(f);
+      const many = new MaskJob(testLexicon(), registry(), { seed: 't', fullTextBudget: budget });
+      // read last file first, as a slow first file on one worker and fast ones on others would
+      const scans = new Map<string, Awaited<ReturnType<typeof scanContent>>>();
+      for (const f of [...files].reverse()) scans.set(f.path, await scanContent(many.handlers, many.lex, f, true));
+      for (const f of files) if (!many.precheck(f.path, f.size)) many.applyScan(f.path, scans.get(f.path)!);
+      expect(state(many)).toBe(state(one));
+    }
+  });
+
+  it('lets the model read while files are scanned, in the same calls as reading at the end', async () => {
+    const model = () => {
+      const calls: string[][] = [];
+      const ner: NerModel = {
+        id: 'fake',
+        detect: async (texts) => {
+          calls.push(texts);
+          return texts.map((t) => [...t.matchAll(/Zorbas Okonkwo|Matrix/g)].map((m): NerSpan => ({ label: m[0] === 'Matrix' ? 'org' : 'person', start: m.index, end: m.index + m[0].length, score: 0.95 })));
+        },
+      };
+      return { ner, calls };
+    };
+    const end = model();
+    const atEnd = new MaskJob(testLexicon(), registry(), { seed: 't' });
+    for (const f of files) await atEnd.scanFile(f);
+    await atEnd.classify(end.ner);
+    const during = model();
+    const whileScanning = new MaskJob(testLexicon(), registry(), { seed: 't' });
+    await whileScanning.scanFile(files[0]!);
+    whileScanning.readWhileScanning(during.ner);
+    for (const f of files.slice(1)) await whileScanning.scanFile(f);
+    // the model has started before the last file is scanned
+    expect(during.calls.length).toBeGreaterThan(0);
+    await whileScanning.classify(during.ner);
+    expect(end.calls.length).toBeGreaterThan(2);
+    expect(during.calls).toEqual(end.calls);
+    expect(JSON.stringify(whileScanning.reg.snapshot(), (_k, v) => (v instanceof Set ? [...v] : v instanceof Map ? [...v] : v))).toBe(JSON.stringify(atEnd.reg.snapshot(), (_k, v) => (v instanceof Set ? [...v] : v instanceof Map ? [...v] : v)));
+    expect(whileScanning.restoreData().entries).toEqual(atEnd.restoreData().entries);
   });
 });

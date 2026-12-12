@@ -26,7 +26,13 @@ export interface MaskOptions {
 /** Segments whose stand-ins get [[ ]] marks: text a reader or an AI reads. Mail headers, file names, attributes,
  * document properties and PDF text stay unmarked, so addresses, links and page layout keep working. */
 const MARKED_SEGMENTS = new Set(['paragraph', 'cell', 'subject', 'json-value', 'text']);
-const MARKED_KINDS = new Set(['name', 'first', 'last', 'org', 'street', 'custom']);
+/** Stand-ins that are marked [[ ]] in running text and cells: everything replaced, rounded amounts aside (no stand-in). */
+const MARKED_KINDS = new Set(['name', 'first', 'last', 'org', 'street', 'custom', 'email', 'domain', 'initials', 'literal']);
+/** Of those, the ones that join a neighbour into one mark: [[Jonas]] [[Becker]] is [[Jonas Becker]]; [[TK]] [[phone]] stay two. */
+const JOINED_KINDS = new Set(['name', 'first', 'last', 'org', 'street', 'custom']);
+/** [phone] as a marked stand-in: [[phone]]. An already marked value is left as it is. */
+const markText = (text: string, start: number, end: number, to: string) =>
+  text.startsWith('[[', start - 2) && text.startsWith(']]', end) ? to : `[[${/^\[[a-z-]+\]$/.test(to) ? to.slice(1, -1) : to}]]`;
 
 export interface RestoreEntry {
   type: 'first' | 'last' | 'org' | 'domain' | 'street' | 'custom' | 'email' | 'name' | 'initials';
@@ -418,9 +424,13 @@ export class Masker {
 
   /** The Rewrite handed to format handlers in write mode. */
   readonly rewrite: Rewrite = (seg) => {
-    const whole = this.cellPlaceholder(seg.text, seg.ctx.kind, seg.ctx.field);
-    if (whole) return [whole];
     const { kind, field, valueType, limits } = seg.ctx;
+    // a number cell holds no name; replaced, it becomes text ([[phone]]), as it does unmarked. A formula is left unmarked.
+    const mark = !!this.opts.mark && this.opts.style === 'realistic' && MARKED_SEGMENTS.has(kind) && !(kind === 'text' && field) && valueType !== 'formula' && !limits?.maxLength;
+    const placeholder = this.cellPlaceholder(seg.text, kind, field);
+    const whole = placeholder && (mark ? { ...placeholder, text: markText(seg.text, placeholder.start, placeholder.end, placeholder.text) } : placeholder);
+    // a cell already masked ([[id]] under an ID header) stays as it is
+    if (whole) return seg.text.slice(whole.start, whole.end) === whole.text ? undefined : [whole];
     // Message-ID, In-Reply-To, References: the same made-up id for the same real one, so threads stay threads
     if (field && MESSAGE_ID.test(field)) {
       const ids = [...seg.text.matchAll(/[^\s<>]+@[^\s<>]+/g)].map((m) => ({ start: m.index, end: m.index + m[0].length, text: `${(hash(`${this.seed}:mid:${m[0]}`) >>> 0).toString(16).padStart(8, '0')}@mail.example` }));
@@ -431,7 +441,6 @@ export class Masker {
       const to = this.fileName(seg.text);
       return to === seg.text ? undefined : [{ start: 0, end: seg.text.length, text: to }];
     }
-    const mark = !!this.opts.mark && MARKED_SEGMENTS.has(kind) && !(kind === 'text' && field) && (!valueType || valueType === 'string') && !limits?.maxLength;
     const edits = this.edits(seg.text, mark, kind === 'subject');
     return edits.length ? edits : undefined;
   };
@@ -452,15 +461,21 @@ export class Masker {
       from.push(j);
       if (spaced[i] === under[j]) j++;
     }
+    // the name as written is searched too, as the final check searches it: an ID with underscores
+    // (Akte_2026-04-07_137) is found only there. At the same place the longer hit wins.
+    const found = [
+      ...this.edits(spaced, false, true).map((e) => {
+        const orig = base.slice(from[e.start]!, from[e.end]!);
+        return { start: from[e.start]!, end: from[e.end]!, text: orig.includes('_') ? e.text.replace(/ /g, '_') : orig.includes(' ') ? e.text : e.text.replace(/ /g, '') };
+      }),
+      ...this.edits(base, false, true).filter((e) => base.slice(e.start, e.end).includes('_')),
+    ].sort((a, b) => a.start - b.start || b.end - a.end);
     let back = '';
     let at = 0;
-    for (const e of this.edits(spaced, false, true)) {
-      const s = from[e.start]!;
-      const t = from[e.end]!;
-      if (s < at) continue;
-      const orig = base.slice(s, t);
-      back += base.slice(at, s) + (orig.includes('_') ? e.text.replace(/ /g, '_') : orig.includes(' ') ? e.text : e.text.replace(/ /g, ''));
-      at = t;
+    for (const e of found) {
+      if (e.start < at) continue;
+      back += base.slice(at, e.start) + e.text;
+      at = e.end;
     }
     return back + base.slice(at) + ext;
   }
@@ -489,6 +504,9 @@ export class Masker {
       } else if (h.type === 'phone' && g.person) fixed.push({ start: h.start, end: h.end, text: '[phone]', group: 'person' });
       else if ((h.type === 'iban' || h.type === 'id' || h.type === 'secret') && g.ids) fixed.push({ start: h.start, end: h.end, text: `[${h.type}]`, group: 'ids' });
     }
+    // [[person4711@maldorin.example]], [[phone]]: marked like the names around them
+    const marking = mark && this.opts.style === 'realistic';
+    if (marking) for (const f of fixed) f.text = markText(text, f.start, f.end, f.text);
     if (g.amount) for (const e of amountEdits(text)) fixed.push({ ...e, group: 'amount' });
     const folded = fold(text);
     const kept = this.protector.size ? this.protector.find(text, folded) : [];
@@ -534,10 +552,17 @@ export class Masker {
         tail = /^['’]\s+\p{Ll}/u.test(text.slice(end, end + 4)) ? "'s" : 's';
         end += 1;
       }
+      // a host name is marked whole, [[altrion-it.de]]; a link (https://altrion-it.de/login, www.altrion-it.de)
+      // stays unmarked, so it still works
+      const tld = rep.kind === 'domain' ? /^\.\p{L}{2,24}(?![\p{L}\p{N}-]|[./:]\S)/u.exec(text.slice(h.end))?.[0] : undefined;
+      const inLink = rep.kind === 'domain' && (/[/.@:]/.test(text[h.start - 1] ?? '') || /^[/:]/.test(text.slice(h.end, h.end + 1)) || (!tld && /^\.\p{L}/u.test(text.slice(h.end, h.end + 2))));
       // already marked (a masked file masked again): no second pair of brackets
-      const marked = mark && this.opts.style === 'realistic' && MARKED_KINDS.has(rep.kind) && !(text.startsWith('[[', h.start - 2) && text.startsWith(']]', h.end));
+      const marked = marking && MARKED_KINDS.has(rep.kind) && !inLink && !(text.startsWith('[[', h.start - 2) && text.startsWith(']]', h.end + (tld?.length ?? 0)));
       const group = rep.kind === 'literal' ? (LITERAL_GROUP[rep.to.slice(1, -1) as LiteralType] ?? 'ids') : GROUP_OF[rep.kind];
-      edits.push(marked ? { start: h.start, end, text: `[[${core}]]${tail}`, core, tail, group } : { start: h.start, end, text: core + tail, group });
+      if (!marked) edits.push({ start: h.start, end, text: core + tail, group });
+      else if (tld) edits.push({ start: h.start, end: end + tld.length, text: `[[${core}${tld}]]`, group });
+      else if (JOINED_KINDS.has(rep.kind)) edits.push({ start: h.start, end, text: `[[${core}]]${tail}`, core, tail, group });
+      else edits.push({ start: h.start, end, text: markText(text, h.start, h.end, core) + tail, group });
     }
     const out = [...edits, ...all]
       .sort((a, b) => a.start - b.start)

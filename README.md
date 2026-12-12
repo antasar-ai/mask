@@ -27,22 +27,29 @@ are text and are masked.
 1. **Scan:** patterns (email, phone, IBAN, IDs), table columns and mail headers that hold people, word lists of
    first names and surnames, and candidates: capitalised words that are in no dictionary.
 2. **Classify:** the [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3)
-   (ModernBERT, int8, 309 MB, Apache 2.0) reads each file whole, up to 500,000 characters of distinct text, then
+   (ModernBERT, int8, 309 MB, Apache 2.0) reads each file whole, up to 20 million characters of distinct text, then
    every candidate in a few of its contexts. It runs on the graphics card (WebGPU, fp16, 616 MB) where the set up's
    system check finds one usable, and on the processor (WebAssembly, int8) everywhere else: about 11,000 and
    1,000 characters a second on a laptop. When the card fails or computes wrongly, the processor takes over.
-3. **Decide:** the model decides what is a name; word lists only parse names and pick substitutes. A word no list
-   knows is masked only on the model's word, and never when it reads as a noun ("das Monatsabo"). Unsure names that
-   occur often become questions (at most 20). With the AI model switched off, the app masks only known names that
-   are no ordinary words, plus the patterns, and says so.
+3. **Decide:** the model decides what is a name and a company; word lists only parse names, propose them and pick
+   substitutes. A name in running text is masked on the model's word, on a list or not ("Best," closing a mail is
+   no surname, "Kunde Brandt Logistik GmbH" is the company Brandt Logistik). Fixed formats (emails, phones, IBANs,
+   IDs), mail headers, person columns, author fields and a title before a name need no model. Once someone is
+   known, their surname is replaced wherever it reads as a name, also where it is a word ("Freund ist
+   informiert"): the model misses such a name on its own. Unsure names that occur often become questions (at most
+   20). With the AI model switched off, the app masks only known names that are no ordinary words, plus the
+   patterns, and says so.
 4. **Write:** every match of the register is replaced, in every file. Each written file is opened again: its own
    check, a second masking pass that must change nothing, and a raw search of all its parts, the names of the files
    inside it and its path. A part the raw search cannot open fails the check.
 
-Stand-ins in running text and table cells are marked, `[[Jonas Becker]]` (a genitive stays outside:
-`[[Becker]]s`), so an AI knows what was replaced, and putting names back is exact. Email addresses, file names,
-mail headers, links and PDF text stay unmarked. The done screen has a short prompt to copy for the AI; restore
-removes the marks, and also finds stand-ins an AI wrote without them.
+Everything replaced in running text and table cells is marked, so an AI knows what was replaced, and putting it
+back is exact: names `[[Jonas Becker]]` (a genitive stays outside: `[[Becker]]s`), companies, streets, email
+addresses `[[person4711@maldorin.example]]`, host names `[[altrion-it.de]]`, initials `[[TK]]`, and removed details
+`[[phone]]`, `[[iban]]`, `[[id]]`. Rounded amounts are the real figure and stay unmarked, as do file names, mail
+headers, links and PDF text. The done screen has a short prompt to copy for the AI; restore removes the marks
+(`[[phone]]` goes back to `[phone]`: the number itself never comes back), and also finds stand-ins an AI wrote
+without them.
 
 Substitutes are drawn with a random seed per job, so the public tool cannot be used to confirm who a substitute
 stands for. A follow-up job that is given the earlier restore file reuses its seed and substitutes, placeholders

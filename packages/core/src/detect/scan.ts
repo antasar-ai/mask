@@ -2,7 +2,7 @@
 // Structure and patterns write to the register directly; unknown capitalised words wait for the model.
 
 import type { Lexicon } from '../lexicon.ts';
-import type { Context, Register, Source } from '../register.ts';
+import type { Context, LiteralType, Register, Source } from '../register.ts';
 import { SOURCE_CONFIDENCE } from '../register.ts';
 import { isAllCaps, isCapitalized, nameKey } from '../text/normalize.ts';
 import type { Segment, SegmentKind } from '../types.ts';
@@ -100,8 +100,89 @@ const TOKEN_RE = /(?<![\p{L}\p{M}\p{N}])(\p{Lu}[\p{L}\p{M}'’]*[\p{L}\p{M}])(?!
 /** Paths kept per candidate; fileCount counts them all. */
 const MAX_CANDIDATE_FILES = 64;
 
-export class Scanner {
-  readonly reg: Register;
+/**
+ * The model reads all running text up to this many characters of distinct text, however long that takes: about
+ * 5.5 hours on the processor, 30 minutes on the graphics card. The scan shows the time left. It is a ceiling for
+ * the worker's memory (the text is held twice, about 80 MB), not for time; beyond it, the model reads the
+ * candidates in their contexts.
+ */
+export const FULL_TEXT_BUDGET = 20_000_000;
+
+/** What the scanner writes to: the register, or a recorder on another thread. It never reads the register back. */
+export interface RegisterSink {
+  readonly lex: Lexicon;
+  readonly initials: { add(value: string): unknown };
+  addLiteral(type: LiteralType, text: string, path: string, street?: string): unknown;
+  addName(first: string | undefined, last: string | undefined, source: Source, confidence: number, ctx?: Context): unknown;
+  addToken(text: string, role: 'first' | 'last', source: Source, confidence: number, ctx?: Context, paired?: boolean): unknown;
+  addOrg(name: string, distinctive: string[], legalForm: string | undefined, source: Source, confidence: number, ctx?: Context, domain?: string): unknown;
+  hintGender(name: string, g: 'm' | 'f'): unknown;
+}
+
+/** One call to the register, as recorded: replayed in input order, it gives the register a direct scan gives. */
+export type ScanOp =
+  | ['literal', LiteralType, string, string, string | undefined]
+  | ['name', string | undefined, string | undefined, Source, number, Context | undefined]
+  | ['token', string, 'first' | 'last', Source, number, Context | undefined, boolean | undefined]
+  | ['org', string, string[], string | undefined, Source, number, Context | undefined, string | undefined]
+  | ['gender', string, 'm' | 'f']
+  | ['initials', string];
+
+/**
+ * What scanning one file found, made on any thread and structured-cloneable. Applied in input order with
+ * Scanner.apply, it changes the register, the candidates and the model's text exactly as scanning the file here would.
+ */
+export interface ScanRecord {
+  ops: ScanOp[];
+  /** Per word: its mentions in the file and the first contexts (no more than three can ever be kept from one file). */
+  candidates: { key: string; text: string; mentions: number; contexts: Context[]; lexicon: boolean }[];
+  /** The running text for the model, in order; empty when it was not asked for. */
+  texts: { text: string; kind: SegmentKind }[];
+  /** The file had running text that was not asked for: the budget was full when it was read. */
+  textLeft: boolean;
+}
+
+class Recorder implements RegisterSink {
+  readonly ops: ScanOp[] = [];
+  readonly initials = { add: (v: string) => this.ops.push(['initials', v]) };
+  readonly lex: Lexicon;
+  constructor(lex: Lexicon) {
+    this.lex = lex;
+  }
+  addLiteral(type: LiteralType, text: string, path: string, street?: string) {
+    this.ops.push(['literal', type, text, path, street]);
+  }
+  addName(first: string | undefined, last: string | undefined, source: Source, confidence: number, ctx?: Context) {
+    this.ops.push(['name', first, last, source, confidence, ctx]);
+  }
+  addToken(text: string, role: 'first' | 'last', source: Source, confidence: number, ctx?: Context, paired?: boolean) {
+    this.ops.push(['token', text, role, source, confidence, ctx, paired]);
+  }
+  addOrg(name: string, distinctive: string[], legalForm: string | undefined, source: Source, confidence: number, ctx?: Context, domain?: string) {
+    this.ops.push(['org', name, distinctive, legalForm, source, confidence, ctx, domain]);
+  }
+  hintGender(name: string, g: 'm' | 'f') {
+    this.ops.push(['gender', name, g]);
+  }
+}
+
+/** A scanner for one file that records instead of registering: record() hands over what it found. */
+export function recordingScanner(lex: Lexicon, keepText: boolean): { scanner: Scanner<RegisterSink>; record(): ScanRecord } {
+  const rec = new Recorder(lex);
+  const scanner = new Scanner<RegisterSink>(rec, keepText ? Infinity : 0);
+  return {
+    scanner,
+    record: () => ({
+      ops: rec.ops,
+      candidates: [...scanner.candidates.values()].map((c) => ({ key: c.key, text: c.text, mentions: c.mentions, contexts: c.contexts, lexicon: c.lexicon })),
+      texts: scanner.texts.map((t) => ({ text: t.text, kind: t.kind })),
+      textLeft: scanner.partial,
+    }),
+  };
+}
+
+export class Scanner<R extends RegisterSink = Register> {
+  readonly reg: R;
   readonly lex: Lexicon;
   readonly candidates = new Map<string, Candidate>();
   /** Running text for the model's full read, up to textBudget characters of distinct text. */
@@ -109,13 +190,22 @@ export class Scanner {
   textBudget: number;
   /** Running text was left out of texts because of the budget: texts do not hold the whole folder. */
   partial = false;
+  /** How sure the model was of a word (by name key) as a person, and as a company, wherever it read it. */
+  readonly modelPerson = new Map<string, number>();
+  readonly modelOrg = new Map<string, number>();
   private textChars = 0;
+  /** Called for every text kept, in order: the model's full read can start while the scan goes on. */
+  onKeep?: (text: string, path: string) => void;
+  /** The budget is used up: no more running text is kept. */
+  get textFull(): boolean {
+    return this.textChars >= this.textBudget;
+  }
   private seenTexts = new Map<string, string>();
   /** Keys of the candidates already counted for the file being scanned (files are scanned one at a time). */
   private inFile = new Set<string>();
   private inFilePath = '';
 
-  constructor(reg: Register, textBudget = 500_000) {
+  constructor(reg: R, textBudget = FULL_TEXT_BUDGET) {
     this.reg = reg;
     this.lex = reg.lex;
     this.textBudget = textBudget;
@@ -156,18 +246,63 @@ export class Scanner {
 
     this.runningText(text, ctxAt);
     this.collectCandidates(text, ctxAt, path);
-    if (kind !== 'file-name' && this.textChars >= this.textBudget) this.partial = true;
-    else if (kind !== 'file-name') {
-      // one copy per distinct text, so the file's whole string is not kept alive by a slice, and a repeated
-      // text is not copied again; a repeated text is read once (classify.ts), so only the first counts
-      let t = this.seenTexts.get(text);
-      if (t === undefined) {
-        t = own(text);
-        this.seenTexts.set(t, t); // the copy as the key too: a slice as key would keep its file alive
-        this.textChars += t.length;
-      }
-      this.texts.push({ text: t, path, kind });
+    if (kind !== 'file-name') this.keepText(text, path, kind);
+  }
+
+  /** Running text for the model's full read, up to the budget. */
+  private keepText(text: string, path: string, kind: SegmentKind) {
+    if (this.textChars >= this.textBudget) {
+      this.partial = true;
+      return;
     }
+    // one copy per distinct text, so the file's whole string is not kept alive by a slice, and a repeated
+    // text is not copied again; a repeated text is read once (classify.ts), so only the first counts
+    let t = this.seenTexts.get(text);
+    if (t === undefined) {
+      t = own(text);
+      this.seenTexts.set(t, t); // the copy as the key too: a slice as key would keep its file alive
+      this.textChars += t.length;
+    }
+    this.texts.push({ text: t, path, kind });
+    this.onKeep?.(t, path);
+  }
+
+  /**
+   * What recordingScanner() found in a file, applied here: the same register calls in the same order, the
+   * candidates counted and their contexts kept by the rule collectCandidates() uses, the text kept up to the budget.
+   * The file's own name is scanned here first, as scanFile does; the record holds only its content.
+   */
+  apply(rec: ScanRecord, path: string) {
+    const reg = this.reg;
+    for (const op of rec.ops) {
+      if (op[0] === 'literal') reg.addLiteral(op[1], op[2], op[3], op[4]);
+      else if (op[0] === 'name') reg.addName(op[1], op[2], op[3], op[4], op[5]);
+      else if (op[0] === 'token') reg.addToken(op[1], op[2], op[3], op[4], op[5], op[6]);
+      else if (op[0] === 'org') reg.addOrg(op[1], op[2], op[3], op[4], op[5], op[6], op[7]);
+      else if (op[0] === 'gender') reg.hintGender(op[1], op[2]);
+      else reg.initials.add(op[1]);
+    }
+    if (path !== this.inFilePath) {
+      this.inFilePath = path;
+      this.inFile.clear();
+    }
+    for (const r of rec.candidates) {
+      let c = this.candidates.get(r.key);
+      if (!c) {
+        c = { key: r.key, text: r.text, mentions: 0, files: new Set(), fileCount: 0, contexts: [], lexicon: r.lexicon };
+        this.candidates.set(r.key, c);
+      }
+      c.mentions += r.mentions;
+      if (!this.inFile.has(r.key)) {
+        this.inFile.add(r.key);
+        c.fileCount++;
+        if (c.files.size < MAX_CANDIDATE_FILES) c.files.add(path);
+      }
+      for (const ctx of r.contexts) if (c.contexts.length < 8 && !c.contexts.some((x) => x.path === path && c!.contexts.length >= 3)) c.contexts.push(ctx);
+    }
+    for (const t of rec.texts) this.keepText(t.text, path, t.kind);
+    // asked without text only once the budget was full: here it would have been left out the same way
+    if (rec.textLeft) this.partial = true;
   }
 
   /** A value under a staff-number, phone, birth-date or IBAN header (bare digits too), or a Jira or

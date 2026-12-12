@@ -12,8 +12,9 @@
 //   node tools/fixtures/src/mutate.ts --quick     the CI subset, one run per operator variant (about 5 seconds;
 //                                                 mutate.test.ts runs the same against a list of known defects)
 //     --only <text>     operators, variants or seeds whose id contains the text (comma-separated: any of them)
-//     --modes basic,silent,oracle    basic: lists only; silent: a model that finds nothing; oracle: a fake model
-//                                    that labels exactly the planted people
+//     --modes basic,oracle    basic: lists only; oracle: a fake model that labels exactly the planted people.
+//                             silent (a model that finds nothing) on request: where the model reads the text it
+//                             decides, so silent shows only what headers, fields, titles and mentions catch
 //     --options '{"style":"placeholder"}'   JobOptions for every run, passed through as given (with markStandIns
 //                                           in it, the markStandIns sweep is off)
 //     --json <file>     every failing run as JSON      --no-shrink      --verbose (print every failing run)
@@ -1043,7 +1044,8 @@ const SILENT: NerModel = { id: 'silent', detect: async (texts) => texts.map(() =
 function oracle(people: Person[], keep: string[]): NerModel {
   const words = [...new Set(people.flatMap((p) => [p.first, ...surnameWords(p.last)]))].filter((w) => w.length > 1);
   const re = new RegExp(`(?<![\\p{L}\\p{N}@._])(?:${words.map(variantSource).join('|')})(?:s|'s|’s)?(?![\\p{L}\\p{N}@]|[._][\\p{L}\\p{N}])`, 'giu');
-  const join = /^(?:[\s-]+|\s+(?:(?:van|von|der|den|de|la|dos|da|del|zu)\s+)+)$/i;
+  // one name runs on along its line, as the model reads it: never across a line break or into the next cell
+  const join = /^(?:[ \t-]+|[ \t]+(?:(?:van|von|der|den|de|la|dos|da|del|zu)[ \t]+)+)$/i;
   return {
     id: 'oracle',
     async detect(texts) {
@@ -1834,7 +1836,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const extra = arg('options') ? (JSON.parse(arg('options')!) as Options) : undefined;
   const cfg: Config = {
     quick: flag('quick'),
-    modes: (arg('modes') ?? 'basic,silent,oracle').split(',') as Mode[],
+    modes: (arg('modes') ?? 'basic,oracle').split(',') as Mode[],
     optionSets: defaultOptionSets(extra),
     only: arg('only'),
     shrink: !flag('no-shrink'),

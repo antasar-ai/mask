@@ -1,0 +1,5 @@
+Key,Summary,Assignee,Reporter,Status,Description
+PHX-401,Login über Azure AD schlägt fehl,Jonas Koch,Sabine Becker,In Progress,"Seit Version 2.4 kommt Fehler 401. Bitte mit Herrn Koch klären, ob Conditional Access greift."
+PHX-402,Export nach Excel langsam,Leyla Öztürk,Sabine Becker,Done,"Export von 50.000 Zeilen dauert 4 Minuten. Fix: Paging. Getestet in Chrome und Edge."
+PHX-403,Sommer-Rabatt falsch berechnet,Jonas Koch,Thomas Schmidt,Open,"Rabatt 15 % statt 10 %. Kunde Brandt Logistik GmbH betroffen, Rechnung RE-2026-0042."
+PHX-404,Rolle 'Approver' fehlt,Leyla Öztürk,Jonas Koch,Open,"Die Rolle Approver ist im Workflow nicht vorhanden. Lange Wartezeit im Prozess."

@@ -16,11 +16,11 @@ import { counts, FileTree, picked } from './tree.tsx';
  * How long a scan takes, measured in headless Chromium on a laptop (fixtures-out/e2e-s7: 1.6 MB in 119 files).
  * Word lists read about 1 MB a second. The AI model, on four threads, starts in 5 s and reads about 1,000
  * characters a second: 2.5 min for that folder, about 10 KB of files a second (15 real project files, 5.6 MB:
- * 6 min). The core reads at most 500,000 characters of distinct text whole, then single words: about 10 min at
+ * 6 min). The core reads up to 20 million characters of distinct text whole, however long it takes: about 5.5 h at
  * most. On the graphics card (Chrome on the same laptop) it reads about 11,000 characters a second and starts
- * in about 8 s. The download is not included.
+ * in about 8 s: 30 min at most. The scan shows the time left. The download is not included.
  */
-const estimate = (bytes: number, on?: Device) => 2 + bytes / 1e6 + (on === 'gpu' ? 8 + Math.min(bytes / 1e5, 60) : on === 'cpu' ? 5 + Math.min(bytes / 1e4, 600) : 0);
+const estimate = (bytes: number, on?: Device) => 2 + bytes / 1e6 + (on === 'gpu' ? 8 + Math.min(bytes / 1e5, 1_800) : on === 'cpu' ? 5 + Math.min(bytes / 1e4, 20_000) : 0);
 
 /** The AI model ahead of the scan: being fetched, or why fetching failed. */
 export type ModelState = {
