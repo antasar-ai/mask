@@ -105,6 +105,21 @@ describe('MaskJob without the model', () => {
     expect(out.size).toBe(3);
   });
 
+  it('shows the same file name in the preview as it writes when two names collide', async () => {
+    const files = [file('team.csv', 'Name\nAnna Müller\n'), file('Anna_Müller.txt', 'a'), file('Anna_Mueller.txt', 'b')];
+    const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
+    for (const f of files) await job.scanFile(f);
+    await job.classify(undefined);
+    job.skipQuestions();
+    // the second file is looked at first, before anything is written
+    const shown = (await job.preview(files[2]!)).outPath;
+    const written = new Map<string, string>();
+    for (const f of files) written.set(f.path, (await job.writeFile(f))!.path);
+    expect(written.get('Anna_Mueller.txt')).toBe(shown);
+    expect(shown).toMatch(/ \(2\)\.txt$/);
+    expect(written.get('Anna_Müller.txt')).toBe(shown.replace(' (2)', ''));
+  });
+
   it('keeps a never-mask phrase whole even when a part of it is a name', async () => {
     const { out } = await run([file('team.csv', 'Name\nAnna Live\n'), file('plan.txt', 'Der Go-Live ist im Mai. Anna Live plant ihn.\n')]);
     expect(out.get('plan.txt')).toContain('Der Go-Live ist');

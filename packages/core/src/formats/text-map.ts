@@ -2,7 +2,7 @@
 // lines of a plain-text body). Edits on the segment become edits on the nodes: the replacement goes into the
 // first node an edit touches, the covered text of later nodes is removed, and markup between nodes stays.
 
-import type { Edit } from '../../types.ts';
+import type { Edit } from '../types.ts';
 
 export class TextMap {
   text = '';

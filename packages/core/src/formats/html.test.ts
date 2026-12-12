@@ -34,10 +34,10 @@ describe('html handler', () => {
     expect(new Set(segs.map((s) => s.loc)).size).toBe(segs.length);
   });
 
-  it('rewrites across inline tags and re-encodes entities', async () => {
+  it('rewrites across inline tags and re-encodes only what it replaces', async () => {
     const { output } = await rewriteWith(htmlHandler, utf8(page), { 'Max Mustermann': 'Person <A>', Müller: 'Meier', Max: 'Ben', max: 'ben' }, 'a.html');
     const out = fromUtf8(output);
-    expect(out).toContain('<title>Bericht Jürgen Meier</title>');
+    expect(out).toContain('<title>Bericht J&uuml;rgen Meier</title>');
     expect(out).toContain('content="Person &lt;A&gt;"');
     expect(out).toContain('<p>Kontakt: <b>Person &lt;A&gt;</b><br>Tel. 030&nbsp;123 &amp; mehr</p>');
     expect(out).toContain('href="mailto:ben@example.com" title="Person &lt;A&gt;"');
@@ -50,11 +50,17 @@ describe('html handler', () => {
     const segs = await collectSegments(htmlHandler, utf8(html), 'a.html');
     expect(segs.filter((s) => s.ctx.field === 'comment').map((s) => s.text)).toEqual(['Entwurf von Max Mustermann', 'Mustermann?', '<p>Max</p>']);
     expect(segs.filter((s) => s.text === 'Max')).toHaveLength(1);
-    expect(segs.find((s) => s.text.startsWith('Max'))!.text).toBe('Max  Mustermann');
+    expect(segs.find((s) => s.text.startsWith('Max'))!.text).toBe('Max Mustermann');
     const { output } = await rewriteWith(htmlHandler, utf8(html), { Mustermann: 'Kurz--Lang>' }, 'a.html');
     expect(fromUtf8(output)).toBe(
       '<html><body><!-- Entwurf von Max Kurz-Lang  --><p>Max <!-- Kurz-Lang ? --> Kurz--Lang&gt;</p><!--[if mso]>Max<![endif]--><!-- <p>Max</p> --></body></html>',
     );
+  });
+
+  it('reads noscript and template text and in-page anchors; unknown elements run on like inline ones', async () => {
+    const html = '<body><noscript>Max Mustermann</noscript><template><p>Erika</p></template><a href="#Max_Mustermann">x</a><p>Herr <st1:personname>Max</st1:personname> Mustermann</p></body>';
+    const segs = await collectSegments(htmlHandler, utf8(html), 'a.html');
+    expect(segs.map((s) => s.text)).toEqual(expect.arrayContaining(['Max Mustermann', 'Erika', '#Max_Mustermann', 'Herr Max Mustermann']));
   });
 
   it('returns identical bytes without edits and keeps windows-1252', async () => {

@@ -5,7 +5,7 @@ import { SkipFileError, UnsupportedPartError, type FormatHandler, type HandlerCo
 import { extOf, sameBytes } from '../encoding.ts';
 import { checkTokens } from '../xml.ts';
 import { CONTENT_TYPES, isCompoundFile, isZip, OoxmlPackage, parseRels, relType, safeDecode, sourceOfRels } from './package.ts';
-import { appUnits, byOrder, chartSheetUnits, chartUnits, coreUnits, drawingUnits, emitUnits, genericUnits, relsUnits, themeUnits, vmlUnits } from './parts.ts';
+import { appUnits, byOrder, chartRanges, chartSheetUnits, chartUnits, followSheetRenames, coreUnits, drawingUnits, emitUnits, genericUnits, relsUnits, themeUnits, vmlUnits } from './parts.ts';
 import { DROPPED_RELATIONSHIP_TYPES, findRule, isMacroPart, type PartKind, type PartRule } from './policy.ts';
 import type { Unit, XmlPart } from './xmlpart.ts';
 import { IMAGE_EXT } from '../media.ts';
@@ -59,6 +59,8 @@ export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
       applyDrops(pkg, plan);
       const rewrite = plan.filter((p) => p.rule.policy === 'rewrite' && pkg.has(p.name));
       const previews = objectPictures(pkg, rewrite.map((p) => p.name));
+      // a chart in Word or PowerPoint has a workbook of its own (Excel's charts follow its renames itself)
+      const charts = new Map(format.rewriteParts ? [] : rewrite.filter((p) => p.rule.as === 'chart').map((p) => [p.name, chartRanges(pkg.xml(p.name))]));
       if (format.rewriteParts) format.rewriteParts(pkg, rewrite, ctx);
       else {
         for (const p of rewrite) {
@@ -68,7 +70,8 @@ export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
           emitUnits(px, proc(px, pkg, ctx), ctx);
         }
       }
-      const unread = await recurseParts(pkg, plan, ctx);
+      const { pictures: unread, before } = await recurseParts(pkg, plan, ctx);
+      if (ctx.mode === 'write') for (const [chart, ranges] of charts) followWorkbook(pkg, chart, ranges, before);
       const pictures = [...plan.filter((p) => p.rule.policy === 'copy' && IMAGE_EXT.has(extOf(p.name)) && pkg.has(p.name) && !previews.includes(p.name)).map((p) => p.name), ...unread];
       if (pictures.length) {
         const message = pictures.length === 1 ? 'A picture copied, not checked' : `${pictures.length} pictures copied, not checked`;
@@ -149,10 +152,14 @@ export function applyDrops(pkg: OoxmlPackage, plan: readonly PlannedPart[]): voi
   pkg.removeRelationships((r) => DROPPED_RELATIONSHIP_TYPES.includes(relType(r.type)));
 }
 
-/** Recurses into embedded files; returns the embedded pictures no handler reads, which are kept. */
-async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx: HandlerContext): Promise<string[]> {
+/**
+ * Recurses into embedded files. Returns the embedded pictures no handler reads, which are kept, and the
+ * bytes before masking of each embedded file that masking changed (by lower-case name).
+ */
+async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx: HandlerContext): Promise<{ pictures: string[]; before: Map<string, Uint8Array> }> {
   const removed: string[] = [];
   const pictures: string[] = [];
+  const before = new Map<string, Uint8Array>();
   for (const p of plan) {
     if (p.rule.policy !== 'recurse' || !pkg.has(p.name)) continue;
     const bytes = pkg.bytes(p.name);
@@ -173,14 +180,43 @@ async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx
       removed.push(p.name);
       continue;
     }
-    if (ctx.mode === 'write' && !sameBytes(out, bytes)) pkg.setBytes(p.name, out);
+    if (ctx.mode === 'write' && !sameBytes(out, bytes)) {
+      before.set(p.name.toLowerCase(), bytes);
+      pkg.setBytes(p.name, out);
+    }
   }
   if (removed.length) {
     pkg.dropParts(removed);
     const message = removed.length === 1 ? 'An embedded object was removed: it cannot be checked' : `${removed.length} embedded objects were removed: they cannot be checked`;
     ctx.issue({ level: 'warn', code: 'embedded-removed', message });
   }
-  return pictures;
+  return { pictures, before };
+}
+
+/** The chart's ranges take the sheet names its embedded workbook got, when masking changed the workbook. */
+function followWorkbook(pkg: OoxmlPackage, chart: string, ranges: ReadonlyMap<number, string>, before: ReadonlyMap<string, Uint8Array>): void {
+  const book = pkg.rels(chart).find((r) => !r.external && relType(r.type) === 'package' && r.resolved && before.has(r.resolved.toLowerCase()))?.resolved;
+  if (!book) return;
+  const sheets = sheetRenames(before.get(book.toLowerCase())!, pkg.bytes(book));
+  if (sheets.size) followSheetRenames(pkg.xml(chart), ranges, sheets);
+}
+
+/** Each sheet's name before masking (lower case) and after, paired by position; empty when the workbook does not read as one. */
+function sheetRenames(before: Uint8Array, after: Uint8Array): Map<string, string> {
+  const names = (bytes: Uint8Array): string[] | undefined => {
+    try {
+      const pkg = new OoxmlPackage(bytes);
+      const part = pkg.actual('xl/workbook.xml');
+      if (!part) return undefined;
+      const px = pkg.xml(part);
+      return px.tokens.flatMap((t, i) => ((t.type === 'open' || t.type === 'selfclose') && px.canon[i] === 'x:sheet' ? [px.attr(i, 'name')?.value ?? ''] : []));
+    } catch {
+      return undefined;
+    }
+  };
+  const was = names(before);
+  const is = names(after);
+  return new Map(was && is && was.length === is.length ? was.map((n, k) => [n.toLowerCase(), is[k]!]) : []);
 }
 
 /** Copied JPEG and PNG pictures lose their EXIF, XMP and text chunks: camera owner, author, place. */

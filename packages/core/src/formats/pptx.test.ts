@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Segment } from '../types.ts';
 import { pptxHandler } from './pptx.ts';
 import { legacyHandler } from './legacy.ts';
+import { xlsxHandler } from './xlsx.ts';
 import { HandlerRegistry } from './registry.ts';
 import { collectSegments, rewriteWith } from '../testing.ts';
 import { allText, APP, contentTypes, CORE, CT, CUSTOM_PROPS, NS, partText, rels, XML_DECL, zipParts } from './ooxml/testkit.ts';
@@ -223,5 +224,33 @@ describe('charts in a presentation', () => {
     const chart = partText(output, 'ppt/charts/chart1.xml')!;
     expect(chart).toContain("<c:f>'Team Kaiser_Bach'!$B$1</c:f>");
     expect(chart).toContain('<c:f>Kaiser_Bach!$A$2:$A$3</c:f>');
+  });
+
+  it('takes the sheet names the embedded workbook gave, "(2)" included', async () => {
+    const ST = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+    const sheet = `${XML_DECL}<worksheet xmlns="${NS.x}"><sheetData/></worksheet>`;
+    const book = zipParts({
+      '[Content_Types].xml': contentTypes({ 'xl/workbook.xml': `${ST}.sheet.main+xml`, 'xl/worksheets/sheet1.xml': `${ST}.worksheet+xml`, 'xl/worksheets/sheet2.xml': `${ST}.worksheet+xml` }),
+      '_rels/.rels': rels([{ id: 'rId1', type: 'officeDocument', target: 'xl/workbook.xml' }]),
+      'xl/workbook.xml': `${XML_DECL}<workbook xmlns="${NS.x}" xmlns:r="${NS.r}"><sheets><sheet name="Müller" sheetId="1" r:id="rId1"/><sheet name="Huber" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+      'xl/_rels/workbook.xml.rels': rels([
+        { id: 'rId1', type: 'worksheet', target: 'worksheets/sheet1.xml' },
+        { id: 'rId2', type: 'worksheet', target: 'worksheets/sheet2.xml' },
+      ]),
+      'xl/worksheets/sheet1.xml': sheet,
+      'xl/worksheets/sheet2.xml': sheet,
+    });
+    const input = zipParts({
+      ...Object.fromEntries(['_rels/.rels', 'ppt/presentation.xml', 'ppt/_rels/presentation.xml.rels'].map((n) => [n, partText(deck(book), n)!])),
+      '[Content_Types].xml': contentTypes({ 'ppt/presentation.xml': `${PT}.presentation.main+xml`, 'ppt/charts/chart1.xml': CT.chart }).replace('</Types>', `<Default Extension="xlsx" ContentType="${ST}.sheet"/></Types>`),
+      'ppt/charts/chart1.xml': CHART.replace("'Team Müller'!$B$1", 'Huber!$B$1'),
+      'ppt/charts/_rels/chart1.xml.rels': rels([{ id: 'rId1', type: 'package', target: '../embeddings/Book.xlsx' }]),
+      'ppt/embeddings/Book.xlsx': book,
+    });
+    const reg = new HandlerRegistry([pptxHandler, xlsxHandler]);
+    const { output } = await rewriteWith(pptxHandler, input, { Müller: 'Kaiser', Huber: 'Kaiser' }, 'a.pptx', reg);
+    const chart = partText(output, 'ppt/charts/chart1.xml')!;
+    expect(chart).toContain('<c:f>Kaiser!$A$2:$A$3</c:f>');
+    expect(chart).toContain("<c:f>'Kaiser (2)'!$B$1</c:f>");
   });
 });

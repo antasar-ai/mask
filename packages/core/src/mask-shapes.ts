@@ -118,7 +118,8 @@ export function amountEdits(text: string): Edit[] {
     const digits = String(Math.trunc(value)).length;
     const unit = 10 ** Math.max(0, digits - 2);
     const rounded = Math.round(value / unit) * unit;
-    const sep = /[.]/.test(intPart) ? '.' : intPart.includes(' ') || intPart.includes(' ') ? ' ' : '';
+    // the separator the number had: a dot, a space, a no-break or a narrow no-break space
+    const sep = /\D/.exec(intPart)?.[0] ?? '';
     const formatted = sep ? String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, sep) : String(rounded);
     const start = m.index + m[0].indexOf(intPart);
     let end = start + intPart.length;
