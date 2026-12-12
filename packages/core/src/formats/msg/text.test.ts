@@ -3,7 +3,7 @@ import type { Segment } from '../../types.ts';
 import { wordRewrite } from '../../testing.ts';
 import { decodeEncodedWords, encodeUnstructured, paramValue, parseAddressList, parseStructured } from './mime-headers.ts';
 import { decodeHtml } from '../entities.ts';
-import { htmlToText, rewriteHtml } from './html-text.ts';
+import { htmlToText, rewriteHtml } from '../html.ts';
 import { checkRtf, rewriteRtf, rtfText } from './rtf.ts';
 import { decodeCharset, decodeQP, encodeCharset, encodeQP } from './charset.ts';
 
@@ -72,7 +72,7 @@ describe('HTML', () => {
       '<a href="mailto:hans.weber@example.com" title="Hans Weber">Mail</a><img src="cid:x" alt="Bild"><script>var weber=1</script></body></html>';
     const { out, segs } = run((o) => rewriteHtml(html, o), { Weber: 'Kurz', 'hans.weber@example.com': 'hk@example.org', Eva: 'Ida' });
     expect(segs.map((s) => [s.ctx.kind, s.ctx.field ?? '', s.text])).toEqual([
-      ['subject', '', 'Termin Weber'],
+      ['subject', 'title', 'Termin Weber'],
       ['metadata', 'author', 'Hans Weber'],
       ['paragraph', '', 'Hallo Hans Weber,'],
       ['paragraph', '', 'Grüße\nEva & Co'],

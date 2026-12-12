@@ -6,7 +6,7 @@
 import type { Edit, Rewrite, SegmentContext } from '../../types.ts';
 import { codePageToCharset, encodeCharByte } from './charset.ts';
 import { parseHtmlAttrs } from '../html.ts';
-import { TextMap, nodeEdits } from './text-map.ts';
+import { TextMap, nodeEdits } from '../text-map.ts';
 
 type Dest = 'body' | 'skip' | 'meta' | 'fldinst' | 'htmltag' | 'text' | 'author' | 'info';
 

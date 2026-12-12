@@ -32,7 +32,7 @@ import {
   normCharset,
   utf16le,
 } from './charset.ts';
-import { htmlToText, rewriteHtml, sniffHtmlCharset } from './html-text.ts';
+import { htmlToText, rewriteHtml, sniffHtmlCharset } from '../html.ts';
 import { compressRtf, decompressRtf } from './lzfu.ts';
 import { headerPolicy, joinHeaders, rewriteHeaderFields, splitHeaders, unicodeRaw } from './mime-headers.ts';
 import {
@@ -58,7 +58,7 @@ import {
   u32,
 } from './props.ts';
 import { checkRtf, rewriteRtf, rtfText } from './rtf.ts';
-import { applyNodeEdits, nodeEdits, plainTextBlocks } from './text-map.ts';
+import { applyNodeEdits, nodeEdits, plainTextBlocks } from '../text-map.ts';
 
 const CFB_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const PROPS = '__properties_version1.0';

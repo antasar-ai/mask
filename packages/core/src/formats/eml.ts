@@ -29,7 +29,7 @@ import {
   isValidUtf8,
   normCharset,
 } from './msg/charset.ts';
-import { rewriteHtml, sniffHtmlCharset } from './msg/html-text.ts';
+import { rewriteHtml, sniffHtmlCharset } from './html.ts';
 import {
   type HeaderField,
   binaryRaw,
@@ -42,7 +42,7 @@ import {
   rewriteHeaderFields,
   splitHeaders,
 } from './msg/mime-headers.ts';
-import { applyNodeEdits, nodeEdits, plainTextBlocks, unfoldedLines } from './msg/text-map.ts';
+import { applyNodeEdits, nodeEdits, plainTextBlocks, unfoldedLines } from './text-map.ts';
 
 const CFB_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const MAX_DEPTH = 24;
