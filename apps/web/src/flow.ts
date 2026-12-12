@@ -1,24 +1,24 @@
 // The screen flow as one state machine: every step the page can show and every way in and out of it.
 //
-//   start ─files─▶ setup ─scan─▶ scan ─scanned─▶ questions ─answered─▶ check ─continue─▶ save ─write─▶ saving ─written─▶ done
-//     ◀────back────┘ ◀─cancel/back─┘ ◀───back────────┘ ◀──back (settings)──┘ ◀────back────┘ ◀─cancel, back (after error)─┘
+//   home ─files / set up first─▶ setup ─scan─▶ scan ─scanned─▶ review ─write─▶ saving ─written─▶ done
+//     ◀──────────back───────────┘ ◀─cancel/back─┘ ◀────back─────┘ ◀─cancel, back (after error)─┘
 //   cancel in scan stops the worker, so the scan is gone; cancel in saving stops between two files and keeps the scan.
-//   start, done ─restore─▶ restore ─back─▶ where it came from
+//   home, setup, review, done ─restore / paste─▶ restore / paste ─back─▶ where it came from
 //   fail: the step stays and shows the error; retry, back or dismiss lead out. crash: the worker is gone, steps that
-//   need its scan go to set up. reset (Start over): every step ─▶ start; undo returns to the step before it.
+//   need its scan go to set up. reset (Start over): every step ─▶ home; undo returns to the step before it.
 
-export type Step = 'start' | 'setup' | 'scan' | 'questions' | 'check' | 'save' | 'saving' | 'done' | 'restore';
+export type Step = 'home' | 'setup' | 'scan' | 'review' | 'saving' | 'done' | 'restore' | 'paste';
 
 export type FlowEvent =
   | { type: 'files' }
+  /** Set up first, files later. */
+  | { type: 'configure' }
   | { type: 'scan' }
-  | { type: 'scanned'; questions: number }
-  | { type: 'answered' }
-  | { type: 'questions' }
-  | { type: 'continue' }
+  | { type: 'scanned' }
   | { type: 'write' }
   | { type: 'written' }
   | { type: 'restore' }
+  | { type: 'paste' }
   | { type: 'back' }
   | { type: 'cancel' }
   | { type: 'retry' }
@@ -29,32 +29,38 @@ export type FlowEvent =
   /** Start over taken back: the flow returns to where it was. */
   | { type: 'undo'; to: Flow };
 
+/** Steps Put names back and Paste text can be opened from, and return to. */
+export type Origin = 'home' | 'setup' | 'review' | 'done';
+
 export interface Flow {
   step: Step;
   /** What went wrong in this step; the step shows it with a way out. */
   error?: string;
-  /** Where Put names back was opened from, so Back returns there. */
-  from?: 'start' | 'done';
+  /** Where Put names back or Paste text was opened from, so Back returns there. */
+  from?: Origin;
 }
 
-type Target = Step | ((f: Flow, e: FlowEvent) => Step);
+type Target = Step | ((f: Flow) => Step);
+const aside = { restore: 'restore', paste: 'paste' } as const;
 
 /** Allowed moves between steps. An event a step does not list changes nothing. */
 export const TRANSITIONS: Record<Step, Partial<Record<FlowEvent['type'], Target>>> = {
-  start: { files: 'setup', restore: 'restore' },
-  setup: { scan: 'scan', back: 'start' },
+  home: { files: 'setup', configure: 'setup', ...aside },
+  setup: { files: 'setup', scan: 'scan', back: 'home', ...aside },
   // the worker is busy: cancel stops it; only after an error do retry and back apply
-  scan: { scanned: (_, e) => (e.type === 'scanned' && e.questions > 0 ? 'questions' : 'check'), cancel: 'setup', retry: 'scan', back: (f) => (f.error ? 'setup' : 'scan') },
-  questions: { answered: 'check', back: 'setup' },
-  check: { continue: 'save', questions: 'questions', back: 'setup' },
-  save: { write: 'saving', back: 'check' },
-  saving: { written: 'done', cancel: 'save', retry: 'saving', back: (f) => (f.error ? 'save' : 'saving') },
-  done: { restore: 'restore' },
-  restore: { back: (f) => f.from ?? 'start' },
+  scan: { scanned: 'review', cancel: 'setup', retry: 'scan', back: (f) => (f.error ? 'setup' : 'scan') },
+  review: { write: 'saving', back: 'setup', ...aside },
+  saving: { written: 'done', cancel: 'review', retry: 'saving', back: (f) => (f.error ? 'review' : 'saving') },
+  done: aside,
+  restore: { back: (f) => f.from ?? 'home', paste: 'paste' },
+  // text sits where the file box is on the home page: files or set up first lead on from there too
+  paste: { back: (f) => f.from ?? 'home', restore: 'restore', files: 'setup', configure: 'setup' },
 };
 
 /** Steps that need the worker's scan: when the worker is gone they cannot go on. */
-export const NEEDS_SCAN: Step[] = ['scan', 'questions', 'check', 'save', 'saving'];
+export const NEEDS_SCAN: Step[] = ['scan', 'review', 'saving'];
+
+const ORIGINS: Step[] = ['home', 'setup', 'review', 'done'];
 
 export function next(f: Flow, e: FlowEvent): Flow {
   switch (e.type) {
@@ -65,27 +71,13 @@ export function next(f: Flow, e: FlowEvent): Flow {
     case 'crash':
       return { ...f, step: NEEDS_SCAN.includes(f.step) ? 'setup' : f.step, error: e.message };
     case 'reset':
-      return { step: 'start' };
+      return { step: 'home' };
     case 'undo':
       return e.to;
   }
   const t = TRANSITIONS[f.step][e.type];
   if (!t) return f;
-  const step = typeof t === 'function' ? t(f, e) : t;
-  return { step, from: step === 'restore' ? (f.step === 'done' ? 'done' : 'start') : f.from };
-}
-
-/** The step bar: names and the flow steps each one covers. Put names back is off the bar. */
-export const BAR: [string, Step[]][] = [
-  ['Files', ['start']],
-  ['Set up', ['setup']],
-  ['Scan', ['scan']],
-  ['Check', ['questions', 'check']],
-  ['Save', ['save', 'saving']],
-];
-
-/** Position on the bar; done is past the last step, Put names back is -1. */
-export function barIndex(step: Step): number {
-  if (step === 'done') return BAR.length;
-  return BAR.findIndex(([, steps]) => steps.includes(step));
+  const step = typeof t === 'function' ? t(f) : t;
+  const from = ORIGINS.includes(f.step) ? (f.step as Origin) : f.from;
+  return step === 'restore' || step === 'paste' ? { step, from } : { step };
 }

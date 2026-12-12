@@ -1,109 +1,110 @@
-// The first screen: what the app does, in one example; drop a folder; or paste a text.
+// The home page below the drop zone: what the app does, in one mail before and after, and why it is safe.
+// And Paste text: one text masked with the same settings, and the AI's answer put back while the tab is open.
 
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { Edit } from '@antasar/mask-core';
 import type { Progress, Ui } from './App.tsx';
-import { AddName, changed } from './check.tsx';
-import { applied, Bar, filesFromDrop, Head, Icon, Marked, mb, Note, PickButton, Result, Spinner, useReveal } from './parts.tsx';
-import type { FromWorker, InputFile, Probe } from './protocol.ts';
-import { jobOptions, prompt, runOn, shown, type Settings } from './settings.ts';
+import { AddName, changed } from './review.tsx';
+import { applied, Bar, Icon, mb, Note, Result, Spinner, useReveal, type IconName } from './parts.tsx';
+import type { FromWorker, Probe } from './protocol.ts';
+import { jobOptions, prompt, runOn, type Settings } from './settings.ts';
 
-const GUIDE: [string, string[]][] = [
-  ['Jira', ['Open the issue search with your filter.', 'Export › Export Excel CSV (all fields).', 'Put the file in a folder, then drop the folder here.']],
-  ['Azure DevOps', ['Open a query with the work items.', 'More actions (⋯) › Export to CSV.', 'Put the file in a folder, then drop the folder here.']],
-  ['Outlook', ['Make a new folder on your desktop.', 'Drag the mails into it. Each becomes a .msg file.', 'Drop the folder here.']],
+/** The example: a file as a pictogram, grey lines for the ordinary text and chips for the personal data. */
+type Bit = { icon: IconName; was: string; now: string; lead?: number };
+const ROWS: Bit[] = [
+  { icon: 'user', was: 'Max Müller', now: '[[Jonas Becker]]', lead: 8 },
+  { icon: 'building', was: 'Helix GmbH', now: '[[Corvana GmbH]]', lead: 48 },
+  { icon: 'mail', was: 'max.mueller@helix.de', now: '[[person4711@corvana.example]]', lead: 22 },
+  { icon: 'phone', was: '+49 89 123456-78', now: '[[phone]]', lead: 62 },
+  { icon: 'card', was: 'DE89 3704 0044 0532 0130 00', now: '[[iban]]', lead: 4 },
 ];
 
-/** One sentence before and after, as the masker writes it: a marked name, an .example address, a tag for the phone. */
-const EXAMPLE = 'Max Müller (max.mueller@helix.de, +49 89 123456-78) owns the rollout.';
-const exampleEdits = (s: Settings): Edit[] =>
-  [
-    ['Max Müller', shown(s, 'person', 'Jonas Becker')],
-    ['max.mueller@helix.de', 'jonas.becker@corvana.example'],
-    ['+49 89 123456-78', '[phone]'],
-  ].map(([a, b]) => ({ start: EXAMPLE.indexOf(a!), end: EXAMPLE.indexOf(a!) + a!.length, text: b!, group: 'person' }));
+/** One chip as wide as its wider side, so both layers lay out alike and the slider only swaps the words. */
+const Chip = ({ bit, side }: { bit: Bit; side: 'before' | 'after' }) => (
+  <span className={`swap ${side}`}>
+    <span className="chip orig">
+      <Icon name={bit.icon} size={14} />
+      {bit.was}
+    </span>
+    <span className={`chip stand ${/^\[\[[a-z]+\]\]$/.test(bit.now) ? 'gone' : ''}`}>
+      <Icon name={bit.icon} size={14} />
+      <span>
+        <i>[[</i>
+        {bit.now.slice(2, -2)}
+        <i>]]</i>
+      </span>
+    </span>
+  </span>
+);
 
-export function Start({ ui, settings, probe, progress, error, onFiles }: { ui: Ui; settings: Settings; probe: Probe | null; progress: Progress; error: ReactNode; onFiles: (f: Promise<InputFile[]>) => void }) {
-  const [open, setOpen] = useState<'' | 'paste' | 'guide'>('');
-  const edits = exampleEdits(settings);
-  const toggle = (what: 'paste' | 'guide') => setOpen(open === what ? '' : what);
-  const guide = useReveal<HTMLDivElement>(open === 'guide');
-  return (
-    <div className="col">
-      <Head
-        title="Mask names before you share project files"
-        lead="The app finds names, emails and phone numbers and swaps them for made-up ones. You get a copy to share. A small key file lets you swap the real names back later."
-      />
-      <dl className="example">
-        <dt className="meta">Before</dt>
-        <dd>
-          <Marked text={EXAMPLE} edits={edits} mode="before" />
-        </dd>
-        <dt className="meta">After</dt>
-        <dd>
-          <Marked text={EXAMPLE} edits={edits} mode="after" />
-        </dd>
-      </dl>
-      {error}
-      <Drop onFiles={onFiles} />
-      <nav className="links">
-        <button className="link" aria-expanded={open === 'paste'} onClick={() => toggle('paste')}>
-          Paste text instead
-        </button>
-        <button className="link" onClick={() => ui.dispatch({ type: 'restore' })}>
-          Put real names back (needs your key file)
-        </button>
-        <button className="link" aria-expanded={open === 'guide'} onClick={() => toggle('guide')}>
-          How to export from Jira, Azure DevOps or Outlook
-        </button>
-      </nav>
-      {open === 'guide' && (
-        <div className="guide" ref={guide}>
-          {GUIDE.map(([name, steps]) => (
-            <section key={name}>
-              <h2>{name}</h2>
-              <ol>
-                {steps.map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
-              </ol>
-            </section>
-          ))}
+/** The file before and after under one slider: it sweeps by itself until it is dragged. */
+export function Explain() {
+  const [x, setX] = useState<number | null>(null);
+  const layer = (side: 'before' | 'after') => (
+    <div className={`compare-layer ${side}`} aria-hidden={side === 'after' || undefined}>
+      <span className="compare-tag">{side === 'before' ? 'Original' : 'Masked'}</span>
+      {ROWS.map((b) => (
+        <div className="doc-row" key={b.was}>
+          {b.lead && <i className="bar" style={{ width: `${b.lead}%` }} />}
+          <Chip bit={b} side={side} />
+          <i className="bar grow" />
         </div>
-      )}
-      {open === 'paste' && <Paste ui={ui} settings={settings} probe={probe} progress={progress} />}
+      ))}
     </div>
+  );
+  return (
+    <section className="sect explain">
+      <h2>
+        What it does. <span>Swaps personal data for made-up data.</span>
+      </h2>
+      <div className={`compare ${x === null ? 'auto' : ''}`} style={x === null ? undefined : ({ '--x': `${x}%` } as React.CSSProperties)}>
+        <div className="compare-body">
+          {layer('before')}
+          {layer('after')}
+          <span className="compare-handle" aria-hidden="true" />
+        </div>
+        <input type="range" min={0} max={100} value={x ?? 50} aria-label="Slide between the original and the masked file" onChange={(e) => setX(+e.target.value)} onPointerDown={(e) => setX(Math.round((100 * (e.clientX - e.currentTarget.getBoundingClientRect().left)) / e.currentTarget.offsetWidth))} />
+      </div>
+    </section>
   );
 }
 
-function Drop({ onFiles }: { onFiles: (f: Promise<InputFile[]>) => void }) {
-  const [over, setOver] = useState(false);
+/** Why it is safe to use, as the home mockup lists it. */
+const BENEFITS: [IconName, string, string][] = [
+  ['laptop', 'Runs on your computer', 'Your files never leave this device.'],
+  ['gift', 'Completely free', 'No account, no charge.'],
+  ['shield', 'Removes about 98% of personal data', 'Names, contacts, IDs, bank details and passwords.'],
+  ['files', 'More than 10 file formats', 'Word, Excel, PowerPoint, PDF, Outlook mails, CSV and more.'],
+  ['code', 'Open source', 'The code is public. Anyone can check it.'],
+];
+
+export function Benefits() {
   return (
-    <div
-      className={`drop ${over ? 'over' : ''}`}
-      onDragOver={(e) => (e.preventDefault(), setOver(true))}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        onFiles(filesFromDrop(e.dataTransfer));
-      }}
-    >
-      <Icon name="upload" size={24} />
-      <strong>Drop a folder or files here</strong>
-      <span className="meta">Jira and Azure DevOps exports, Outlook mails, Word, Excel, PowerPoint, PDF, CSV and text</span>
-      <div className="row center">
-        <PickButton folder primary label="Choose folder" onFiles={onFiles} />
-        <PickButton label="Choose files" onFiles={onFiles} />
-      </div>
-    </div>
+    <section className="sect">
+      <h2>
+        How we protect your data. <span>Nothing leaves your computer.</span>
+      </h2>
+      <ul className="benefits">
+        {BENEFITS.map(([icon, title, text], i) => (
+          <li key={title}>
+            <span className="pict" data-tint={i + 1}>
+              <Icon name={icon} size={20} />
+            </span>
+            <span>
+              <strong className="block">{title}</strong>
+              <span className="mute">{text}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
 type Pasted = Extract<FromWorker, { type: 'pasted' }> & { text: string };
 
-/** Paste mode: one text masked with the same settings as a folder, and the AI's answer put back while the tab is open. */
-function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; probe: Probe | null; progress: Progress }) {
+/** Text instead of files: it takes the place of the file box on the home page, with the same settings. */
+export function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; probe: Probe | null; progress: Progress }) {
   const [text, setText] = useState('');
   const [names, setNames] = useState<string[]>([]);
   const [out, setOut] = useState<Pasted | null>(null);
@@ -112,13 +113,12 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
   const [back, setBack] = useState<{ text: string; edits: Edit[] } | null>(null);
   const [busy, setBusy] = useState<'' | 'mask' | 'back'>('');
   const device = runOn(settings, probe);
-  const model = !!device;
   const mask = async (add: string[]) => {
-    ui.toast(''); // new work: an earlier Start over can no longer be undone
+    ui.toast('');
     ui.dispatch({ type: 'dismiss' });
     setBusy('mask');
     try {
-      const r = await ui.call({ type: 'paste', text, options: jobOptions(settings, !model), device: device ?? 'cpu', add });
+      const r = await ui.call({ type: 'paste', text, options: jobOptions(settings, !device), device: device ?? 'cpu', add });
       setNames(add);
       setOut({ ...r, text });
       setBack(null);
@@ -130,51 +130,47 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
     }
   };
   const dl = progress.model;
+  const loading = busy === 'mask' && dl && !progress.prepare;
   const masked = out && out.edits.length > 0;
   const result = useReveal<HTMLDivElement>(out);
   const restored = useReveal<HTMLDivElement>(back);
   return (
-    <div className="stack">
+    <section id="files" className="paste" aria-label="Text">
       <div className="composer">
         <textarea autoFocus aria-label="Text to mask" placeholder="Paste an email, notes or a table" value={text} onChange={(e) => (setText(e.target.value), setOut(null))} />
         <div className="composer-bar">
-          <span className="meta">{busy === 'mask' && dl && !progress.prepare ? `Downloading the AI model, once: ${mb(dl.done)} of ${mb(dl.total)}` : device && probe && !probe[device].cached ? `The first time, the AI model downloads (${mb(probe[device].bytes)}).` : ''}</span>
+          <span className="meta">{loading ? `Downloading the AI model: ${mb(dl.done)} of ${mb(dl.total)}` : device && probe && !probe[device].cached ? `The AI model downloads first (${mb(probe[device].bytes)}).` : ''}</span>
           <button className="btn pri" disabled={!text.trim() || !!busy} onClick={() => mask(names)}>
             {busy === 'mask' && <Spinner />}
             Mask text
           </button>
         </div>
-        {busy === 'mask' && dl && !progress.prepare && <Bar done={dl.done} total={dl.total} label="AI model download" />}
+        {loading && <Bar done={dl.done} total={dl.total} label="AI model download" />}
       </div>
       {out && (
         <>
-          {!out.usedModel && (
-            <Note tone="watch">
-              The AI model did not run, so names inside sentences can be missed. Read the result before you share it.
-              {out.modelError && <span className="meta block">{out.modelError}</span>}
-            </Note>
-          )}
+          {!out.usedModel && <Note tone="watch">The AI model did not run, so names inside sentences can be missed. Read the result before you share it.</Note>}
           <div ref={result}>
-          <Result title={masked ? `What changed: ${changed(out.overview)}` : 'Nothing to mask was found'} text={out.text} edits={out.edits} mode={mode} onMode={setMode} onCopy={() => ui.copy(applied(out.text, out.edits))}>
-            <footer className="result-foot">
-              <AddName where="this text" disabled={!!busy} onAdd={async (t) => (await mask([...names, ...t]))?.added.slice(names.length) ?? []} />
-              {masked && (
-                <div className="row between">
-                  <span className="meta">Send it with this sentence, so the AI keeps the stand-ins unchanged.</span>
-                  <button className="btn outline sm" onClick={() => ui.copy(prompt(out.edits.some((e) => e.text.startsWith('[['))), 'Sentence copied. Paste it into the AI chat.')}>
-                    <Icon name="copy" size={14} />
-                    Copy the sentence
-                  </button>
-                </div>
-              )}
-            </footer>
-          </Result>
+            <Result title={masked ? changed(out.overview) : 'Nothing to mask found'} text={out.text} edits={out.edits} mode={mode} onMode={setMode} onCopy={() => ui.copy(applied(out.text, out.edits))}>
+              <footer className="result-foot">
+                <AddName where="this text" disabled={!!busy} onAdd={async (t) => (await mask([...names, ...t]))?.added.slice(names.length) ?? []} />
+                {masked && (
+                  <div className="row between">
+                    <span className="meta">Paste this sentence into the AI chat too, so it keeps the replacements.</span>
+                    <button className="btn sm" onClick={() => ui.copy(prompt(out.edits.some((e) => e.text.startsWith('[['))), 'Sentence copied')}>
+                      <Icon name="copy" size={14} />
+                      Copy sentence
+                    </button>
+                  </div>
+                )}
+              </footer>
+            </Result>
           </div>
           {masked && (
             <div className="composer">
-              <textarea aria-label="AI answer" placeholder="Then paste the AI’s answer here to get the real names back" value={answer} onChange={(e) => (setAnswer(e.target.value), setBack(null))} />
+              <textarea aria-label="AI answer" placeholder="Paste the AI’s answer to restore the real names" value={answer} onChange={(e) => (setAnswer(e.target.value), setBack(null))} />
               <div className="composer-bar">
-                <span className="meta">This works while this tab stays open.</span>
+                <span className="meta">Works while this tab stays open.</span>
                 <button
                   className="btn pri"
                   disabled={!answer.trim() || !!busy}
@@ -185,18 +181,28 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
                   }}
                 >
                   {busy === 'back' && <Spinner />}
-                  Put names back
+                  Restore names
                 </button>
               </div>
             </div>
           )}
           {back && (
             <div ref={restored}>
-              <Result title={back.edits.length ? 'With the real names' : 'No stand-ins found in this answer'} text={back.text} edits={back.edits} onCopy={() => ui.copy(applied(back.text, back.edits))} />
+              <Result title={back.edits.length ? 'With the real names' : 'No replacements in this answer'} text={back.text} edits={back.edits} onCopy={() => ui.copy(applied(back.text, back.edits))} />
             </div>
           )}
         </>
       )}
-    </div>
+    </section>
+  );
+}
+
+/** Back to where this page was opened from. */
+export function BackLink({ ui, label = 'Back' }: { ui: Ui; label?: string }) {
+  return (
+    <button className="link back" onClick={() => ui.dispatch({ type: 'back' })}>
+      <Icon name="back" size={14} />
+      {label}
+    </button>
   );
 }

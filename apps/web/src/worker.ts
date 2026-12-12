@@ -421,7 +421,7 @@ class Stopped extends Error {
     super('Stopped');
   }
 }
-async function write(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, password?: string, writers?: number): Promise<FromWorker> {
+async function write(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, password?: string, writers?: number, leaveOut = new Set<string>()): Promise<FromWorker> {
   // one write at a time: Cancel then Save again waits for the stopped write to end
   const before = writing.done;
   const me: typeof writing = { stopped: false, done: before };
@@ -429,11 +429,11 @@ async function write(out: FileSystemDirectoryHandle | undefined, zipName: string
   const check = () => {
     if (me.stopped) throw new Stopped();
   };
-  me.done = before.catch(() => undefined).then(() => writeOnce(out, zipName, restore, password, writers, check));
+  me.done = before.catch(() => undefined).then(() => writeOnce(out, zipName, restore, password, writers, leaveOut, check));
   return me.done as Promise<FromWorker>;
 }
 
-async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, password: string | undefined, writers: number | undefined, check: () => void): Promise<FromWorker> {
+async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, password: string | undefined, writers: number | undefined, leaveOut: Set<string>, check: () => void): Promise<FromWorker> {
   const j = job!;
   j.skipQuestions();
   check();
@@ -447,8 +447,8 @@ async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: st
     zip!.add(entry);
     entry.push(r.bytes, true);
   };
-  // files the scan left out are not written: the count is what goes into the copy
-  const list = [...inputs.values()].filter((f) => j.files.get(f.path)?.status !== 'skipped');
+  // files the scan left out are not written, nor those the user kept out: the count is what goes into the copy
+  const list = [...inputs.values()].filter((f) => j.files.get(f.path)?.status !== 'skipped' && !leaveOut.has(f.path));
   let last = 0;
   const progress = (i: number) => {
     check();
@@ -671,6 +671,10 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
   switch (m.type) {
     case 'probe':
       return { reply: await probe() };
+    case 'model': {
+      const l = await loadModel(m.device);
+      return { reply: { type: 'model', device: l.device, gpuError: l.gpuError } };
+    }
     case 'scan': {
       const { job: j, ...r } = await scan(m.files, m.options, m.device, m.previous);
       const files = [...j.files.values()];
@@ -690,7 +694,7 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
       return { reply: { type: 'preview', path: m.path, ...(await job.preview(jobFile(f))) } };
     }
     case 'write': {
-      const reply = await write(m.out, m.zip, m.restore, m.restorePassword, m.writers);
+      const reply = await write(m.out, m.zip, m.restore, m.restorePassword, m.writers, new Set(m.leaveOut));
       return { reply, transfer: reply.type === 'written' && reply.restore ? [reply.restore] : [] };
     }
     case 'stop':

@@ -2,7 +2,7 @@
 // scan and the copy. Pictures, videos and files over 512 MB are shown but cannot be picked.
 
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { en, FileIcon, Icon, isMedia, MAX_SIZE, plural } from './parts.tsx';
+import { en, FileIcon, Icon, isMedia, MAX_SIZE } from './parts.tsx';
 import type { InputFile } from './protocol.ts';
 
 interface Dir {
@@ -17,8 +17,10 @@ interface Dir {
 /** Files the app leaves out whatever is ticked. */
 export const leftOut = (f: InputFile) => isMedia(f.path) || f.file.size > MAX_SIZE;
 
-/** The files a scan reads: ticked, and not left out. */
-export const picked = (files: InputFile[], unpicked: Set<string>) => files.filter((f) => !unpicked.has(f.path) && !leftOut(f));
+const NONE = new Set<string>();
+
+/** The files a scan reads: ticked, not left out, and not left out by the user's own rules (ruled). */
+export const picked = (files: InputFile[], unpicked: Set<string>, ruled = NONE) => files.filter((f) => !unpicked.has(f.path) && !ruled.has(f.path) && !leftOut(f));
 
 /** Folders as the paths name them; a folder chosen whole is the root, loose files get one of their own. */
 function build(files: InputFile[]): Dir {
@@ -55,7 +57,16 @@ function build(files: InputFile[]): Dir {
 
 const SHOWN = 200;
 
-export function FileTree({ files, unpicked, onChange, onOther }: { files: InputFile[]; unpicked: Set<string>; onChange: (next: Set<string>) => void; onOther: () => void }) {
+/** How many files the scan reads, how many are unticked, and how many it cannot mask whatever is ticked. */
+export function counts(files: InputFile[], unpicked: Set<string>, ruled = NONE) {
+  const read = picked(files, unpicked, ruled).length;
+  const cannot = files.filter(leftOut).length;
+  const rule = files.filter((f) => ruled.has(f.path) && !leftOut(f)).length;
+  return { read, cannot, rule, unticked: files.length - read - cannot - rule };
+}
+
+export function FileTree({ files, unpicked, ruled = NONE, onChange }: { files: InputFile[]; unpicked: Set<string>; ruled?: Set<string>; onChange: (next: Set<string>) => void }) {
+  const [all, setAll] = useState(false);
   const root = useMemo(() => build(files), [files]);
   // a folder with a few subfolders opens on its first level; one folder alone opens too
   const [open, setOpen] = useState<Set<string>>(() => new Set([root.path, ...(root.dirs.length === 1 && root.files.length === 0 ? [root.dirs[0]!.path] : [])]));
@@ -66,17 +77,20 @@ export function FileTree({ files, unpicked, onChange, onOther }: { files: InputF
   };
   const pick = (list: InputFile[], on: boolean) => {
     const next = new Set(unpicked);
-    for (const f of list) if (!leftOut(f)) on ? next.delete(f.path) : next.add(f.path);
+    for (const f of list) if (!leftOut(f) && !ruled.has(f.path)) on ? next.delete(f.path) : next.add(f.path);
     onChange(next);
   };
 
   const rows: ReactNode[] = [];
   const dirRow = (d: Dir, depth: number) => {
-    const can = d.all.filter((f) => !leftOut(f));
+    const can = d.all.filter((f) => !leftOut(f) && !ruled.has(f.path));
     const on = can.filter((f) => !unpicked.has(f.path)).length;
     const isOpen = open.has(d.path);
     rows.push(
       <div key={d.path || '/'} className={`node ${can.length ? '' : 'off'} ${depth === 0 ? 'root' : ''}`} style={{ '--d': depth } as CSSProperties}>
+        <button type="button" className="caret-btn" aria-label={isOpen ? `Close ${d.name}` : `Open ${d.name}`} aria-expanded={isOpen} onClick={() => toggleOpen(d.path)}>
+          <Icon name="chevron" size={14} className="caret" />
+        </button>
         <input
           type="checkbox"
           aria-label={`Include ${d.name}`}
@@ -85,27 +99,28 @@ export function FileTree({ files, unpicked, onChange, onOther }: { files: InputF
           ref={(el) => void (el && (el.indeterminate = on > 0 && on < can.length))}
           onChange={() => pick(can, on < can.length)}
         />
-        <button type="button" className="node-name" aria-expanded={isOpen} onClick={() => toggleOpen(d.path)}>
-          <Icon name="chevron" size={14} className="caret" />
+        <button type="button" className="node-name" tabIndex={-1} onClick={() => toggleOpen(d.path)}>
           <Icon name="folder" />
           <span className="clip">{d.name}</span>
         </button>
-        <span className="meta num">{!can.length ? 'left out' : on === can.length ? en(on) : `${en(on)} of ${en(can.length)}`}</span>
+        {/* the top folder's count is the heading's: shown here only while some files are unticked */}
+        <span className="meta num">{!can.length ? (d.all.some((f) => ruled.has(f.path)) ? 'left out' : 'can’t be masked') : on < can.length ? `${en(on)} of ${en(can.length)}` : depth ? en(on) : ''}</span>
       </div>,
     );
     if (!isOpen) return;
     for (const c of d.dirs) dirRow(c, depth + 1);
     for (const f of d.files.slice(0, SHOWN)) {
-      const out = leftOut(f);
+      const rule = ruled.has(f.path);
+      const out = leftOut(f) || rule;
       rows.push(
         <label key={f.path} className={`node ${out ? 'off' : ''}`} style={{ '--d': depth + 1 } as CSSProperties}>
+          <span />
           <input type="checkbox" checked={!out && !unpicked.has(f.path)} disabled={out} onChange={(e) => pick([f], e.target.checked)} />
           <span className="node-name">
-            <span className="caret-space" />
             <FileIcon path={f.path} />
             <span className="clip">{f.path.slice(f.path.lastIndexOf('/') + 1)}</span>
           </span>
-          <span className="meta">{out ? 'left out' : ''}</span>
+          <span className="meta">{leftOut(f) ? 'can’t be masked' : rule ? 'left out' : ''}</span>
         </label>,
       );
     }
@@ -119,25 +134,15 @@ export function FileTree({ files, unpicked, onChange, onOther }: { files: InputF
   };
   dirRow(root, 0);
 
-  const media = files.filter((f) => isMedia(f.path)).length;
-  const large = files.filter((f) => !isMedia(f.path) && f.file.size > MAX_SIZE).length;
-  const read = picked(files, unpicked).length;
-  const off = files.length - media - large - read;
+  const long = rows.length > 8;
   return (
-    <section className="filetree" aria-label="Files">
-      <div className="tree-list">{rows}</div>
-      <footer className="tree-foot">
-        <span>
-          <strong className="num">{en(read)}</strong> {read === 1 ? 'file' : 'files'} will be read
-        </span>
-        <span className="meta">
-          {[off > 0 && `${en(off)} not ticked`, media > 0 && plural(media, 'picture or video', 'pictures and videos'), large > 0 && `${plural(large, 'file', 'files')} over 512 MB`].filter(Boolean).join(', ')}
-          {media + large > 0 && ' left out'}
-        </span>
-        <button className="link sm" onClick={onOther}>
-          Choose other files
+    <div className="tree">
+      <div className={`tree-list ${long && !all ? 'cut' : ''}`}>{rows}</div>
+      {long && (
+        <button type="button" className="link sm tree-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? 'Show less' : 'Show all'}
         </button>
-      </footer>
-    </section>
+      )}
+    </div>
   );
 }

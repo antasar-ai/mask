@@ -36,6 +36,8 @@ export type ModelUse = { usedModel: boolean; modelError?: string; device?: Devic
 
 export type ToWorker = { id?: number } & (
   | { type: 'probe' }
+  /** Downloads and starts the AI model ahead of a scan; the scan then finds it ready. */
+  | { type: 'model'; device: Device }
   | { type: 'scan'; files: InputFile[]; options: Partial<JobOptions>; device: Device; previous?: KeyInput }
   | { type: 'decide'; key: string; decision: 'mask' | 'keep' }
   | { type: 'add'; texts: string[] }
@@ -43,7 +45,8 @@ export type ToWorker = { id?: number } & (
   | { type: 'preview'; path: string }
   /** writers: how many write workers to use, overriding the automatic choice (0: write on this worker alone).
    * zip: without out, the name of the ZIP in the private storage; the page holds a Web Lock of that name. */
-  | { type: 'write'; out?: FileSystemDirectoryHandle; zip?: string; restorePassword?: string; restore: boolean; writers?: number }
+  /** leaveOut: files the user keeps out of the copy, on top of those the scan left out. */
+  | { type: 'write'; out?: FileSystemDirectoryHandle; zip?: string; restorePassword?: string; restore: boolean; writers?: number; leaveOut?: string[] }
   /** Stops a write between two files; the scan stays. */
   | { type: 'stop' }
   /** Deletes the masked ZIP from the browser's private storage once it is downloaded. */
@@ -64,6 +67,7 @@ export type Added = { text: string; count: number; partial?: boolean; refused?: 
 
 export type FromWorker = { id?: number } & (
   | ({ type: 'probe' } & Probe)
+  | { type: 'model'; device: Device; gpuError?: string }
   | { type: 'progress'; phase: Phase; done: number; total: number; detail?: string }
   /** pictures: files with pictures inside, whose content nobody checked. */
   | ({ type: 'scanned'; summary: Summary; questions: Question[]; skipped: FileResult[]; pictures: string[]; overview: Overview } & ModelUse)
@@ -85,6 +89,7 @@ export type FromWorker = { id?: number } & (
 /** The answer to each request, for call(): a scan answers 'scanned', a paste 'pasted'. Any request can fail with 'error'. */
 export type Reply = {
   probe: 'probe';
+  model: 'model';
   scan: 'scanned';
   decide: 'entries';
   add: 'added';
