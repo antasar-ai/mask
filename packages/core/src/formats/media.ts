@@ -10,7 +10,10 @@ export const IMAGE_EXT: ReadonlySet<string> = new Set([
 /** Audio and video. */
 export const VIDEO_EXT: ReadonlySet<string> = new Set(['mp4', 'mov', 'avi', 'mkv', 'wmv', 'mp3', 'wav', 'm4a', 'webm']);
 
-/** Everything the raw sweep never decompresses or searches: media, fonts and opaque binary parts. */
+/** Pictures that keep their text as text records; the raw sweep searches them as UTF-16 and as Windows-1252. */
+export const VECTOR_EXT: ReadonlySet<string> = new Set(['emf', 'wmf']);
+
+/** Everything the raw sweep never decompresses or searches (VECTOR_EXT aside): media, fonts and opaque binary parts. */
 export const BINARY_EXT: ReadonlySet<string> = new Set([...IMAGE_EXT, ...VIDEO_EXT, 'bin', 'ttf', 'otf', 'odttf', 'fntdata']);
 
 /** Files an operating system leaves in folders, and Office lock files (~$Bericht.docx); never content. */

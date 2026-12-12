@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import { colName, parseRef, rewriteFormula, stringLiterals, tokenizeFormula } from './formula.ts';
 import { relsPartFor, removeReferences, resolveTarget, sourceOfRels } from './package.ts';
-import { DOCX_POLICY, findRule, globToRegExp, isMacroPart, normalizePartName, PPTX_POLICY, XLSX_POLICY } from './policy.ts';
+import { DOCX_POLICY, findRule, globToRegExp, isMacroPart, PPTX_POLICY, XLSX_POLICY } from './policy.ts';
 import { distributeEdits, SkipFileError } from '../../types.ts';
 import { decodeXstr, encodeXstr, isTextPiece, type Piece, XmlPart } from './xmlpart.ts';
 import { ZIP_LIMITS } from '../zipio.ts';
-import { crc32, inflateEntry, readZip, writeZip } from './zip.ts';
+import { crc32, inflateEntry, readZip, writeZip } from './package.ts';
 import { claimSize } from './testkit.ts';
 
 describe('zip', () => {
@@ -60,11 +60,6 @@ describe('policy', () => {
     expect(isMacroPart('xl/vbaProject.bin')).toBe(true);
   });
 
-  it('normalises part names for the inventory', () => {
-    expect(normalizePartName('ppt/slides/slide12.xml')).toBe('ppt/slides/slide#.xml');
-    expect(normalizePartName('ppt/comments/modernComment_12C_3A2B4C5D.xml')).toBe('ppt/comments/modernComment_#_#.xml');
-    expect(normalizePartName('xl/worksheets/_rels/sheet2.xml.rels')).toBe('xl/worksheets/_rels/sheet#.xml.rels');
-  });
 });
 
 describe('relationships', () => {
@@ -169,5 +164,27 @@ describe('default shape names', () => {
       expect(isDefaultShapeName(n), n).toBe(true);
     for (const n of ['Foto Müller', 'Quaschning 3', 'Bild Anna Schmidt 2', 'Footer', 'Logo Helix 1'])
       expect(isDefaultShapeName(n), n).toBe(false);
+  });
+});
+
+describe('attribute values', () => {
+  it('keep line breaks and tabs when written back', async () => {
+    const { encodeAttr, parseAttrs } = await import('../xml.ts');
+    expect(encodeAttr('Foto\nvon\r\nAnna\tSchmidt "A"')).toBe('Foto&#10;von&#13;&#10;Anna&#9;Schmidt &quot;A&quot;');
+    expect(parseAttrs(`<a b="${encodeAttr('x\ny\tz')}"/>`)[0]!.value).toBe('x\ny\tz');
+  });
+});
+
+describe('declared encoding', () => {
+  it('reads a part in the encoding its declaration names and writes it back in it', async () => {
+    const { applyUnit, elementUnit } = await import('./xmlpart.ts');
+    const { encode1252 } = await import('../encoding.ts');
+    const bytes = encode1252('<?xml version="1.0" encoding="ISO-8859-1"?><a>MÃ¼ller</a>');
+    const px = new XmlPart('a.xml', bytes);
+    expect(px.textOf(1)).toBe('MÃ¼ller');
+    expect(px.toBytes()).toEqual(bytes);
+    const u = elementUnit(px, 1, 'a', { kind: 'text' });
+    applyUnit(px, u, [{ start: 0, end: u.text.length, text: 'Łukasz' }]);
+    expect(new TextDecoder('windows-1252').decode(px.toBytes())).toBe('<?xml version="1.0" encoding="ISO-8859-1"?><a>&#321;ukasz</a>');
   });
 });

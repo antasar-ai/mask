@@ -116,8 +116,63 @@ describe('raw sweep', () => {
     expect(rawSweep(utf8(pdf), register('Lehmann', 'Footer'), groups).map((l) => l.text)).toEqual(['Lehmann']);
   });
 
+  it('reads a quoted-printable mail body as its text: a soft line break splits no word', () => {
+    const mail = (body: string) => utf8(`Subject: x\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n${body}\r\n`);
+    expect(rawSweep(mail('verschiebt sich um zwei Wo=\r\nchen.'), register('Chen'), groups)).toEqual([]);
+    expect(rawSweep(mail('Gru=C3=9F, Herr M=C3=BCl=\r\nler'), register('Müller'), groups).map((l) => l.text)).toEqual(['Müller']);
+  });
+
+  it('reads the compressed RTF body of an Outlook mail', async () => {
+    const CFB = await import('cfb');
+    const { compressRtf } = await import('./formats/msg/lzfu.ts');
+    const rtf = String.raw`{\rtf1\ansi{\fonttbl{\f0 Arial;}}{\shp{\*\shpinst{\sp{\sn wzDescription}{\sv Herr M\'fcller}}}}Hallo\par}`;
+    const cfb = CFB.utils.cfb_new();
+    CFB.utils.cfb_add(cfb, '__substg1.0_10090102', compressRtf(Uint8Array.from(rtf, (c) => c.charCodeAt(0))));
+    const msg = Uint8Array.from(CFB.write(cfb, { type: 'array' }) as ArrayLike<number>);
+    expect(rawSweep(msg, register('Müller'), groups).map((l) => l.text)).toEqual(['Müller']);
+  });
+
   it('keeps escaped angle brackets in text as text', () => {
     expect(markupText('<w:t>&lt;Mueller&gt;</w:t>')).toContain('Mueller');
     expect(markupText('<p style="font-family:&quot;Latha&quot;;color:red">Hallo</p>')).not.toContain('Latha');
+  });
+});
+
+describe('raw sweep: what it searches', () => {
+  const none = { person: false, org: false, address: false, ids: false, amount: false };
+
+  it('searches people and companies only when they are masked, and skips short and ordinary words', () => {
+    const reg = register('Lehmann', 'Ott');
+    reg.addOrg('Helix Logistik GmbH', ['Helix'], 'GmbH', 'field', 0.95);
+    reg.addOrg('Abc Daten AG', ['Abc'], 'AG', 'field', 0.95);
+    const text = utf8('Lehmann, Ott, Helix, Abc');
+    expect(rawSweep(text, reg, groups).map((l) => l.text)).toEqual(['Lehmann', 'Helix']);
+    expect(rawSweep(text, reg, { ...none, person: true }).map((l) => l.text)).toEqual(['Lehmann']);
+    expect(rawSweep(text, reg, { ...none, org: true }).map((l) => l.text)).toEqual(['Helix']);
+  });
+
+  it('finds an ID alone, not inside a longer number', () => {
+    const reg = register();
+    reg.addLiteral('id', 'AB-471100', 'x');
+    expect(rawSweep(utf8('Akte AB-471100 und AB-4711009'), reg, groups).map((l) => l.text)).toEqual(['AB-471100']);
+  });
+
+  it('opens a ZIP attached to an Outlook file, and reports RTF it cannot open', async () => {
+    const { writeCfb } = await import('./formats/msg/cfb-write.ts');
+    const zip = zipSync({ 'a.txt': utf8('von Lehmann') });
+    const msg = writeCfb([
+      { path: '__attach_version1.0_#00000000/__substg1.0_37010102', type: 'stream', content: zip },
+      { path: '__substg1.0_10090102', type: 'stream', content: new Uint8Array(20).fill(1) },
+    ]);
+    const hits = rawSweep(msg, register('Lehmann'), groups);
+    expect(hits.filter((l) => !l.unchecked).map((l) => l.part)).toEqual(['/Root Entry/__attach_version1.0_#00000000/__substg1.0_37010102/a.txt']);
+    expect(hits.filter((l) => l.unchecked).map((l) => l.part)).toEqual(['/Root Entry/__substg1.0_10090102']);
+  });
+
+  it('reports a file nested too deeply, and stops after twenty leaks', () => {
+    let z: Uint8Array = utf8('Lehmann');
+    for (let k = 0; k < 8; k++) z = zipSync({ [`z${k}.zip`]: z });
+    expect(rawSweep(z, register('Lehmann'), groups).filter((l) => l.unchecked).map((l) => l.unchecked)).toEqual(['nested too deeply']);
+    expect(rawSweep(utf8('Lehmann\n'.repeat(40)), register('Lehmann'), groups)).toHaveLength(21);
   });
 });

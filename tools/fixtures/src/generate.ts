@@ -5,7 +5,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { zipSync } from 'fflate';
 import { buildCast, loadPools, scramblePools, translit, type Cast, type Person } from './cast.ts';
-import { writeDocx, writePdf, writePng, writePptx, writeXlsx, type DocxBlock, type SheetSpec } from './office.ts';
+import { winAnsiSafe, writeDocx, writePdf, writePng, writePptx, writeXlsx, type DocxBlock, type SheetSpec } from './office.ts';
 import { Rng } from './rng.ts';
 import {
   accountId,
@@ -76,7 +76,7 @@ class Corpus {
     f.path = path;
     if (f.format === 'pdf') {
       // Helvetica/WinAnsi cannot draw every character; record the value as it was drawn.
-      for (const p of f.planted) p.value = winAnsi(p.value);
+      for (const p of f.planted) p.value = winAnsiSafe(p.value);
     }
     // Values that ended up in the file name (mail subjects, contract parties) also count as file-name plantings.
     const base = path.split('/').pop() ?? path;
@@ -90,10 +90,6 @@ class Corpus {
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, bytes);
   }
-}
-
-function winAnsi(s: string): string {
-  return s.replace(/[„“]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—]/g, '-').replace(/→/g, '->').replace(/[^\x20-\x7e -ÿ€\n]/g, '?');
 }
 
 const enc = new TextEncoder();

@@ -373,6 +373,38 @@ describe('pdfHandler', () => {
     expect(text.match(/Jan/g)).toHaveLength(2);
   });
 
+  it('skips a page whose font maps its glyphs to no letters, which no rule could read', async () => {
+    const doc = new mu.PDFDocument();
+    const glyph = () => doc.addStream('600 0 0 0 500 700 d1 0 0 500 700 re f', {});
+    const chars = [...new Set('Mustermann')];
+    const t3 = doc.addObject({
+      Type: 'Font',
+      Subtype: 'Type3',
+      FontBBox: [0, 0, 600, 700],
+      FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
+      CharProcs: Object.fromEntries(chars.map((c) => [`g${c.charCodeAt(0)}`, glyph()])),
+      Encoding: { Type: 'Encoding', Differences: chars.flatMap((c) => [c.charCodeAt(0), `g${c.charCodeAt(0)}`]) },
+      FirstChar: 32,
+      LastChar: 126,
+      Widths: Array.from({ length: 95 }, () => 600),
+      Resources: {},
+    });
+    doc.insertPage(-1, doc.addPage([0, 0, 595, 842], 0, doc.addObject({ Font: { T3: t3 } }), 'BT /T3 12 Tf 72 720 Td (Mustermann) Tj ET'));
+    const input = save(doc);
+    doc.destroy();
+    await expect(collectSegments(pdfHandler, input)).rejects.toMatchObject({ name: 'SkipFileError', reason: 'scanned' });
+  });
+
+  it('skips text it cannot remove, such as a name in ActualText, with a reason', async () => {
+    const doc = new mu.PDFDocument();
+    const helv = doc.addSimpleFont(new mu.Font('Helvetica'), 'Latin');
+    const content = '/Span <</ActualText (Max Mustermann)>> BDC BT /F1 11 Tf 72 700 Td (Max Mustermann) Tj ET EMC\nBT /F1 11 Tf 72 650 Td (Hallo) Tj ET';
+    doc.insertPage(-1, doc.addPage([0, 0, 595, 842], 0, doc.addObject({ Font: { F1: helv } }), content));
+    const input = save(doc);
+    doc.destroy();
+    await expect(rewriteWith(pdfHandler, input, MAP)).rejects.toBeInstanceOf(SkipFileError);
+  });
+
   it("keeps line positions when lines use TD leading with the ' and \" operators", async () => {
     const doc = new mu.PDFDocument();
     const helv = doc.addSimpleFont(new mu.Font('Helvetica'), 'Latin');

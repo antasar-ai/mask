@@ -17,7 +17,7 @@ import {
   type NerModel,
   type RestoreData,
 } from '@antasar/mask-core';
-import { unzipSync, Zip, ZipPassThrough } from 'fflate';
+import { Zip, ZipPassThrough } from 'fflate';
 import { loadHandlers } from './handlers.ts';
 import { modelFiles, type ModelDtype } from '@antasar/mask-model/files';
 import type { PiiModel } from '@antasar/mask-model';
@@ -40,13 +40,21 @@ let writing: { stopped: boolean; done: Promise<unknown> } = { stopped: false, do
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-async function setup() {
-  if (lexicon) return;
-  post({ type: 'progress', phase: 'data', done: 0, total: 1 });
-  const texts = await Promise.all(LEXICON_FILES.map((f) => fetch(`${BASE}data/${f}`).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`${f}: ${r.status}`))))));
-  lexiconFiles = Object.fromEntries(LEXICON_FILES.map((f, i) => [f, texts[i]!])) as LexiconFiles;
-  lexicon = new Lexicon(parseLexiconFiles(lexiconFiles));
-  registry = new HandlerRegistry(await loadHandlers());
+let setupOnce: Promise<void> | undefined;
+/** Loads the word lists and the handlers once; a set up that failed on the way is tried again from the start. */
+function setup(): Promise<void> {
+  if (setupOnce) return setupOnce;
+  setupOnce = (async () => {
+    post({ type: 'progress', phase: 'data', done: 0, total: 1 });
+    const texts = await Promise.all(LEXICON_FILES.map((f) => fetch(`${BASE}data/${f}`).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`${f}: ${r.status}`))))));
+    const files = Object.fromEntries(LEXICON_FILES.map((f, i) => [f, texts[i]!])) as LexiconFiles;
+    const handlers = await loadHandlers();
+    lexiconFiles = files;
+    lexicon = new Lexicon(parseLexiconFiles(files));
+    registry = new HandlerRegistry(handlers);
+  })();
+  setupOnce.catch(() => (setupOnce = undefined));
+  return setupOnce;
 }
 
 /** The system check: both ways to run the model, the graphics card, and the space left. Nothing is downloaded. */
@@ -139,18 +147,24 @@ const SELF_TEST = 'Hallo Frau Okonkwo, bitte mit Jürgen Weiß die Freigabe abst
 function start(device: Device): Promise<PiiModel> {
   return new Promise<PiiModel>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // once given up on, a model that still arrives is closed: it would hold its memory unused
+    let settled = false;
     const alive = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => reject(new Error(`It did not start within ${STALL_MS / 1000} seconds.`)), STALL_MS);
+      timer = setTimeout(() => ((settled = true), reject(new Error(`It did not start within ${STALL_MS / 1000} seconds.`))), STALL_MS);
     };
     const files = new Map<string, { loaded: number; total: number }>();
+    let shown = 0;
     const onLoad = (p: { status: string; file?: string; loaded?: number; total?: number }) => {
-      if (p.status !== 'progress' || !p.file) return;
+      if (settled || p.status !== 'progress' || !p.file) return;
       alive();
       files.set(p.file, { loaded: p.loaded ?? 0, total: p.total ?? 0 });
       let loaded = 0;
       let total = 0;
       for (const f of files.values()) (loaded += f.loaded), (total += f.total);
+      // the download reports every few kilobytes: the page needs a few a second, and the end
+      if (loaded < total && Date.now() - shown < 100) return;
+      shown = Date.now();
       post({ type: 'progress', phase: 'model', done: loaded, total });
     };
     const wasmPaths = { mjs: `${RUNTIME}.mjs`, wasm: `${RUNTIME}.wasm` };
@@ -170,7 +184,15 @@ function start(device: Device): Promise<PiiModel> {
         await m.dispose();
         throw new Error('The graphics card gave wrong results on a test sentence.');
       })
-      .then((m) => (post({ type: 'progress', phase: 'prepare', done: 1, total: 1 }), resolve(m)), reject)
+      .then(
+        (m) => {
+          if (settled) return void m.dispose().catch(() => undefined);
+          settled = true;
+          post({ type: 'progress', phase: 'prepare', done: 1, total: 1 });
+          resolve(m);
+        },
+        (e) => ((settled = true), reject(e)),
+      )
       .finally(() => clearTimeout(timer));
   });
 }
@@ -190,7 +212,9 @@ function loadModel(want: Device): Promise<Loaded> {
     try {
       return { ner: await start('gpu'), device: 'gpu' };
     } catch (e) {
-      return { ner: await start('cpu'), device: 'cpu', gpuError: message(e) };
+      // the processor failing too would hide why the card failed: both are told
+      const ner = await start('cpu').catch((c: unknown) => Promise.reject(new Error(`On the graphics card: ${message(e)} On the processor: ${message(c)}`)));
+      return { ner, device: 'cpu', gpuError: message(e) };
     }
   })();
   model = { want, ready };
@@ -206,15 +230,28 @@ function suggested(p?: string): string | undefined {
   return s && /^[A-Z0-9]{16}$/.test(s) ? s.match(/.{4}/g)!.join('-') : undefined;
 }
 
-/** Opens a key file. Anything that is not one says so, in the words explain() knows. */
-async function readKey(k: KeyInput): Promise<RestoreData> {
+/** The key file opened last: opening one runs its password through PBKDF2, which takes a moment each time. */
+let lastKey: { bytes: Uint8Array; password?: string; data: Promise<RestoreData> } | undefined;
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+function readKey(k: KeyInput): Promise<RestoreData> {
   const bytes = new Uint8Array(k.bytes);
+  if (lastKey && lastKey.password === k.password && sameBytes(lastKey.bytes, bytes)) return lastKey.data;
+  const data = openKey(bytes, k.password);
+  const entry = { bytes, password: k.password, data };
+  lastKey = entry;
+  data.catch(() => lastKey === entry && (lastKey = undefined));
+  return data;
+}
+
+/** Opens a key file. Anything that is not one says so, in the words explain() knows. */
+async function openKey(bytes: Uint8Array, password?: string): Promise<RestoreData> {
   try {
-    return await readRestoreFile(bytes, k.password || undefined);
+    return await readRestoreFile(bytes, password || undefined);
   } catch (e) {
     const m = message(e);
-    const alt = suggested(k.password);
-    if (/Wrong password/.test(m) && alt && alt !== k.password) return readRestoreFile(bytes, alt);
+    const alt = suggested(password);
+    if (/Wrong password/.test(m) && alt && alt !== password) return readRestoreFile(bytes, alt);
     if (/Wrong password|needs its password/.test(m)) throw e;
     throw new Error('Not a restore file');
   }
@@ -226,8 +263,6 @@ async function previousJob(k?: KeyInput) {
   return { previous: data.entries, previousSeed: data.seed };
 }
 
-const OFFICE = /\.(docx|docm|dotx|xlsx|xlsm|pptx|pptm|ppsx|potx)$/i;
-const MEDIA_PART = /(^|\/)media\/[^/]+\.(png|jpe?g|gif|bmp|tiff?|webp|emf|wmf|emz|wmz|heic)$/i;
 const enc = new TextEncoder();
 const PDF_IMAGE = [enc.encode('/Subtype/Image'), enc.encode('/Subtype /Image')];
 
@@ -241,30 +276,30 @@ function contains(hay: Uint8Array, needle: Uint8Array): boolean {
 }
 
 /**
- * Pictures inside a file, which nobody checks: mails and ZIP files report them; an Office file keeps them
- * under media/ in its package (its directory is listed, nothing unpacked); a PDF names each picture
- * /Subtype/Image in plain text, as picture streams are never compressed into object streams.
+ * Pictures inside a file, which nobody checks: mail, ZIP and Office handlers report them; a PDF names each
+ * picture /Subtype/Image in plain text, as picture streams are never compressed into object streams.
  */
 function hasPictures(path: string, bytes: Uint8Array, codes: string[]): boolean {
   if (codes.some((c) => c === 'image-not-checked' || c === 'not-checked')) return true;
-  if (/\.pdf$/i.test(path)) return PDF_IMAGE.some((n) => contains(bytes, n));
-  if (!OFFICE.test(path)) return false;
-  let found = false;
-  try {
-    unzipSync(bytes, { filter: (f) => ((found ||= MEDIA_PART.test(f.name)), false) });
-  } catch {
-    /* the scan reports a damaged file */
-  }
-  return found;
+  return /\.pdf$/i.test(path) && PDF_IMAGE.some((n) => contains(bytes, n));
 }
 
-async function scan(files: InputFile[], options: Partial<JobOptions>, device: Device, previous?: KeyInput): Promise<ModelUse & { pictures: string[] }> {
+type Scanned = ModelUse & { pictures: string[]; job: MaskJob };
+/** The scan in progress: a later one waits for it, so two scans never fill the same job. */
+let scanning: Promise<unknown> = Promise.resolve();
+
+function scan(files: InputFile[], options: Partial<JobOptions>, device: Device, previous?: KeyInput): Promise<Scanned> {
+  const run = scanning.catch(() => undefined).then(() => scanOnce(files, options, device, previous));
+  scanning = run;
+  return run;
+}
+
+async function scanOnce(files: InputFile[], options: Partial<JobOptions>, device: Device, previous?: KeyInput): Promise<Scanned> {
   await setup();
   // the model loads while the files are read
   const starting = options.detection === 'basic' ? undefined : loadModel(device);
   starting?.catch(() => undefined);
-  inputs = new Map(files.map((f) => [f.path, f]));
-  job = new MaskJob(lexicon!, registry!, { ...options, ...(await previousJob(previous)) });
+  const j = new MaskJob(lexicon!, registry!, { ...options, ...(await previousJob(previous)) });
   const pictures: string[] = [];
   let last = 0;
   for (let i = 0; i < files.length; i++) {
@@ -272,11 +307,11 @@ async function scan(files: InputFile[], options: Partial<JobOptions>, device: De
     if (Date.now() - last > 100) (last = Date.now()), post({ type: 'progress', phase: 'read', done: i, total: files.length, detail: f.path });
     let bytes: Uint8Array | undefined;
     try {
-      const r = await job.scanFile({ ...jobFile(f), read: async () => (bytes = new Uint8Array(await f.file.arrayBuffer())) });
+      const r = await j.scanFile({ path: f.path, size: f.file.size, read: async () => (bytes = new Uint8Array(await f.file.arrayBuffer())) });
       if (bytes && r.status === 'scanned' && hasPictures(f.path, bytes, r.issues.map((x) => x.code))) pictures.push(f.path);
     } catch (e) {
       // a file that vanished or cannot be read is left out; the others go on
-      job.files.set(f.path, { path: f.path, status: 'skipped', reason: 'error', detail: message(e), issues: [] });
+      j.files.set(f.path, { path: f.path, status: 'skipped', reason: 'error', detail: message(e), issues: [] });
     }
   }
   post({ type: 'progress', phase: 'read', done: files.length, total: files.length });
@@ -292,21 +327,26 @@ async function scan(files: InputFile[], options: Partial<JobOptions>, device: De
   }
   const detect = (done: number, total: number) => post({ type: 'progress', phase: 'detect', done, total });
   try {
-    await job.classify(ner, detect);
+    await j.classify(ner, detect);
   } catch (e) {
     if (!ner) throw e;
     (modelError = message(e)), (ner = undefined);
-    await job.classify(undefined, detect);
+    await j.classify(undefined, detect);
   }
-  return { usedModel: !!ner, modelError, device: ner ? loaded?.device : undefined, gpuError: loaded?.gpuError, pictures };
+  // the check and the save work on the scan that finished last
+  job = j;
+  inputs = new Map(files.map((f) => [f.path, f]));
+  return { usedModel: !!ner, modelError, device: ner ? loaded?.device : undefined, gpuError: loaded?.gpuError, pictures, job: j };
 }
 
-/** Where the ZIP goes: a file in the origin's private storage, written piece by piece, so size is not limited by memory. */
-async function zipSink(): Promise<{ push(chunk: Uint8Array): void; close(): Promise<{ zipFile?: string; zip?: ArrayBuffer }>; abort(): Promise<void> }> {
+/**
+ * Where the ZIP goes: a file in the origin's private storage, written piece by piece, so size is not limited by memory.
+ * The page names it and holds a Web Lock of that name for as long as the ZIP may be written or downloaded.
+ */
+async function zipSink(name = `masked-${Date.now()}.zip`): Promise<{ push(chunk: Uint8Array): void; close(): Promise<{ zipFile?: string; zip?: Blob }>; abort(): Promise<void> }> {
   try {
     const root = await navigator.storage.getDirectory();
     await forget(root);
-    const name = `masked-${Date.now()}.zip`;
     const handle = await (await root.getFileHandle(name, { create: true })).createSyncAccessHandle();
     let at = 0;
     // each file gives three chunks (header, data, descriptor): small ones are joined into blocks of
@@ -335,21 +375,26 @@ async function zipSink(): Promise<{ push(chunk: Uint8Array): void; close(): Prom
     };
   } catch {
     const chunks: Uint8Array[] = [];
-    return { push: (c) => void chunks.push(c), close: async () => ({ zip: await new Blob(chunks as BlobPart[]).arrayBuffer() }), abort: async () => undefined };
+    // the Blob goes to the page as it is: reading it into one buffer would copy the whole ZIP again
+    return { push: (c) => void chunks.push(c), close: async () => ({ zip: new Blob(chunks as BlobPart[], { type: 'application/zip' }) }), abort: async () => undefined };
   }
 }
 
 /**
- * Deletes masked ZIPs from the private storage: the one named, or, with none named, those older than an hour:
- * what a closed tab left behind. A younger one may belong to another tab whose download still reads it.
+ * Deletes masked ZIPs from the private storage: the one named, or, with none named, every one whose lock no tab
+ * holds: what a closed tab or a stopped worker left behind. A held one is being written or downloaded.
  */
 async function forget(root?: FileSystemDirectoryHandle, name?: string) {
   try {
-    root ??= await navigator.storage.getDirectory();
-    for await (const [n, h] of (root as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+    const dir = (root ??= await navigator.storage.getDirectory());
+    for await (const [n, h] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
       if (!n.startsWith('masked-') || (name && n !== name)) continue;
-      if (!name && Date.now() - (await (h as FileSystemFileHandle).getFile()).lastModified < 3_600_000) continue;
-      await root.removeEntry(n).catch(() => undefined);
+      const remove = () => dir.removeEntry(n).catch(() => undefined);
+      if (name) await remove();
+      // the lock is taken while deleting: a tab cannot start on the ZIP meanwhile
+      else if (navigator.locks) await navigator.locks.request(n, { ifAvailable: true }, (lock) => lock && remove());
+      // without Web Locks, only one an hour old is surely left behind
+      else if (Date.now() - (await (h as FileSystemFileHandle).getFile()).lastModified > 3_600_000) await remove();
     }
   } catch {
     /* no private storage */
@@ -362,7 +407,7 @@ class Stopped extends Error {
     super('Stopped');
   }
 }
-async function write(out: FileSystemDirectoryHandle | undefined, restore: boolean, password?: string, writers?: number): Promise<FromWorker> {
+async function write(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, password?: string, writers?: number): Promise<FromWorker> {
   // one write at a time: Cancel then Save again waits for the stopped write to end
   const before = writing.done;
   const me: typeof writing = { stopped: false, done: before };
@@ -370,19 +415,20 @@ async function write(out: FileSystemDirectoryHandle | undefined, restore: boolea
   const check = () => {
     if (me.stopped) throw new Stopped();
   };
-  me.done = before.catch(() => undefined).then(() => writeOnce(out, restore, password, writers, check));
+  me.done = before.catch(() => undefined).then(() => writeOnce(out, zipName, restore, password, writers, check));
   return me.done as Promise<FromWorker>;
 }
 
-async function writeOnce(out: FileSystemDirectoryHandle | undefined, restore: boolean, password: string | undefined, writers: number | undefined, check: () => void): Promise<FromWorker> {
+async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, password: string | undefined, writers: number | undefined, check: () => void): Promise<FromWorker> {
   const j = job!;
   j.skipQuestions();
   check();
-  const sink = out ? undefined : await zipSink();
+  const sink = out ? undefined : await zipSink(zipName);
+  const dirs = new Map<string, Promise<FileSystemDirectoryHandle>>();
   let zipError: unknown;
   const zip = sink && new Zip((err, data) => (err ? (zipError = err) : sink.push(data)));
   const save = async (r: { path: string; bytes: Uint8Array }) => {
-    if (out) return saveTo(out, r.path, r.bytes);
+    if (out) return saveTo(out, dirs, r.path, r.bytes);
     const entry = new ZipPassThrough(r.path);
     zip!.add(entry);
     entry.push(r.bytes, true);
@@ -406,7 +452,7 @@ async function writeOnce(out: FileSystemDirectoryHandle | undefined, restore: bo
       }
     }
     post({ type: 'progress', phase: 'write', done: list.length, total: list.length });
-    let result: { zipFile?: string; zip?: ArrayBuffer } = {};
+    let result: { zipFile?: string; zip?: Blob } = {};
     const restoreBytes = restore ? (await writeRestoreFile(j.restoreData(), password || undefined)).slice().buffer : undefined;
     // a stop that came while the key was made still means nothing is saved
     check();
@@ -551,13 +597,27 @@ async function writeParallel(j: MaskJob, list: InputFile[], k: number, save: (r:
   }
 }
 
-async function saveTo(root: FileSystemDirectoryHandle, path: string, bytes: Uint8Array) {
+/** Writes one file below root. dirs keeps each folder opened so far, by its path: a folder of many files is opened once. */
+async function saveTo(root: FileSystemDirectoryHandle, dirs: Map<string, Promise<FileSystemDirectoryHandle>>, path: string, bytes: Uint8Array) {
   const parts = path.split('/');
-  let dir = root;
-  for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create: true });
-  const w = await (await dir.getFileHandle(parts[parts.length - 1]!, { create: true })).createWritable();
-  await w.write(bytes as unknown as BufferSource);
-  await w.close();
+  let dir = Promise.resolve(root);
+  let at = '';
+  for (const p of parts.slice(0, -1)) {
+    at += `${p}/`;
+    const parent = dir;
+    let next = dirs.get(at);
+    if (!next) dirs.set(at, (next = parent.then((d) => d.getDirectoryHandle(p, { create: true }))));
+    dir = next;
+  }
+  const w = await (await (await dir).getFileHandle(parts[parts.length - 1]!, { create: true })).createWritable();
+  try {
+    await w.write(bytes as unknown as BufferSource);
+    await w.close();
+  } catch (e) {
+    // a write that is not closed leaves its temporary file behind: abort removes it
+    await w.abort().catch(() => undefined);
+    throw e;
+  }
 }
 
 /** Puts real names back: from a key file, or from this tab's job. */
@@ -591,7 +651,6 @@ self.addEventListener('securitypolicyviolation', (ev) => {
   post({ type: 'error', message: `Blocked by the page's security policy: ${e.blockedURI} (${e.violatedDirective})` });
 });
 self.addEventListener('unhandledrejection', (e) => post({ type: 'error', message: message((e as PromiseRejectionEvent).reason) }));
-self.addEventListener('error', (e) => post({ type: 'error', message: (e as ErrorEvent).message }));
 
 async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Transferable[] }> {
   const entries = (): FromWorker => ({ type: 'entries', entries: job!.entries(), overview: job!.overview() });
@@ -599,9 +658,9 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
     case 'probe':
       return { reply: await probe() };
     case 'scan': {
-      const r = await scan(m.files, m.options, m.device, m.previous);
-      const files = [...job!.files.values()];
-      return { reply: { type: 'scanned', summary: job!.summary(), questions: job!.questions(), skipped: files.filter((f) => f.status === 'skipped'), overview: job!.overview(), ...r } };
+      const { job: j, ...r } = await scan(m.files, m.options, m.device, m.previous);
+      const files = [...j.files.values()];
+      return { reply: { type: 'scanned', summary: j.summary(), questions: j.questions(), skipped: files.filter((f) => f.status === 'skipped'), overview: j.overview(), ...r } };
     }
     case 'decide':
       job!.answer(m.key, m.decision);
@@ -617,8 +676,8 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
       return { reply: { type: 'preview', path: m.path, ...(await job.preview(jobFile(f))) } };
     }
     case 'write': {
-      const reply = await write(m.out, m.restore, m.restorePassword, m.writers);
-      return { reply, transfer: [reply.type === 'written' && reply.zip, reply.type === 'written' && reply.restore].filter((b): b is ArrayBuffer => !!b) };
+      const reply = await write(m.out, m.zip, m.restore, m.restorePassword, m.writers);
+      return { reply, transfer: reply.type === 'written' && reply.restore ? [reply.restore] : [] };
     }
     case 'stop':
       writing.stopped = true;
@@ -634,11 +693,11 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
     }
     case 'paste': {
       const file = new File([m.text], 'pasted.txt', { type: 'text/plain' });
-      const r = await scan([{ path: 'pasted.txt', file }], m.options, m.device);
+      const { job: j, ...r } = await scan([{ path: 'pasted.txt', file }], m.options, m.device);
       const added = m.add.map(add);
-      job!.skipQuestions();
-      const edits = job!.getMasker().edits(m.text, job!.options.markStandIns);
-      return { reply: { type: 'pasted', text: m.text, edits, overview: job!.overview(), added, usedModel: r.usedModel, modelError: r.modelError, device: r.device, gpuError: r.gpuError } };
+      j.skipQuestions();
+      const edits = j.getMasker().edits(m.text, j.options.markStandIns);
+      return { reply: { type: 'pasted', edits, overview: j.overview(), added, usedModel: r.usedModel, modelError: r.modelError, device: r.device, gpuError: r.gpuError } };
     }
     case 'key':
       try {
@@ -648,7 +707,7 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
         return { reply: { type: 'key', state: /needs its password/.test(s) ? 'locked' : /Wrong password/.test(s) ? 'wrong' : 'invalid' } };
       }
     case 'unmask':
-      return { reply: { type: 'unmasked', text: m.text, edits: (await restorer(m.key)).edits(m.text) } };
+      return { reply: { type: 'unmasked', edits: (await restorer(m.key)).edits(m.text) } };
     case 'unmask-file': {
       await setup();
       const r = await restorer(m.key);

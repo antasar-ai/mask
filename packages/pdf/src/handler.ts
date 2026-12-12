@@ -118,6 +118,42 @@ function resourceLoop(res: Mupdf.PDFObject, path: Set<number>, done: Set<number>
   return false;
 }
 
+// glyph names a reader can turn into letters: standard names, uniXXXX, uXXXX[XX], afiiNNNNN
+const READABLE_GLYPH = /^(?:[A-Za-z]+(?:_[A-Za-z]+)*|uni(?:[0-9A-F]{4})+|u[0-9A-F]{4,6}|afii\d+|\.notdef)(?:\.\w+)?$/;
+
+/**
+ * A simple or Type3 font without ToUnicode whose Differences use made-up glyph names (g77, cid12): its text reads
+ * as other letters, so no name in it can be found. Fonts in form objects count too.
+ */
+function unreadableFont(res: Mupdf.PDFObject, done: Set<number>): string | undefined {
+  if (!res.isDictionary()) return undefined;
+  let found: string | undefined;
+  const fonts = res.get('Font');
+  if (fonts.isDictionary()) {
+    fonts.forEach((f, key) => {
+      if (found || !f.isDictionary() || f.get('Subtype').asName() === 'Type0' || f.get('ToUnicode').isStream()) return;
+      const diff = f.get('Encoding').isDictionary() ? f.get('Encoding').get('Differences') : undefined;
+      if (!diff?.isArray()) return;
+      for (let k = 0; k < diff.length; k++) {
+        const g = diff.get(k);
+        if (g.isName() && !READABLE_GLYPH.test(g.asName())) {
+          found = String(key);
+          return;
+        }
+      }
+    });
+  }
+  const xobjects = res.get('XObject');
+  if (!found && xobjects.isDictionary()) {
+    xobjects.forEach((x) => {
+      if (found || !x.isIndirect() || done.has(x.asIndirect())) return;
+      done.add(x.asIndirect());
+      found = unreadableFont(x.get('Resources'), done);
+    });
+  }
+  return found;
+}
+
 /** Makes every optional-content layer visible so hidden text is found too; returns the restore step. */
 function showAllLayers(doc: Mupdf.PDFDocument): () => void {
   const n = doc.countLayers();
@@ -167,13 +203,23 @@ async function run(mu: MuPDF, doc: Mupdf.PDFDocument, ctx: HandlerContext): Prom
       if (resourceLoop(page.getObject().getInheritable('Resources'), new Set(), new Set())) {
         throw new SkipFileError('corrupt', `Page ${pageNo} has form objects that contain themselves`);
       }
+      const font = unreadableFont(page.getObject().getInheritable('Resources'), new Set());
+      if (font) throw new SkipFileError('scanned', `Page ${pageNo} uses font ${font}, whose letters cannot be read`);
       const text = pageText(mu, page);
       chars += text.chars;
       images += text.images;
       if (text.chars === 0 && text.images > 0) noText.push(pageNo);
       const edits = blockEdits(ctx, text.blocks, pageNo);
       if (edits.length > 0) {
-        const r = editPage(mu, doc, page, text, edits, fonts);
+        let r: ReturnType<typeof editPage>;
+        try {
+          r = editPage(mu, doc, page, text, edits, fonts);
+        } catch (e) {
+          // text that redaction cannot take out in place (ActualText, odd operators) is a reason, not a crash;
+          // engine failures (WebAssembly errors, mupdf's own) still drop the engine
+          if (!(e instanceof Error) || e.constructor !== Error) throw e;
+          throw new SkipFileError('unsupported', `Page ${pageNo}: ${(e as Error).message}`);
+        }
         if (r.drawn.length) drawn.set(pageNo, r.drawn);
         collateral += r.collateral;
         shifted += r.shifted;

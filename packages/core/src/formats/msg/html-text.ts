@@ -75,7 +75,10 @@ export function rewriteHtml(html: string, opts: HtmlRewriteOptions): string | un
   let nComment = 0;
   let pre = 0;
   let inTitle = false;
-  let skip = 0; // inside <script>/<style>/<xml> content we do not segment
+  let skip = 0; // inside <script>/<style> content we do not segment
+  // Word's <xml> block: each element's text is a property of its own (o:Author, o:LastAuthor)
+  let xml = 0;
+  let xmlField = '';
 
   const ctxBase = (kind: SegmentContext['kind'], field?: string): SegmentContext => {
     const c: SegmentContext = { kind };
@@ -88,7 +91,7 @@ export function rewriteHtml(html: string, opts: HtmlRewriteOptions): string | un
     const trimmed = block.trim();
     for (const b of trimmed.text ? [trimmed] : []) {
       const loc = `${opts.loc}#p${nBlock++}`;
-      const edits = opts.rewrite({ text: b.text, loc, ctx: ctxBase(blockKind) });
+      const edits = opts.rewrite({ text: b.text, loc, ctx: ctxBase(blockKind, blockKind === 'metadata' ? xmlField : undefined) });
       if (edits && edits.length) {
         for (const [node, list] of nodeEdits(b, edits)) {
           const cur = textEdits.get(node);
@@ -98,7 +101,7 @@ export function rewriteHtml(html: string, opts: HtmlRewriteOptions): string | un
       }
     }
     block = new TextMap();
-    blockKind = inTitle ? 'subject' : 'paragraph';
+    blockKind = xml > 0 ? 'metadata' : inTitle ? 'subject' : 'paragraph';
   };
 
   tokens.forEach((t, idx) => {
@@ -140,7 +143,7 @@ export function rewriteHtml(html: string, opts: HtmlRewriteOptions): string | un
     }
     if (t.type === 'comment') {
       const inner = t.raw.slice(4, t.raw.endsWith('-->') ? -3 : undefined);
-      if (skip === 0 && !inner.startsWith('[') && inner.indexOf('<') < 0 && /\p{L}{2}/u.test(inner)) {
+      if (skip === 0 && !inner.startsWith('[') && /\p{L}{2}/u.test(inner)) {
         const loc = `${opts.loc}#c${nComment++}`;
         const lead = inner.length - inner.trimStart().length;
         const edits = opts.rewrite({ text: inner.trim(), loc, ctx: ctxBase('text', 'comment') });
@@ -158,11 +161,16 @@ export function rewriteHtml(html: string, opts: HtmlRewriteOptions): string | un
     if (t.type !== 'open' && t.type !== 'selfclose' && t.type !== 'close') return;
     const name = t.name!;
     const close = t.type === 'close';
-    if (name === 'script' || name === 'style' || name === 'xml') {
+    if (name === 'script' || name === 'style') {
       if (close) skip = Math.max(0, skip - 1);
       else if (!t.raw.endsWith('/>')) skip++;
-      if (name === 'xml') flush();
       return;
+    }
+    if (name === 'xml' || xml > 0) {
+      if (name === 'xml' && !t.raw.endsWith('/>')) xml = Math.max(0, xml + (close ? -1 : 1));
+      xmlField = name.slice(name.indexOf(':') + 1);
+      flush();
+      if (name === 'xml' || close || skip > 0) return;
     }
     if (name === 'br') {
       if (skip === 0) block.addVirtual('\n');
@@ -187,7 +195,7 @@ export function rewriteHtml(html: string, opts: HtmlRewriteOptions): string | un
       let take = false;
       if (a.name === 'href') take = !/^\s*(#|cid:|javascript:|data:)/i.test(rawVal) && rawVal.trim() !== '';
       else if (a.name === 'src' || a.name === 'background' || a.name === 'action') take = /^\s*(https?:|mailto:|file:|\\\\)/i.test(rawVal);
-      else if (a.name === 'alt' || a.name === 'title') take = /\S/.test(rawVal);
+      else if (a.name === 'alt' || a.name === 'title' || /^[a-z]+:(?:title|alt)$/.test(a.name)) take = /\S/.test(rawVal);
       else if (a.name === 'content' && META_TEXT.has(metaName)) take = /\S/.test(rawVal);
       if (!take) continue;
       const dec = decodeHtml(rawVal);

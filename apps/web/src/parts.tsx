@@ -518,7 +518,29 @@ async function filesFromHandle(dir: FileSystemDirectoryHandle): Promise<InputFil
     }
   };
   await walk(dir, `${dir.name}/`);
-  return out.sort((a, b) => a.path.localeCompare(b.path));
+  return out;
+}
+
+/**
+ * The files sorted by path, so the copy comes out the same however they were picked; a second file of the same
+ * path (files dragged from search results can share one) gets " (2)" before its extension, as it would drop out of the copy.
+ */
+export function distinctFiles(files: InputFile[]): InputFile[] {
+  const byPath = (a: InputFile, b: InputFile) => a.path.localeCompare(b.path);
+  const taken = new Set(files.map((f) => f.path));
+  const seen = new Set<string>();
+  const out = files.map((f) => {
+    if (!seen.has(f.path)) return seen.add(f.path), f;
+    const slash = f.path.lastIndexOf('/');
+    const dot = f.path.lastIndexOf('.');
+    const [stem, ext] = dot > slash + 1 ? [f.path.slice(0, dot), f.path.slice(dot)] : [f.path, ''];
+    let n = 2;
+    while (taken.has(`${stem} (${n})${ext}`)) n++;
+    const path = `${stem} (${n})${ext}`;
+    taken.add(path);
+    return { ...f, path };
+  });
+  return out.sort(byPath);
 }
 
 /** Files and folders dropped on the page, with their paths. */

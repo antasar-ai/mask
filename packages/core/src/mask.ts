@@ -1,14 +1,14 @@
 // Pass 2: context-free replacement. Two global name maps, one company map, fixed rules for the rest.
 
-import { cueValue, fieldCue, trackerIdField } from './detect/cues.ts';
+import { cueValue, readField, trackerIdField } from './detect/fields.ts';
 import { isParticle, splitCamel } from './detect/names.ts';
 import { findPatterns, RESERVED_DOMAIN, splitEmail } from './detect/patterns.ts';
 import { monthsInDates } from './detect/scan.ts';
+import { REGARDS } from './detect/words.ts';
 import type { Lexicon } from './lexicon.ts';
 import { PLACEHOLDER_GROUP, type LiteralType, type NameToken, type PairEntry, type Register } from './register.ts';
 import { ABBREVIATIONS, amountEdits, asciiName, isReplyPrefix, MADE_UP, MADE_UP_RE, readsAsInitials, readsAsInitialsStrict, streetBase, streetVariants, STRICT_OK, withGenitive } from './mask-shapes.ts';
 import { Draw, hash, surnameHead } from './standins.ts';
-export { readsAsInitialsStrictForTest } from './mask-shapes.ts';
 import { leakMatcher, type SweepMatchers } from './sweep.ts';
 import { fold, Matcher, type Hit } from './text/matcher.ts';
 import { dropSpecial, matchCase, nameKey, spellings, stripDiacritics } from './text/normalize.ts';
@@ -52,8 +52,8 @@ const NEGATIVE_CUES = new Set([
 ]);
 
 const MONTHS = new Set(['january', 'march', 'april', 'may', 'june', 'july', 'august', 'januar', 'märz', 'mai', 'juni', 'juli']);
-const MONTH_CUES = new Set(['in', 'im', 'of', 'since', 'seit', 'bis', 'until', 'by', 'anfang', 'mitte', 'ende', 'early', 'mid', 'late', 'next', 'last', 'nächsten', 'letzten', 'kommenden']);
-const PHRASE_AFTER = new Set(['regards', 'wishes', 'practice', 'practices', 'case', 'effort', 'grüße', 'gruesse']);
+const MONTH_CUES = new Set(['in', 'im', 'of', 'since', 'seit', 'bis', 'until', 'by', 'anfang', 'mitte', 'ende', 'early', 'mid', 'late', 'next', 'last', 'nächsten', 'letzten', 'kommenden', 'before', 'after', 'from', 'vor', 'nach', 'ab']);
+const PHRASE_AFTER = new Set([...REGARDS, 'wishes', 'practice', 'practices', 'case', 'effort']);
 
 
 /** The group a stand-in belongs to, for the preview's colours. */
@@ -297,6 +297,9 @@ export class Masker {
         const f = this.firstMap.get(nameKey(p.first));
         const l = this.lastMap.get(nameKey(p.last));
         if (!f || !l) continue;
+        // "Wolf Sabine" in a file name next to Sabine Wolf in the text: one person, written surname first
+        const rev = this.reg.pairs.get(`${nameKey(p.last)}|${nameKey(p.first)}`);
+        if (rev && (rev.mentions > p.mentions || (rev.mentions === p.mentions && nameKey(rev.first) < nameKey(p.first)))) continue;
         const subFull = this.subSurname(p.lastFull) ?? l;
         const to = placeholder ? l : `${f} ${subFull}`;
         for (const fs of this.spellingsOf('first', p.first))
@@ -305,6 +308,8 @@ export class Masker {
             add([`${fs.charAt(0)}. ${ls}`], { kind: 'name', to: placeholder ? l : `${f.charAt(0)}. ${l}`, ambiguous: false });
             add([`${ls}, ${fs}`], { kind: 'name', to: placeholder ? l : `${l}, ${f}`, ambiguous: false });
             add([`${ls}, ${fs.charAt(0)}.`], { kind: 'name', to: placeholder ? l : `${l}, ${f.charAt(0)}.`, ambiguous: false });
+            // "Wolf Sabine - Statusbericht.md": surname first without a comma, as file names and lists write it
+            add([`${ls} ${fs}`], { kind: 'name', to: placeholder ? l : `${l} ${f}`, ambiguous: false });
           }
         // usernames from the whole surname: bmiddendorfhuels, mvanloon, eguelsoy, brittany.middendorf-huels
         const join = (x: string) => x.replace(/[\s'’-]+/g, '');
@@ -316,6 +321,8 @@ export class Masker {
             const a = fs.charAt(0).toLowerCase();
             add([`${a}${ls}`.toLowerCase()], { kind: 'name', to: placeholder ? l : `${fLower.charAt(0)}${subJoined}`, ambiguous: false });
             add([`${fs}${ls}`.toLowerCase()], { kind: 'name', to: placeholder ? l : `${fLower}${subJoined}`, ambiguous: false });
+            // @sabine.wolf, sabine_wolf: a login is no word, also where the surname alone is one
+            for (const sep of ['.', '_', '-']) add([`${fs}${sep}${ls}`.toLowerCase()], { kind: 'name', to: placeholder ? l : `${fLower}${sep}${subJoined}`, ambiguous: false });
           }
         }
         add([`${p.first} ${p.lastFull}`], { kind: 'name', to: placeholder ? l : to, ambiguous: false });
@@ -327,6 +334,9 @@ export class Masker {
       for (const t of this.reg.activeTokens('first')) {
         const to = this.firstMap.get(t.key);
         if (!to || to === t.text) continue;
+        // Wolf alone is the surname of Sabine Wolf when the job names it more often as a surname than as a first name
+        const asLast = this.reg.last.get(t.key);
+        if (asLast && asLast.decision !== 'keep' && asLast.mentions > t.mentions && this.lastMap.has(t.key)) continue;
         add(withGenitive(this.spellingsOf('first', t.text)), { kind: 'first', to, ambiguous: t.ambiguous });
       }
       // a company written exactly so wins over a derived spelling of a surname: Kahler IT AG and Anselm Kähler
@@ -459,7 +469,7 @@ export class Masker {
   private cellPlaceholder(text: string, kind: string, field: string | undefined): Edit | undefined {
     if (!field || (kind !== 'cell' && kind !== 'json-value' && kind !== 'attribute')) return undefined;
     const g = this.opts.groups;
-    const cue = fieldCue(field);
+    const cue = readField(field).cue;
     const type = cue && cueValue(cue, text) ? cue : kind === 'json-value' && trackerIdField(field, text) ? 'id' : undefined;
     if (!type || !g[PLACEHOLDER_GROUP[type]!]) return undefined;
     const start = text.length - text.trimStart().length;
@@ -613,24 +623,39 @@ export class Masker {
     if (known(/^\s*(?:\/|&|\+|,|und|and)\s*(\p{Lu}[\p{L}\p{M}-]+)/u.exec(text.slice(h.end, h.end + 40))?.[1])) return true;
     if (known(/(\p{Lu}[\p{L}\p{M}-]+)\s*(?:\/|&|\+|,|und|and)\s*$/u.exec(before)?.[1])) return true;
     if (/(?:^|\s)1:1\s*$/.test(before)) return true;
-    const m = /([\p{L}\p{N}]+)[\s ]*$/u.exec(before);
-    if (!m) return true;
-    const prev = m[1]!.toLowerCase();
-    // "5 Mark" is money; "2026-03-14_Wolf" is a file name with a date; "Vertrag 05 Plateau" a company
-    if (/^\d+$/.test(prev) && h.pattern.value.kind !== 'org' && !/\d{4}[-_.\s]\d{1,2}[-_.\s]\d{1,2}[\s_]*$/.test(before)) return false;
     const word = text.slice(h.start, h.end).toLowerCase();
     const next = /^[\s ]*([\p{L}\p{N}]+)/u.exec(text.slice(h.end, h.end + 30))?.[1]?.toLowerCase();
+    // "Best regards", "Best Practices", "Koch Rezept": the word starts a phrase, also at the start of a line
+    if (next && PHRASE_AFTER.has(next)) return false;
+    const m = /([\p{L}\p{N}]+)[\s ]*$/u.exec(before);
+    // "May 2026" opening a line is a month too
+    if (!m) return !(MONTHS.has(word) && /^\d/.test(next ?? ''));
+    const prev = m[1]!.toLowerCase();
+    // "5 Mark" is money; "2026-03-14_Wolf" is a file name with a date; "Vertrag 05 Plateau" a company. Not money:
+    // "§ 4 KLINKE", "Nr. 7 Klinke", a name in capitals, the surname of someone in this job
+    if (
+      /^\d+$/.test(prev) &&
+      h.pattern.value.kind !== 'org' &&
+      !/\d{4}[-_.\s]\d{1,2}[-_.\s]\d{1,2}[\s_]*$/.test(before) &&
+      !/(?:§|\bNr\.?|\bAbs\.?|\bArt\.?|\bZiff\.?|\bNo\.?)[\s\u00A0]*\d+[\s\u00A0]*$/i.test(before) &&
+      !/^\p{Lu}{2,}$/u.test(text.slice(h.start, h.end)) &&
+      !(h.pattern.value.kind === 'last' && this.pairSurnames().has(nameKey(word)))
+    )
+      return false;
     // "in May", "Ende Mai 2026": a month
     if (MONTHS.has(word) && (MONTH_CUES.has(prev) || /^\d/.test(next ?? ''))) return false;
     // "einen neuen Koch", "der alte Wolf": an article and an adjective before it
     const adj = /(\p{L}+)[\s ]+\p{Ll}+(?:e|en|er|es|em)[\s ]*$/u.exec(before);
     if (adj && NEGATIVE_CUES.has(adj[1]!.toLowerCase())) return false;
-    // "Best regards", "Best Practices", "Koch Rezept": the word starts a phrase
-    if (next && PHRASE_AFTER.has(next)) return false;
     return !NEGATIVE_CUES.has(prev);
   }
 
-  private distinctCache?: { local: Map<string, string>; domain: Map<string, string> };
+  private pairSurnameCache?: Set<string>;
+  private pairSurnames(): Set<string> {
+    return (this.pairSurnameCache ??= new Set([...this.reg.pairs.values()].map((p) => nameKey(p.last))));
+  }
+
+  private distinctCache?: { local: Map<string, string>; domain: Map<string, string>; span: number };
 
   /**
    * Made-up local parts (person4711) and company words for domains, distinct across every address the scan
@@ -642,10 +667,12 @@ export class Masker {
     const addrs = [...this.reg.literals.values()].filter((l) => l.type === 'email').map((l) => l.text.toLowerCase()).sort();
     const local = new Map<string, string>();
     const used = new Set<string>();
+    // person1000–person9999 while the stand-ins fill at most half of them; one digit more for each tenfold
+    const span = localSpan(new Set(addrs).size);
     for (const a of new Set(addrs)) {
       const l = splitEmail(a).local;
       for (let i = 0; ; i++) {
-        const t = `person${(hash(`${this.seed}:${l}${i ? `:${i}` : ''}`) % 9000) + 1000}`;
+        const t = `person${(hash(`${this.seed}:${l}${i ? `:${i}` : ''}`) % (span * 9)) + span}`;
         if (!used.has(t)) (used.add(t), local.set(a, t));
         if (local.has(a)) break;
       }
@@ -660,7 +687,7 @@ export class Masker {
       taken.add(w);
       domain.set(label, w);
     }
-    return (this.distinctCache = { local, domain });
+    return (this.distinctCache = { local, domain, span });
   }
 
   /** anna.schmidt@helix-logistik.de → lea.hoffmann@corvana-logistik.example */
@@ -704,7 +731,10 @@ export class Masker {
       }
       newLocal = parts.join('');
       // an unknown local part may still be a name: replace it with a neutral token
-      if (newLocal === local && !this.lex.isRoleMailbox(local) && /[a-z]{3,}/i.test(local)) newLocal = this.distinct().local.get(addr.toLowerCase()) ?? `person${(hash(`${this.seed}:${local.toLowerCase()}`) % 9000) + 1000}`;
+      if (newLocal === local && !this.lex.isRoleMailbox(local) && /[a-z]{3,}/i.test(local)) {
+        const d = this.distinct();
+        newLocal = d.local.get(addr.toLowerCase()) ?? `person${(hash(`${this.seed}:${local.toLowerCase()}`) % (d.span * 9)) + d.span}`;
+      }
     }
     let newDomain = domain;
     if (this.lex.isFreemail(domain)) newDomain = 'mail.example';
@@ -785,6 +815,7 @@ export class Masker {
           { type: 'name', original: `${last}, ${first.charAt(0)}.`, substitute: `${sub}, ${f.charAt(0)}.` },
           { type: 'name', original: login(first, core, true), substitute: login(f, sub, true) },
           { type: 'name', original: login(first, core, false), substitute: login(f, sub, false) },
+          ...['.', '_'].map((sep) => ({ type: 'name' as const, original: `${login(first, '', false)}${sep}${login(core, '', false)}`, substitute: `${login(f, '', false)}${sep}${login(sub, '', false)}` })),
         );
       }
     } else {
@@ -799,15 +830,17 @@ export class Masker {
       }
       for (const [k, s] of this.lastMap) if (!seen.has(s)) (seen.add(s), out.push({ type: 'last', original: this.reg.last.get(k)!.text, substitute: s }));
     }
+    const orgSubs = new Set<string>();
     for (const org of this.reg.activeOrgs()) for (const d of org.distinctive) {
       const s = this.orgMap.get(nameKey(d));
-      if (s && !out.some((e) => e.type === 'org' && e.substitute === s)) out.push({ type: 'org', original: d, substitute: s });
+      if (s && !orgSubs.has(s)) (orgSubs.add(s), out.push({ type: 'org', original: d, substitute: s }));
     }
+    const streetSubs = new Set<string>();
     for (const lit of this.reg.literals.values()) {
       if (lit.type !== 'address' || !lit.street) continue;
       const base = streetBase(lit.street);
       const s = this.streetMap.get(nameKey(base));
-      if (s && !out.some((e) => e.type === 'street' && e.substitute === s)) out.push({ type: 'street', original: base, substitute: s });
+      if (s && !streetSubs.has(s)) (streetSubs.add(s), out.push({ type: 'street', original: base, substitute: s }));
     }
     for (const w of this.opts.customWords) {
       const s = this.customMap.get(nameKey(w));
@@ -826,6 +859,13 @@ export class Masker {
 }
 
 const MESSAGE_ID = /^(?:message-id|in-reply-to|references|resent-message-id|original-message-id|content-id)$/i;
+
+/** The lowest stand-in number for a job with this many addresses: 1000, then 10000 once 4,500 would be taken. */
+function localSpan(n: number): number {
+  let span = 1000;
+  while (n * 2 > span * 9) span *= 10;
+  return span;
+}
 
 /** Names that end in an s sound take an apostrophe genitive: Kloß', Papadakis', Marx' */
 const SIBILANT = /(?:s|ß|x|z|ce)$/i;

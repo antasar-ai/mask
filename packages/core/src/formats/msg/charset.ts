@@ -122,7 +122,9 @@ export function encodeCharset(text: string, label: string | undefined): Uint8Arr
     }
     return out;
   }
-  if (l === 'utf-16le' || l === 'utf-16') return utf16le(text);
+  if (l === 'utf-16le') return utf16le(text);
+  // plain "utf-16" names no byte order, so readers need the mark
+  if (l === 'utf-16') return Uint8Array.from([0xff, 0xfe, ...utf16le(text)]);
   const m = reverseMap(l);
   if (!m) return null;
   const out = new Uint8Array(text.length);
@@ -190,7 +192,12 @@ export function decodeBase64(s: string): Uint8Array {
   let bits = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
-    if (c === 61) break; // '='
+    // '=' ends a group; some mailers pad every line, so decoding goes on with a fresh group
+    if (c === 61) {
+      acc = 0;
+      bits = 0;
+      continue;
+    }
     const v = c < 256 ? B64_INDEX[c]! : -1;
     if (v < 0) continue;
     acc = (acc << 6) | v;

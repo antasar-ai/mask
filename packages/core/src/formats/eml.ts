@@ -4,15 +4,16 @@
 // Policy:
 //  - address headers (From, To, Cc, ...): display names, addresses and comments as 'mail-header' segments
 //  - Subject, Thread-Topic: 'subject'; Message-ID, In-Reply-To, References, Content-ID: the ids as 'text'
-//  - transport and authentication headers (Received, DKIM-Signature, ARC-*, X-MS-Exchange-*, ...): dropped
-//  - other headers, including unknown X- headers: unstructured 'text'
+//  - transport and authentication headers (Received, DKIM-Signature, ARC-*, ...): dropped
+//  - X- headers: dropped, except the few mail clients read (X-Priority, X-Unsent, ...) and X-Original-To and its kin
+//  - other headers: unstructured 'text'
 //  - text/plain and text/html bodies in any charset and transfer encoding: 'paragraph' blocks, link targets
 //  - attachments: file name as 'file-name', content through ctx.recurse; without a handler images are copied
 //    ("not checked"), text-like parts are segmented here, message/rfc822 recurses into this handler, anything
 //    else fails the file. TNEF (winmail.dat) fails the file. S/MIME signatures are removed, encryption skips the file.
 
 import type { Edit, FileIssue, FormatHandler, HandlerContext, SegmentContext, VerifyResult } from '../types.ts';
-import { SkipFileError, UnsupportedPartError } from '../types.ts';
+import { SkipFileError, UnsupportedPartError, applyEdits } from '../types.ts';
 import { decodeBytes, encodeString, extOf, sameBytes, startsWithBytes } from './encoding.ts';
 import {
   binaryToBytes,
@@ -92,6 +93,8 @@ interface PartInfo {
   cte: string;
   disposition: string;
   fileName?: string;
+  /** The name in Content-Type when the disposition names the file differently. */
+  typeName?: string;
 }
 
 function partInfo(fields: readonly HeaderField[], defaultType: string): PartInfo {
@@ -113,6 +116,8 @@ function partInfo(fields: readonly HeaderField[], defaultType: string): PartInfo
   if (boundary) info.boundary = boundary;
   const fn = (cd && paramValue(cd, 'filename', binaryRaw)) || (ct && paramValue(ct, 'name', binaryRaw));
   if (fn) info.fileName = fn;
+  const tn = cd && ct && paramValue(ct, 'name', binaryRaw);
+  if (tn && tn !== fn) info.typeName = tn;
   return info;
 }
 
@@ -259,14 +264,18 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
   let fields = hr.fields;
   let headersChanged = hr.changed;
 
-  // file name
-  if (info.fileName) {
-    const edits = ctx.rewrite({ text: info.fileName, loc: `${loc}filename`, ctx: { kind: 'file-name', record: loc || 'message' } });
+  // file name; a different name in Content-Type is masked on its own
+  const names: [string, string, string][] = [];
+  if (info.fileName) names.push([info.fileName, 'filename', info.typeName === undefined ? '' : 'content-disposition']);
+  if (info.typeName) names.push([info.typeName, 'typename', 'content-type']);
+  for (const [text, at, only] of names) {
+    const edits = ctx.rewrite({ text, loc: `${loc}${at}`, ctx: { kind: 'file-name', record: loc || 'message' } });
     if (edits?.length && write) {
-      const newName = applyEditsTo(info.fileName, edits);
+      const newName = applyEdits(text, edits);
       fields = fields.map((f) => {
         const l = f.name.toLowerCase();
         if (l !== 'content-type' && l !== 'content-disposition') return f;
+        if (only && l !== only) return f;
         const ps = parseStructured(headerValue(f));
         const pname = l === 'content-type' ? 'name' : 'filename';
         const style = paramStyle(ps, pname);
@@ -350,7 +359,9 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
     const inner = bytesToBinary(bytes);
     const r = await processEntity(inner, `${loc}msg/`, w, depth + 1);
     if (r !== null && write) {
-      const enc = encodeCte(binaryToBytes(r), info.cte, ent.eol, true, ent.body);
+      // a message part may not be quoted-printable or base64 (RFC 2046); 8bit carries the new letters
+      const plain = info.cte === '7bit' || info.cte === '';
+      const enc = plain ? { body: r, cte: /[\x80-\xff]/.test(r) ? '8bit' : info.cte } : encodeCte(binaryToBytes(r), info.cte, ent.eol, true, ent.body);
       setCte(enc.cte);
       newBody = enc.body;
     }
@@ -376,6 +387,9 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
       issue(w, 'fail', 'unsupported-part', `Unsupported mail part ${type}`, partLabel);
     } else if (type === 'message/delivery-status' || type === 'message/disposition-notification') {
       newBody = rewriteTextBody(ent.body, info, `${loc}text`, w, 'text/plain', setCharset, setCte);
+    } else if ((type === 'text/plain' || type === 'text/html') && info.charset && isKnownCharset(info.charset) && !/^(?:utf-8|us-ascii|windows-1252|iso-8859-1)$/.test(info.charset)) {
+      // a text attachment in another code page (iso-8859-2): the file handlers would read it as windows-1252
+      newBody = rewriteTextBody(ent.body, info, `${loc}text`, w, type, setCharset, setCte);
     } else {
       // attachment or inline object
       const bytes = decodeCte(ent.body, info.cte);
@@ -418,16 +432,6 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
   if (!headersChanged && newBody === null) return null;
   const headerText = headersChanged ? fieldsText(fields, ent.eol) : ent.headerText;
   return headerText + (ent.sep || (newBody !== null && newBody !== '' ? ent.eol : '')) + (newBody ?? ent.body);
-}
-
-function applyEditsTo(text: string, edits: readonly Edit[]): string {
-  let out = '';
-  let at = 0;
-  for (const e of edits) {
-    out += text.slice(at, e.start) + e.text;
-    at = e.end;
-  }
-  return out + text.slice(at);
 }
 
 /** Replaces a multipart/signed entity by its signed content: the signature (with certificates) is dropped. */
@@ -565,7 +569,7 @@ function rewriteLoose(raw: string, loc: string, w: Walk): string | null {
   const text = decodeCharset(bytes, charset);
   const all: Edit[] = [];
   plainTextBlocks(text).forEach((b, k) => {
-    const edits = w.ctx.rewrite({ text: b.text, loc: `${loc}#p${k}`, ctx: { kind: 'text', field: loc.endsWith('preamble') ? 'preamble' : 'epilogue' } });
+    const edits = w.ctx.rewrite({ text: b.text, loc: `${loc}#p${k}`, ctx: { kind: 'text', field: loc.endsWith('preamble') ? 'preamble' : loc.endsWith('/from') ? 'mbox-from' : 'epilogue' } });
     if (edits?.length) for (const e of nodeEdits(b, edits).get(0) ?? []) all.push(e);
   });
   if (!all.length || w.ctx.mode !== 'write') return null;
@@ -581,29 +585,75 @@ function looksLikeMail(head: Uint8Array): boolean {
   return !!names && new Set(names.map((n) => n.toLowerCase())).size >= 2;
 }
 
+async function processMessage(raw: string, loc: string, w: Walk): Promise<string | null> {
+  if (!/^[\s\S]{0,4096}?:/.test(raw) && !raw.startsWith('\n') && !raw.startsWith('\r\n')) throw new SkipFileError('not a mail', 'No mail headers found');
+  return processEntity(raw, loc, w, 0);
+}
+
+/**
+ * One mail, an Apple Mail .emlx (byte count, mail, property list) or an mbox (mails after "From " lines).
+ * The "From " line carries the sender's address, so it is masked as text.
+ */
+async function processMailFile(raw: string, w: Walk): Promise<string | null> {
+  const emlx = /^(\d+)[ \t]*\r?\n/.exec(raw);
+  if (emlx) {
+    const start = emlx[0].length;
+    const end = start + Number(emlx[1]);
+    if (end > raw.length) throw new SkipFileError('corrupt', 'The mail is shorter than its .emlx length');
+    const msg = raw.slice(start, end);
+    const out = await processMessage(msg, '', w);
+    if (out === null || out === msg) return null;
+    return `${out.length}${raw.slice(emlx[1]!.length, start)}${out}${raw.slice(end)}`;
+  }
+  if (!raw.startsWith('From ')) return processMessage(raw, '', w);
+  const starts = [0];
+  for (const m of raw.matchAll(/\r?\n\r?\nFrom [^\r\n]*\r?\n/g)) starts.push(m.index + m[0].indexOf('From '));
+  let changed = false;
+  const parts: string[] = [];
+  for (let k = 0; k < starts.length; k++) {
+    const chunk = raw.slice(starts[k], starts[k + 1] ?? raw.length);
+    const eol = chunk.indexOf('\n') + 1;
+    const fromLine = rewriteLoose(chunk.slice(0, eol), `m${k}/from`, w);
+    // the blank line before the next "From " line separates the mails and stays outside them
+    const gap = k + 1 < starts.length ? /\r?\n$/.exec(chunk)![0] : '';
+    const msg = chunk.slice(eol, chunk.length - gap.length);
+    const out = await processMessage(msg, starts.length > 1 ? `m${k}/` : '', w);
+    if (fromLine !== null || (out !== null && out !== msg)) changed = true;
+    parts.push((fromLine ?? chunk.slice(0, eol)) + (out ?? msg) + gap);
+  }
+  return changed ? parts.join('') : null;
+}
+
 export const emlHandler: FormatHandler = {
   id: 'eml',
   accepts(name, head) {
     if (startsWithBytes(head, CFB_MAGIC)) return false;
     const ext = extOf(name);
-    if (ext === 'eml') return true;
+    if (ext === 'eml' || ext === 'mbox' || ext === 'emlx' || ext === 'mht' || ext === 'mhtml') return true;
     if (ext === '' || ext === 'msg' || ext === 'mime') return looksLikeMail(head);
     return false;
   },
   async process(input, ctx) {
     const raw = bytesToBinary(input);
-    if (!/^[\s\S]{0,4096}?:/.test(raw) && !raw.startsWith('\n') && !raw.startsWith('\r\n')) throw new SkipFileError('not a mail', 'No mail headers found');
     const w: Walk = { ctx, dropped: [] };
-    const out = await processEntity(raw, '', w, 0);
+    const out = await processMailFile(raw, w);
     if (ctx.mode !== 'write' || out === null || out === raw) return input;
     return binaryToBytes(out);
   },
   async verify(output) {
     const problems: string[] = [];
-    const raw = bytesToBinary(output);
-    const ent = parseEntity(raw);
-    if (!ent.fields.some((f) => f.name)) problems.push('no header fields');
-    verifyEntity(raw, '', problems, 0);
+    const all = bytesToBinary(output);
+    const emlx = /^(\d+)[ \t]*\r?\n/.exec(all);
+    const mails = emlx
+      ? [all.slice(emlx[0].length, emlx[0].length + Number(emlx[1]))]
+      : all.startsWith('From ')
+        ? all.split(/\r?\n\r?\n(?=From [^\r\n]*\r?\n)/).map((m) => m.slice(m.indexOf('\n') + 1))
+        : [all];
+    for (const raw of mails) {
+      const ent = parseEntity(raw);
+      if (!ent.fields.some((f) => f.name)) problems.push('no header fields');
+      verifyEntity(raw, '', problems, 0);
+    }
     const r: VerifyResult = { ok: problems.length === 0, problems };
     return r;
   },

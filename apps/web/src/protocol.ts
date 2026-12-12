@@ -1,25 +1,15 @@
 // Messages between the page and the worker that does all reading, detecting and writing. A request may
 // carry an id; the answer to it carries the same id (see call() in App.tsx). Progress has no id.
 
-import type { Edit, Entry, FileOutcome, FileResult, JobOptions, LexiconFiles, PreviewSegment, Question, WriteSnapshot } from '@antasar/mask-core';
+import type { Edit, Entry, FileOutcome, FileResult, JobOptions, LexiconFiles, MaskJob, PreviewSegment, Question, WriteSnapshot } from '@antasar/mask-core';
 
 export interface InputFile {
   path: string;
   file: File;
 }
 
-export type Summary = {
-  files: number;
-  written: number;
-  skipped: number;
-  reasons: Record<string, number>;
-  replacements: number;
-  people: number;
-  companies: number;
-  literals: Record<string, number>;
-};
-
-export type Overview = { kind: string; count: number; before?: string; after?: string }[];
+export type Summary = ReturnType<MaskJob['summary']>;
+export type Overview = ReturnType<MaskJob['overview']>;
 
 /** A key file (the restore file) and its password: from an earlier run, or for putting names back. */
 export interface KeyInput {
@@ -51,8 +41,9 @@ export type ToWorker = { id?: number } & (
   | { type: 'add'; texts: string[] }
   | { type: 'entries' }
   | { type: 'preview'; path: string }
-  /** writers: how many write workers to use, overriding the automatic choice (0: write on this worker alone). */
-  | { type: 'write'; out?: FileSystemDirectoryHandle; restorePassword?: string; restore: boolean; writers?: number }
+  /** writers: how many write workers to use, overriding the automatic choice (0: write on this worker alone).
+   * zip: without out, the name of the ZIP in the private storage; the page holds a Web Lock of that name. */
+  | { type: 'write'; out?: FileSystemDirectoryHandle; zip?: string; restorePassword?: string; restore: boolean; writers?: number }
   /** Stops a write between two files; the scan stays. */
   | { type: 'stop' }
   /** Deletes the masked ZIP from the browser's private storage once it is downloaded. */
@@ -79,12 +70,12 @@ export type FromWorker = { id?: number } & (
   | { type: 'entries'; entries: Entry[]; overview: Overview }
   | { type: 'added'; added: Added[]; entries: Entry[]; overview: Overview }
   | { type: 'preview'; path: string; outPath: string; segments: PreviewSegment[]; more: boolean }
-  /** zipFile: name of the ZIP in the origin's private storage (OPFS); zip: the bytes, where OPFS is missing. */
+  /** zipFile: name of the ZIP in the origin's private storage (OPFS); zip: the ZIP itself, where OPFS is missing. */
   /** writers: write workers started, files they wrote, files written here after a writer failed. */
-  | { type: 'written'; summary: Summary; files: FileResult[]; zipFile?: string; zip?: ArrayBuffer; restore?: ArrayBuffer; writers: WriterStats }
-  | ({ type: 'pasted'; text: string; edits: Edit[]; overview: Overview; added: Added[] } & ModelUse)
+  | { type: 'written'; summary: Summary; files: FileResult[]; zipFile?: string; zip?: Blob; restore?: ArrayBuffer; writers: WriterStats }
+  | ({ type: 'pasted'; edits: Edit[]; overview: Overview; added: Added[] } & ModelUse)
   | ({ type: 'key' } & KeyState)
-  | { type: 'unmasked'; text: string; edits: Edit[] }
+  | { type: 'unmasked'; edits: Edit[] }
   | { type: 'unmasked-file'; name: string; bytes: ArrayBuffer; count: number }
   | { type: 'held'; name: string; bytes: ArrayBuffer }
   | { type: 'done' }
@@ -119,4 +110,4 @@ export interface WriterStats {
 export type ToWriter = { type: 'init'; lexicon: LexiconFiles; snapshot: WriteSnapshot } | { type: 'file'; id: number; path: string; file: File };
 
 /** failed: the writer cannot go on (it could not start, or a file threw); its files are written by the job worker. */
-export type FromWriter = { type: 'done'; id: number; outcome: FileOutcome } | { type: 'failed'; message: string };
+export type FromWriter = { type: 'done'; id: number; outcome: FileOutcome } | { type: 'failed' };

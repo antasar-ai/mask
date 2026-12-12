@@ -1,5 +1,6 @@
 // Word and name lists. Core does no I/O: the app or a test loads the data files and passes them in.
 
+import { TITLES } from './detect/words.ts';
 import { foldUmlauts, nameKey, stripDiacritics } from './text/normalize.ts';
 
 export type Gender = 'm' | 'f' | 'u';
@@ -29,7 +30,7 @@ export interface LexiconData {
   substitutes: SubstitutePools;
 }
 
-const HONORIFICS = new Set(['herr', 'herrn', 'frau', 'hr', 'fr', 'mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'sir', 'madam', 'dame', 'fräulein']);
+const HONORIFICS = new Set([...TITLES.map((t) => t.toLowerCase().replace(/\.$/, '')), 'sir', 'madam', 'dame', 'fräulein']);
 
 /** Short nouns that end compounds: Monatsabo, Kundenapp, Werkzeugbox. Too short to count as parts on their own. */
 const SHORT_TAILS = ['abo', 'app', 'box', 'bot', 'hub', 'kit', 'job', 'pdf'];

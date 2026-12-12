@@ -2,6 +2,14 @@
 // renamed sheets and renamed table columns. Not an evaluator; it only knows enough syntax to tell
 // literals, quoted sheet names and structured references from everything else.
 
+/** What Excel allows in a sheet name. */
+export const SHEET_LIMITS = { maxLength: 31, forbidden: '[]:*?/\\' };
+
+/** A replacement made into a valid sheet name; empty when nothing is left of it. */
+export function cleanSheetName(s: string): string {
+  return s.replace(/[[\]:*?/\\]/g, '_').replace(/^'+|'+$/g, '').slice(0, 31).trim();
+}
+
 export interface FormulaPart {
   type: 'str' | 'sheet' | 'struct' | 'text';
   start: number;
@@ -119,10 +127,8 @@ export function tokenizeFormula(f: string): FormulaPart[] {
 
 function readIdent(f: string, from: number): { end: number; names: string[] } | undefined {
   let j = from;
-  if (j >= f.length || !IDENT_START.test(f[j]!)) {
-    // Sheet names may start with a digit only when quoted; accept digits for external refs like [1]2024!A1? No.
-    return undefined;
-  }
+  // an unquoted sheet name never starts with a digit
+  if (j >= f.length || !IDENT_START.test(f[j]!)) return undefined;
   while (j < f.length && IDENT.test(f[j]!)) j++;
   const first = f.slice(from, j);
   if (f[j] === ':' && j + 1 < f.length && IDENT_START.test(f[j + 1]!)) {

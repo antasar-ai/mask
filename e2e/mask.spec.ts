@@ -188,6 +188,10 @@ test('a cancelled save leaves nothing behind; saving again gives one ZIP, which 
   page.on('dialog', (d) => d.accept()); // Start over asks while the key file is not saved
 
   await page.goto('/');
+  // a ZIP that a stopped worker or a closed tab left behind goes when the page starts again, however new
+  await page.evaluate(async () => void (await (await navigator.storage.getDirectory()).getFileHandle('masked-left.zip', { create: true })));
+  await page.reload();
+  await expect.poll(zips).toBe(0);
   await page.getByTestId('folder-input').setInputFiles(input);
   await withoutModel(page);
   await page.getByRole('button', { name: 'Start scan' }).click();

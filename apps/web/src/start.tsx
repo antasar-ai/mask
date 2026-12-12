@@ -100,7 +100,7 @@ function Drop({ onFiles }: { onFiles: (f: Promise<InputFile[]>) => void }) {
   );
 }
 
-type Pasted = Extract<FromWorker, { type: 'pasted' }>;
+type Pasted = Extract<FromWorker, { type: 'pasted' }> & { text: string };
 
 /** Paste mode: one text masked with the same settings as a folder, and the AI's answer put back while the tab is open. */
 function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; probe: Probe | null; progress: Progress }) {
@@ -120,7 +120,7 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
     try {
       const r = await ui.call({ type: 'paste', text, options: jobOptions(settings, !model), device: device ?? 'cpu', add });
       setNames(add);
-      setOut(r);
+      setOut({ ...r, text });
       setBack(null);
       return r;
     } catch (e) {
@@ -157,7 +157,7 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
           <div ref={result}>
           <Result title={masked ? `What changed: ${changed(out.overview)}` : 'Nothing to mask was found'} text={out.text} edits={out.edits} mode={mode} onMode={setMode} onCopy={() => ui.copy(applied(out.text, out.edits))}>
             <footer className="result-foot">
-              <AddName where="this text" onAdd={async (t) => (await mask([...names, ...t]))?.added.slice(names.length) ?? []} />
+              <AddName where="this text" disabled={!!busy} onAdd={async (t) => (await mask([...names, ...t]))?.added.slice(names.length) ?? []} />
               {masked && (
                 <div className="row between">
                   <span className="meta">Send it with this sentence, so the AI keeps the stand-ins unchanged.</span>
@@ -180,7 +180,7 @@ function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; 
                   disabled={!answer.trim() || !!busy}
                   onClick={async () => {
                     setBusy('back');
-                    await ui.call({ type: 'unmask', text: answer }).then(setBack, ui.fail);
+                    await ui.call({ type: 'unmask', text: answer }).then((r) => setBack({ text: answer, edits: r.edits }), ui.fail);
                     setBusy('');
                   }}
                 >

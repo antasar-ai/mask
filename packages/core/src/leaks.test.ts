@@ -255,6 +255,17 @@ describe('mail addresses', () => {
     const { job: j2 } = await run([file('b.txt', firms.join('\n'))]);
     expect(new Set(firms.map((a) => j2.getMasker().email(a))).size).toBe(120);
   });
+
+  it('find a stand-in for each of more than 9,000 addresses, and keep four digits for a small job', () => {
+    const reg = new Register(testLexicon());
+    const addrs = Array.from({ length: 9100 }, (_, i) => `zz${i.toString(36)}@gmx.de`);
+    for (const a of addrs) reg.addLiteral('email', a, 'a.txt');
+    const m = masker(reg);
+    expect(new Set(addrs.map((a) => m.email(a))).size).toBe(9100);
+    const small = new Register(testLexicon());
+    small.addLiteral('email', 'zzq@gmx.de', 'a.txt');
+    expect(masker(small).email('zzq@gmx.de')).toMatch(/^person\d{4}@mail\.example$/);
+  });
 });
 
 describe('company names', () => {
@@ -346,6 +357,19 @@ describe('file and folder names', () => {
     const held = fromUtf8(job.held.get('team.csv')!);
     expect(held).toMatch(/^Name\n\[\[\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+\]\]\n$/u);
     expect(held).not.toContain('Lehmann');
+  });
+
+  it('keeps failed files up to a total, and says which one it did not keep', async () => {
+    const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
+    const files = [file('a.csv', 'Name\nAnna Lehmann\n'), file('b.csv', 'Name\nAnna Lehmann, Max Krause\n'), file('c.csv', 'Name\nAnna Lehmann\n')];
+    for (const f of files) await job.scanFile(f);
+    await job.classify(undefined);
+    job.outPath = (p: string) => `Lehmann/${p}`;
+    job.holdTotal = 60;
+    for (const f of files) expect(await job.writeFile(f)).toBeNull();
+    expect([...job.held.keys()]).toEqual(['a.csv', 'c.csv']);
+    expect(job.files.get('b.csv')).toMatchObject({ status: 'skipped', reason: 'unsafe', held: false });
+    expect(job.files.get('b.csv')!.detail).toContain('not kept');
   });
 
   it('scans each folder once', async () => {

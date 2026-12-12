@@ -2,6 +2,7 @@
 // transport headers of .msg (PR_TRANSPORT_MESSAGE_HEADERS). Untouched fields keep their exact bytes and folding.
 
 import type { Rewrite, SegmentContext } from '../../types.ts';
+import { applyEdits } from '../../types.ts';
 import { binaryToBytes, bytesToBinary, decodeBase64, decodeCharset, encodeBase64, isValidUtf8 } from './charset.ts';
 
 export interface HeaderField {
@@ -49,7 +50,8 @@ export function unfold(s: string): string {
 
 // ---- RFC 2047 -----------------------------------------------------------------------------------------------
 
-const EW = /=\?([^?\s]+)\?([QqBb])\?([^?\s]*)\?=/g;
+// encoded text may hold spaces where a mailer did not encode them; mail programs read it so too
+const EW = /=\?([^?\s]+)\?([QqBb])\?([^?\r\n]*?)\?=/g;
 
 function qDecode(s: string): Uint8Array {
   const out: number[] = [];
@@ -239,15 +241,18 @@ const ADDRESS = [
   'From', 'To', 'Cc', 'Bcc', 'Reply-To', 'Sender', 'Return-Path', 'Delivered-To', 'X-Original-To',
   'Disposition-Notification-To', 'Resent-From', 'Resent-To', 'Resent-Cc', 'Resent-Bcc', 'Resent-Sender',
   'Resent-Reply-To', 'Errors-To', 'Return-Receipt-To', 'Mail-Followup-To', 'Mail-Reply-To', 'Apparently-To',
-  'X-Original-From', 'X-Original-Sender', 'X-Forwarded-To', 'X-Forwarded-For', 'Original-Recipient', 'Final-Recipient',
+  'X-Original-From', 'X-Original-Sender', 'X-Forwarded-To', 'Original-Recipient', 'Final-Recipient',
 ];
 const SUBJECT = ['Subject', 'Thread-Topic'];
 const MSGID = ['Message-ID', 'In-Reply-To', 'References', 'Resent-Message-ID', 'Content-ID', 'Original-Message-ID'];
 const KEEP = [
   'Date', 'MIME-Version', 'Content-Transfer-Encoding', 'Content-Language', 'Accept-Language', 'Content-Class',
   'Importance', 'Priority', 'Sensitivity', 'Thread-Index', 'Precedence', 'Auto-Submitted', 'Content-Length', 'Lines',
-  'Resent-Date', 'Expires', 'Content-MD5', 'X-Priority', 'X-MSMail-Priority', 'X-Auto-Response-Suppress', 'X-Unsent',
-  'X-MimeOLE', 'Status', 'X-Status', 'X-Mozilla-Status', 'X-Mozilla-Status2', 'X-UID', 'X-Keywords',
+  'Resent-Date', 'Expires', 'Content-MD5', 'Status',
+  // X- headers without a person or a host that mail clients read: priority, Outlook's draft and auto-reply flags,
+  // mbox status flags, the IMAP UID. Every other X- header is dropped (headerPolicy).
+  'X-Priority', 'X-MSMail-Priority', 'X-Unsent', 'X-Auto-Response-Suppress', 'X-Status', 'X-Mozilla-Status',
+  'X-Mozilla-Status2', 'X-UID',
 ];
 const CANON = new Map<string, string>([...ADDRESS, ...SUBJECT, ...MSGID, ...KEEP].map((n) => [n.toLowerCase(), n]));
 const POLICY = new Map<string, HeaderPolicy>([
@@ -260,15 +265,16 @@ const POLICY = new Map<string, HeaderPolicy>([
 ]);
 
 /** Transport, routing and authentication headers: they leak hosts and IPs, and edits invalidate them anyway. */
-const DROP =
-  /^(received|received-spf|x-received|dkim-signature|domainkey-signature|x-google-dkim-signature|arc-.*|authentication-results|x-original-authentication-results|x-ms-.*|x-microsoft-.*|x-forefront-.*|x-eop.*|x-originating-.*|x-originatororg|x-spam.*|x-virus.*|x-gm-.*|x-google-.*|x-proofpoint-.*|x-mimecast-.*|x-ironport-.*|x-barracuda-.*|x-ses-.*|x-mailgun-.*|x-source.*|x-sender-ip|x-envelope-.*|envelope-to|x-apparently-to|path|nntp-posting-host|x-yahoo-.*|x-ymail-.*|x-sg-.*|feedback-id|x-feedback-id|x-csa-complaints|x-msfbl|x-antiabuse|x-report-abuse|x-authenticated-.*|x-auth-.*|x-incomingheadercount|x-incomingtopheadermarker|x-sid-.*|x-cmae-.*|x-cloudmark-.*|x-pobox-.*|x-sieve|x-tm-.*|x-ip|x-orig-ip|x-delivered-to|x-rcpt-to|x-sender|x-sender-id|x-mda-.*|x-mailer-.*-id|x-exchange-antispam-.*|x-ms-tnef-correlator|x-mc-.*|x-mailscanner.*|x-amavis.*|x-dspam.*|x-rspamd.*|x-hashcash|x-abuse-.*|x-php-originating-script|x-ovh-.*|x-ui-.*|x-provags-id|x-df-sig|x-vade.*|x-cse-.*|x-cnfs-.*|x-pp-.*|x-mailin-.*|x-mailjet-.*|x-mandrill-.*|x-sfdc-.*|x-sendgrid-.*|list-unsubscribe-post|x-zoho-.*|x-zm-.*|x-originalarrivaltime|x-symc-.*|x-fe-.*|x-trend.*|x-tmase-.*|x-nai-.*|x-fireeye|x-sophos-.*|x-lasso-.*|x-sh-.*|x-kse-.*|x-kasl-.*|x-ninja-.*|x-sentinel.*|x-rzg-.*|x-ac-.*|x-ui-filterresults|x-dkim.*|x-scanned-by|x-checked-by|x-virus-scanned)$/i;
+const DROP = new Set(['received', 'received-spf', 'dkim-signature', 'domainkey-signature', 'authentication-results', 'envelope-to', 'path', 'nntp-posting-host', 'feedback-id', 'list-unsubscribe-post']);
+const DROP_PREFIX = ['arc-'];
 
 export function headerPolicy(name: string): HeaderPolicy {
   if (!name) return 'text';
   const lower = name.toLowerCase();
   const p = POLICY.get(lower);
   if (p) return p;
-  if (DROP.test(lower)) return 'drop';
+  // an X- header is whatever its sender wanted to add: a scanner's verdict, a host, a user's name or tags
+  if (lower.startsWith('x-') || DROP.has(lower) || DROP_PREFIX.some((p) => lower.startsWith(p))) return 'drop';
   return 'text';
 }
 
@@ -313,8 +319,14 @@ export function parseAddressList(v: string): AddrItem[] {
       const s = trimSpan(v, itemStart, end, comments);
       if (s) {
         const text = stripComments(v, s, comments);
-        const lastSpace = Math.max(text.lastIndexOf(' '), text.lastIndexOf('\t'));
-        if (lastSpace > 0 && /@/.test(text.slice(lastSpace + 1)) && !/"/.test(text)) {
+        // the last space outside quotes: "Klaus Krause" klaus@x.de, but not "john doe"@x.de
+        let lastSpace = -1;
+        for (let k = 0, q = false; k < text.length; k++) {
+          if (text[k] === '\\') k++;
+          else if (text[k] === '"') q = !q;
+          else if (!q && (text[k] === ' ' || text[k] === '\t')) lastSpace = k;
+        }
+        if (lastSpace > 0 && /@/.test(text.slice(lastSpace + 1)) && !/"/.test(text.slice(lastSpace + 1))) {
           const off = rawOffset(v, s, comments, lastSpace + 1);
           const ds = trimSpan(v, s.start, off, comments);
           if (ds) item.display = ds;
@@ -509,21 +521,21 @@ export function rewriteHeaderFields(fields: readonly HeaderField[], o: HeaderRew
           const d = decodePhrase(v.slice(item.group.start, item.group.end), o.codec);
           if (d.text) {
             const edits = o.rewrite({ text: d.text, loc: `${base}#${k}.group`, ctx: ctx('mail-header', record) });
-            if (edits?.length) spans.push({ ...item.group, text: encodePhrase(applyAll(d.text, edits), d) });
+            if (edits?.length) spans.push({ ...item.group, text: encodePhrase(applyEdits(d.text, edits), d) });
           }
         }
         if (item.display) {
           const d = decodePhrase(v.slice(item.display.start, item.display.end), o.codec);
           if (d.text) {
             const edits = o.rewrite({ text: d.text, loc: `${base}#${k}.name`, ctx: ctx('mail-header', record) });
-            if (edits?.length) spans.push({ ...item.display, text: encodePhrase(applyAll(d.text, edits), d) });
+            if (edits?.length) spans.push({ ...item.display, text: encodePhrase(applyEdits(d.text, edits), d) });
           }
         }
         if (item.addr) {
           const text = o.codec.decode(unfold(v.slice(item.addr.start, item.addr.end))).replace(/\s+/g, '');
           if (text) {
             const edits = o.rewrite({ text, loc: `${base}#${k}.addr`, ctx: ctx('mail-header', record) });
-            if (edits?.length) spans.push({ ...item.addr, text: o.codec.encode(applyAll(text, edits).replace(/[\s<>,]/g, '')) });
+            if (edits?.length) spans.push({ ...item.addr, text: o.codec.encode(applyEdits(text, edits).replace(/[\s<>,]/g, '')) });
           }
         }
         item.comments.forEach((c, ci) => {
@@ -531,7 +543,7 @@ export function rewriteHeaderFields(fields: readonly HeaderField[], o: HeaderRew
           const text = decodeEncodedWords(o.codec.decode(unfold(raw))).trim();
           if (!text) return;
           const edits = o.rewrite({ text, loc: `${base}#${k}.c${ci}`, ctx: ctx('mail-header', record) });
-          if (edits?.length) spans.push({ ...c, text: encodeComment(applyAll(text, edits)) });
+          if (edits?.length) spans.push({ ...c, text: encodeComment(applyEdits(text, edits)) });
         });
       });
       if (spans.length && o.mode === 'write') {
@@ -550,7 +562,7 @@ export function rewriteHeaderFields(fields: readonly HeaderField[], o: HeaderRew
         if (!/\p{L}{2}/u.test(raw)) return;
         const text = decodeEncodedWords(o.codec.decode(unfold(raw))).trim();
         const edits = o.rewrite({ text, loc: `${base}#r${nRest++}`, ctx: ctx('text') });
-        if (edits?.length) spans.push({ start: from, end: to, text: ' ' + encodeComment(applyAll(text, edits)) });
+        if (edits?.length) spans.push({ start: from, end: to, text: ' ' + encodeComment(applyEdits(text, edits)) });
       };
       for (const m of v.matchAll(/<([^<>]*)>/g)) {
         const s = m.index + 1;
@@ -560,7 +572,7 @@ export function rewriteHeaderFields(fields: readonly HeaderField[], o: HeaderRew
         if (!text) continue;
         const edits = o.rewrite({ text, loc: `${base}#${k++}`, ctx: ctx('text') });
         if (edits?.length) {
-          const nt = applyAll(text, edits).replace(/\s+/g, '-').replace(/[<>]/g, '');
+          const nt = applyEdits(text, edits).replace(/\s+/g, '-').replace(/[<>]/g, '');
           spans.push({ start: s, end: s + m[1]!.length, text: o.codec.encode(nt) });
         }
       }
@@ -578,7 +590,7 @@ export function rewriteHeaderFields(fields: readonly HeaderField[], o: HeaderRew
       } else out.push(f);
       return;
     }
-    // subject, unknown and X- headers, junk lines: unstructured text
+    // subject, unknown headers, junk lines: unstructured text
     const r = rewriteUnstructured(f, idx, name, v, colon, o, base, policy === 'subject' ? 'subject' : 'text');
     if (r !== f) changed = true;
     out.push(r);
@@ -602,7 +614,7 @@ function rewriteUnstructured(
   const c: SegmentContext = { kind, field: name || 'header' };
   const edits = o.rewrite({ text, loc: base, ctx: c });
   if (!edits?.length || o.mode !== 'write') return f;
-  const nt = applyAll(text, edits);
+  const nt = applyEdits(text, edits);
   if (!f.name) return { name: '', raw: o.codec.encode(nt.replace(/[\r\n]+/g, ' ')) };
   const enc = encodeUnstructured(nt.replace(/[\r\n]+/g, ' '), info.first?.encoding ?? 'Q');
   return { name: f.name, raw: foldField(f.name, enc, o.eol) };
@@ -611,16 +623,6 @@ function rewriteUnstructured(
 function encodeComment(text: string): string {
   if (/[^\x20-\x7e]/.test(text)) return encodeWords(text, 'Q', true);
   return text.replace(/([()\\])/g, '\\$1');
-}
-
-export function applyAll(text: string, edits: readonly { start: number; end: number; text: string }[]): string {
-  let out = '';
-  let at = 0;
-  for (const e of edits) {
-    out += text.slice(at, e.start) + e.text;
-    at = e.end;
-  }
-  return out + text.slice(at);
 }
 
 // ---- parameters (Content-Type, Content-Disposition) -----------------------------------------------------------
@@ -700,8 +702,11 @@ export function parseStructured(rawValue: string): ParsedStructured {
 
 /** Value of a parameter, with RFC 2231 continuations and charsets and RFC 2047 encoded words decoded. */
 export function paramValue(ps: ParsedStructured, name: string, codec: RawCodec = binaryRaw): string | undefined {
-  const all = ps.params.filter((p) => p.name === name);
+  let all = ps.params.filter((p) => p.name === name);
   if (!all.length) return undefined;
+  // RFC 2231: the extended form wins over a plain one given for older readers
+  const ext = all.filter((p) => p.extended || p.section !== undefined);
+  if (ext.length) all = ext.some((p) => p.section !== undefined) ? ext.filter((p) => p.section !== undefined) : [ext[0]!];
   const sorted = [...all].sort((a, b) => (a.section ?? 0) - (b.section ?? 0));
   if (sorted.some((p) => p.extended || p.section !== undefined)) {
     let charset = '';

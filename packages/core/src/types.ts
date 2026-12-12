@@ -1,19 +1,6 @@
 // The contract between format handlers, detectors, the register and the app.
 // core runs in browsers, workers and Node: no DOM, no Node APIs.
 
-/** What a detection is about. Groups (below) are what the user switches on and off. */
-export type EntityType =
-  | 'person'
-  | 'org'
-  | 'email'
-  | 'phone'
-  | 'address'
-  | 'iban'
-  | 'id'
-  | 'secret'
-  | 'amount'
-  | 'custom';
-
 /** The "What to mask" checkboxes. Emails and phones belong to people; custom words are always masked. */
 export type MaskGroup = 'person' | 'org' | 'address' | 'ids' | 'amount';
 

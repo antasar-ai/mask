@@ -6,9 +6,10 @@ import type { Context, Register, Source } from '../register.ts';
 import { SOURCE_CONFIDENCE } from '../register.ts';
 import { isAllCaps, isCapitalized, nameKey } from '../text/normalize.ts';
 import type { Segment, SegmentKind } from '../types.ts';
-import { cueValue, fieldCue, trackerIdField } from './cues.ts';
+import { cueValue, type CueType, ORG_META, PERSON_META, readField, trackerIdField } from './fields.ts';
 import { inList, PARTICLE_ALT, parsePersonName, parseUsername, PARTICLES, splitCamel, splitPeople } from './names.ts';
-import { EMAIL_RE, findPatterns, RESERVED_DOMAIN, splitEmail } from './patterns.ts';
+import { EMAIL_RE, findPatterns, JIRA_MENTION_RE, RESERVED_DOMAIN, splitEmail } from './patterns.ts';
+import { anyOf, capitalise, CLOSING, FEMALE_TITLES, GREETINGS, MALE_TITLES, STREET_ALONE, STREET_PREPOSITIONS, STREET_WORDS, TITLES } from './words.ts';
 
 export interface Candidate {
   key: string;
@@ -24,71 +25,28 @@ export interface Candidate {
   modelLabel?: string;
 }
 
-type FieldClass = 'person' | 'first' | 'last' | 'org' | 'address' | 'initials';
-
-const FIELD_RULES: [RegExp, FieldClass][] = [
-  [/^(k(ü|ue)rzel|kurzzeichen|handzeichen|initials?|initialen|namensk(ü|ue)rzel)$/, 'initials'],
-  [/^(vorname|first ?name|given ?name|firstname|givenname)$/, 'first'],
-  [/^(nachname|last ?name|family ?name|surname|lastname|familyname)$/, 'last'],
-  [/(kunde|customer|client|lieferant|supplier|vendor|firma|company|unternehmen|organi[sz]ation|auftraggeber|auftragnehmer|dienstleister|hersteller|manufacturer|partnerfirma|account ?name)/, 'org'],
-  [/(stra(ss|ß)e|street|adresse|address|anschrift)/, 'address'],
-  [
-    /(assignee|reporter|creator|owner|author|autor|verantwortlich|bearbeiter|zust(ä|ae)ndig|ansprechpartner|ansprechperson|kontakt|contact|mitarbeiter|employee|projektleit|project ?manager|projektmanager|teamleit|sponsor|teilnehmer|attendee|participant|assigned ?to|zugewiesen|erstellt ?von|created ?by|ge(ä|ae)ndert ?von|modified ?by|changed ?by|updated ?by|requester|antragsteller|approver|genehmig|freigabe ?durch|ressource|resource|team ?member|display ?name|displayname|full ?name|fullname|^name$|^person|stakeholder|manager|lead$|^lead|^pm$|^po$|product ?owner|scrum ?master|watcher|beobachter|empf(ä|ae)nger|absender|sender|recipient|unterzeichner|signatory|user ?name|benutzer|^user$|^von$|^an$|^from$|^to$|^cc$|^bcc$|^who$|^wer$)/,
-    'person',
-  ],
-];
-
-// the key that holds the name object: fields.assignee.displayName, System.AssignedTo.displayName, comments[].author.name
-const PERSON_PATH = /(assignee|reporter|creator|author|owner|user|lead|watcher|participant|member|people|person|contact|manager|requester|approver|sender|recipient|attendee|organizer|reviewer|editor|assignedto|createdby|changedby|modifiedby|closedby|resolvedby|activatedby)|^(from|to|cc|bcc)$/i;
-const NAME_KEY = /^(displayname|name|fullname|full_name|firstname|first_name|lastname|last_name|givenname|given_name|familyname|family_name|title)$/i;
-
-export function classifyField(field: string | undefined): FieldClass | undefined {
-  if (!field) return undefined;
-  // JSON paths: fields.assignee.displayName
-  if (/[.[]/.test(field)) {
-    const keys = field.replace(/\[\]/g, '').split('.').filter(Boolean);
-    const last = keys[keys.length - 1] ?? '';
-    if (/^(firstname|first_name|givenname|given_name)$/i.test(last)) return 'first';
-    if (/^(lastname|last_name|familyname|family_name|surname)$/i.test(last)) return 'last';
-    // status.name, priority.name, project.name, components[].name: names of things, not of people
-    if (NAME_KEY.test(last)) return PERSON_PATH.test(keys[keys.length - 2] ?? '') ? 'person' : undefined;
-    return classifyField(last);
-  }
-  const f = field
-    .toLowerCase()
-    .replace(/[_\-:*()[\]#/]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  for (const [re, cls] of FIELD_RULES) if (re.test(f)) return cls;
-  return undefined;
-}
-
-const PERSON_META = /^(dc:creator|cp:lastmodifiedby|creator|lastmodifiedby|last ?author|author|manager|lastauthor|meta:initial-creator|dc:contributor|from|sender)$/i;
-const ORG_META = /^(company|organization|organisation|firma)$/i;
-
 const CAP = String.raw`\p{Lu}[\p{L}\p{M}'’]*[\p{L}\p{M}]`;
 const CAPH = String.raw`${CAP}(?:-${CAP})*`;
 const PART = String.raw`(?:${PARTICLE_ALT})`;
 
 const HONORIFIC_RE = new RegExp(
-  String.raw`(?<![\p{L}])(Herrn?|Frau|Hr\.|Fr\.|Mr\.?|Mrs\.?|Ms\.?|Miss|Dr\.|Prof\.)((?:\s+(?:Dr\.|Prof\.|Dipl\.-\p{L}+\.?|Ing\.|med\.|rer\.\s?nat\.))*)\s+(${CAPH})((?:\s+${PART})*\s+${CAPH})?`,
+  String.raw`(?<![\p{L}])(${anyOf(TITLES)})((?:\s+(?:Dr\.|Prof\.|Dipl\.-\p{L}+\.?|Ing\.|med\.|rer\.\s?nat\.))*)\s+(${CAPH})((?:\s+${PART})*\s+${CAPH})?`,
   'gu',
 );
 const SALUTATION_RE = new RegExp(
-  String.raw`(?:^|[\n.!?;]\s*|\s)(?:Hallo|Hi|Hey|Moin|Servus|Grüezi|Gruezi|Liebe[rs]?|Dear|Hello|Guten\s+(?:Morgen|Tag|Abend)|Danke|Thanks|Thank\s+you)\s*,?\s+(${CAPH})(?:\s+(${CAPH}))?\s*(?=[,!:\n]|$)`,
+  String.raw`(?:^|[\n.!?;]\s*|\s)${anyOf(GREETINGS)}\s*,?\s+(${CAPH})(?:\s+(${CAPH}))?\s*(?=[,!:\n]|$)`,
   'gu',
 );
-const SALUTATION_STOP = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'hr', 'fr', 'herrn', 'team', 'zusammen', 'alle', 'allerseits', 'kollegen', 'kolleginnen', 'leute', 'everyone', 'all', 'folks', 'together', 'there', 'herr', 'frau', 'damen', 'ladies', 'sir', 'madam', 'jungs', 'ihr', 'euch', 'dir', 'ihnen']);
-const CLOSING_RE = /(?:^|\n)[ \t]*(?:(?:viele|beste|liebe|freundliche|herzliche|schöne|sonnige|mit\s+freundlichen|mit\s+besten|freundlichen)\s+grü(?:ß|ss)en?|grü(?:ß|ss)e|gru(?:ß|ss)|vg|lg|bg|mfg|best\s+regards|kind\s+regards|warm\s+regards|regards|best|cheers|thanks|danke|thx|ciao|bis\s+bald)[ \t]*[,!.]?[ \t]*(?:\n[ \t]*\n?[ \t]*|[ \t]+)([^\n]{2,60})/giu;
-// Words one of the patterns above must contain: a cheap test before the pattern runs (same flags, so a
-// pattern match always contains a hint match).
-const HONORIFIC_HINT = /Herr|Frau|Hr\.|Fr\.|Mr|Ms|Miss|Dr\.|Prof\./u;
-const SALUTATION_HINT = /Hallo|Hi|Hey|Moin|Servus|Grüezi|Gruezi|Liebe|Dear|Hello|Guten|Danke|Thank/u;
+// a greeting before a title or a group: Hallo Herr Weber, Hallo Team, Liebe Kollegen
+const SALUTATION_STOP = new Set(['team', 'zusammen', 'alle', 'allerseits', 'kollegen', 'kolleginnen', 'leute', 'everyone', 'all', 'folks', 'together', 'there', 'damen', 'ladies', 'jungs', 'ihr', 'euch', 'dir', 'ihnen']);
+const CLOSING_RE = new RegExp(String.raw`(?:^|\n)[ \t]*${CLOSING}[ \t]*[,!.]?[ \t]*(?:\n[ \t]*\n?[ \t]*|[ \t]+)([^\n]{2,60})`, 'giu');
+// The same words without the context around them: a cheap test before the pattern runs.
+const HONORIFIC_HINT = new RegExp(anyOf(TITLES), 'u');
+const SALUTATION_HINT = new RegExp(anyOf(GREETINGS), 'u');
+const CLOSING_HINT = new RegExp(CLOSING, 'iu');
 const TEAM_WORD = /(?:team|desk|management|support|office|büro|abteilung|gruppe|service|center|centre|hotline|redaktion|vertrieb)$/i;
-const CLOSING_HINT = /gr[üu]|vg|lg|bg|mfg|regards|best|cheers|thanks|danke|thx|ciao|bis/iu;
 const NAME_SHAPE_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH})((?:\s+${PART})*)\s+(${CAPH})(?![\p{L}\p{M}])`, 'gu');
 const MENTION_RE = /(?<![\p{L}\p{N}@.])@([\p{L}][\p{L}\p{M}._-]{1,40}[\p{L}])/gu;
-const JIRA_MENTION_RE = /\[~(?:accountid:)?([^\]\s]{2,80})\]/g;
 // Azure DevOps: <a href="#" data-vss-mention="version:2.0,<guid>">@Anna Schmidt</a>
 const ADO_MENTION_RE = /data-vss-mention=[^>]*>\s*@([^<]{2,80})<\/a>/gi;
 
@@ -110,19 +68,22 @@ export function monthsInDates(text: string): Set<number> {
   return out;
 }
 const LASTFIRST_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(${CAPH}),\s+(${CAP})(?![\p{L}\p{M}])`, 'gu');
+// every street ends in a house number: 12, 3a, 12-14
+const HOUSE = String.raw`\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?`;
+const PREPOSITION = anyOf(STREET_PREPOSITIONS, { sep: ' ' });
+// Hauptstraße 5, Konrad-Adenauer-Straße 1, An der Alster 3
 const STREET_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])((?:\p{Lu}[\p{L}\p{M}.-]*(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad|markt|graben|wall|stieg|promenade|landstraße|landstrasse|quai|kai|gürtel|lände|zeile|steg|halde|-(?:Straße|Strasse|Str\.|Weg|Allee|Platz|Gasse|Ring|Damm|Ufer|Chaussee|Steig|Pfad|Markt|Graben|Wall|Promenade)))|(?:(?:Am|An der|An den|Auf der|Auf dem|Im|In der|In den|Unter den|Zum|Zur|Hinter der|Vor dem)\s+\p{Lu}[\p{L}\p{M}-]+))\s+(\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?)(?![\p{L}\p{N}])`,
+  String.raw`(?<![\p{L}\p{M}])((?:\p{Lu}[\p{L}\p{M}.-]*(?:${anyOf(STREET_WORDS)}|-${anyOf(STREET_WORDS.map(capitalise))}))|(?:${PREPOSITION}\s+\p{Lu}[\p{L}\p{M}-]+))\s+(${HOUSE})(?![\p{L}\p{N}])`,
   'gu',
 );
-// Würzburger Ufer 15, Lange Straße 3, Alte Landstraße 12; Swiss and Austrian: Limmatquai 114, Rossauer Lände 3, Lerchenfelder Gürtel 9
-// Am Graben 16, In der Au 3a: preposition and noun, taken as a street only when a postcode and town follow.
-const STREET3_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])((?:Am|An der|An den|Auf der|Auf dem|Im|In der|In den|Zum|Zur|Unter den|Hinter der|Hinter dem|Vor dem|Bei der|Alte|Alter|Neue|Neuer)\s+\p{Lu}[\p{L}\p{M}-]+)\s+(\d{1,4}\s?[a-zA-Z]?)(?=,?\s+\d{5}\s+\p{Lu})`,
-  'gu',
-);
-
+// Würzburger Ufer 15, Lange Straße 3, Alte Landstraße 12; Swiss and Austrian: Rossauer Lände 3, Lerchenfelder Gürtel 9
 const STREET2_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])(\p{Lu}[\p{L}\p{M}]+(?:er|e|es)\s+(?:Straße|Strasse|Str\.|Weg|Allee|Platz|Ring|Ufer|Damm|Gasse|Markt|Chaussee|Steig|Pfad|Graben|Wall|Promenade|Landstraße|Landstrasse|Tor|Hof|Brücke|Kai|Quai|Lände|Zeile|Gürtel))\s+(\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?)(?![\p{L}\p{N}])`,
+  String.raw`(?<![\p{L}\p{M}])(\p{Lu}[\p{L}\p{M}]+(?:er|e|es)\s+${anyOf([...STREET_WORDS, ...STREET_ALONE].map(capitalise))})\s+(${HOUSE})(?![\p{L}\p{N}])`,
+  'gu',
+);
+// Am Graben 16, In der Au 3a, Alte Gasse 3: a street whatever the noun, when a postcode and town follow
+const STREET3_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{M}])((?:${PREPOSITION}|Alte|Alter|Neue|Neuer)\s+\p{Lu}[\p{L}\p{M}-]+)\s+(\d{1,4}\s?[a-zA-Z]?)(?=,?\s+\d{5}\s+\p{Lu})`,
   'gu',
 );
 /** The hyphenated word around text[at..at+len] is a city or a never-mask term. */
@@ -149,7 +110,7 @@ export class Scanner {
   /** Running text was left out of texts because of the budget: texts do not hold the whole folder. */
   partial = false;
   private textChars = 0;
-  private seenTexts = new Set<string>();
+  private seenTexts = new Map<string, string>();
   /** Keys of the candidates already counted for the file being scanned (files are scanned one at a time). */
   private inFile = new Set<string>();
   private inFilePath = '';
@@ -163,9 +124,11 @@ export class Scanner {
   segment(seg: Segment, path: string) {
     const text = seg.text;
     if (!text) return;
-    if (this.cued(seg, path)) return;
-    if (!/\p{L}/u.test(text)) return;
     const kind = seg.ctx.kind;
+    const field = seg.ctx.field;
+    const read = kind === 'cell' || kind === 'json-value' || kind === 'attribute' ? readField(field) : undefined;
+    if (read && this.cued(seg, path, read.cue)) return;
+    if (!/\p{L}/u.test(text)) return;
     const ctxAt = (at: number): Context => windowContext(text, at, path, kind, seg.ctx.field);
 
     for (const h of findPatterns(text)) {
@@ -175,13 +138,12 @@ export class Scanner {
       else if (h.cued || h.type === 'iban') this.reg.addLiteral(h.type, h.text, path);
     }
 
-    const field = seg.ctx.field;
     if (kind === 'mail-header') this.people(text, 'header', ctxAt(0));
     else if (kind === 'metadata' || kind === 'author') {
       if (kind === 'author' || (field && PERSON_META.test(field))) this.people(text, kind === 'author' ? 'author' : 'metadata', ctxAt(0));
       else if (field && ORG_META.test(field)) this.orgValue(text, ctxAt(0));
-    } else if (kind === 'cell' || kind === 'json-value' || kind === 'attribute') {
-      const cls = classifyField(field);
+    } else if (read) {
+      const cls = read.cls;
       const v = text.trim();
       if ((cls === 'initials' || cls === 'person') && /^\p{Lu}{2,4}$/u.test(v)) this.reg.initials.add(v);
       else if (cls === 'person') this.people(text, 'field', ctxAt(0));
@@ -196,23 +158,24 @@ export class Scanner {
     this.collectCandidates(text, ctxAt, path);
     if (kind !== 'file-name' && this.textChars >= this.textBudget) this.partial = true;
     else if (kind !== 'file-name') {
-      const t = own(text); // the copy, so the file's whole string is not kept alive by a slice
-      this.texts.push({ text: t, path, kind });
-      // a repeated text is read once (classify.ts), so only the first counts
-      if (!this.seenTexts.has(t)) {
-        this.seenTexts.add(t);
+      // one copy per distinct text, so the file's whole string is not kept alive by a slice, and a repeated
+      // text is not copied again; a repeated text is read once (classify.ts), so only the first counts
+      let t = this.seenTexts.get(text);
+      if (t === undefined) {
+        t = own(text);
+        this.seenTexts.set(t, t); // the copy as the key too: a slice as key would keep its file alive
         this.textChars += t.length;
       }
+      this.texts.push({ text: t, path, kind });
     }
   }
 
   /** A value under a staff-number, phone, birth-date or IBAN header (bare digits too), or a Jira or
    * Azure DevOps user ID field: registered as a literal, which the masker replaces wherever it occurs. */
-  private cued(seg: Segment, path: string): boolean {
+  private cued(seg: Segment, path: string, cue: CueType | undefined): boolean {
     const { kind, field } = seg.ctx;
-    if (!field || (kind !== 'cell' && kind !== 'json-value' && kind !== 'attribute')) return false;
+    if (!field) return false;
     const v = seg.text.trim();
-    const cue = fieldCue(field);
     if (cue && cueValue(cue, v)) {
       this.reg.addLiteral(cue, v, path);
       if (cue === 'id' && /^[\p{L}._-]+$/u.test(v)) {
@@ -286,7 +249,7 @@ export class Scanner {
     if (HONORIFIC_HINT.test(text)) for (const m of text.matchAll(HONORIFIC_RE)) {
       const a = m[3]!;
       const b = m[4]?.trim();
-      const g = /^(herrn?|hr\.|mr\.?)$/i.test(m[1]!) ? 'm' : /^(frau|fr\.|mrs\.?|ms\.?|miss)$/i.test(m[1]!) ? 'f' : undefined;
+      const g = MALE_TITLES.includes(m[1]!) ? 'm' : FEMALE_TITLES.includes(m[1]!) ? 'f' : undefined;
       if (g) for (const w of [a, b?.split(/\s+/).pop()]) if (w) reg.hintGender(w, g);
       if (b) {
         if (lex.firstGender(a) && !lex.isWord(b.split(/\s+/).pop()!)) reg.addName(a, b, 'honorific', SOURCE_CONFIDENCE.honorific, ctxAt(m.index));
@@ -296,7 +259,7 @@ export class Scanner {
     if (SALUTATION_HINT.test(text)) for (const m of text.matchAll(SALUTATION_RE)) {
       const a = m[1]!;
       const b = m[2];
-      if (SALUTATION_STOP.has(a.toLowerCase())) continue;
+      if (lex.isHonorific(a) || SALUTATION_STOP.has(a.toLowerCase())) continue;
       const at = m.index + m[0].indexOf(a);
       const greet = /Liebe[rs]?/u.exec(m[0])?.[0];
       if (greet === 'Lieber' || greet === 'Liebe') reg.hintGender(a, greet === 'Lieber' ? 'm' : 'f');
@@ -384,8 +347,8 @@ export class Scanner {
     }
     for (const m of text.matchAll(STREET_RE)) {
       const street = m[1]!;
-      // "In den Jahren 1990", "Am Montag 3": a preposition before an ordinary word is no street
-      if (/^(?:Am|An|Auf|Im|In|Unter|Zum|Zur|Hinter|Vor)\s/.test(street) && lex.isOrdinary(street.split(/\s+/).pop()!)) continue;
+      // "In den Jahren 1990", "Am Montag 3": a preposition (the only street with a space) before an ordinary word is no street
+      if (/\s/.test(street) && lex.isOrdinary(street.split(/\s+/).pop()!)) continue;
       reg.addLiteral('address', m[0], ctxAt(m.index).path, street);
     }
   }

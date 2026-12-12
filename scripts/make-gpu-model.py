@@ -3,7 +3,7 @@
 # graph and three weight parts under 256 MiB each (wrangler puts at most 300 MiB a file into R2). The word table
 # alone is 393 MB in fp16: it is stored as two halves that a Concat joins when the model loads.
 # Measured on 60,000 characters in Chrome on a laptop: 11,000 characters a second against 1,100 for int8 on the
-# processor, and no more names missed (probes/sense.ts).
+# processor, and no more names missed.
 #
 # Usage: python3 -I scripts/make-gpu-model.py models/bardsai/eu-pii-anonimization-multilang-v3/onnx/model.onnx
 # Needs: pip install onnx onnxruntime

@@ -2,6 +2,7 @@
 
 import { inList, isParticle, parsePersonName } from './names.ts';
 import type { Candidate, Scanner } from './scan.ts';
+import { anyOf, STREET_WORDS } from './words.ts';
 import type { Context, Register } from '../register.ts';
 import { nameKey } from '../text/normalize.ts';
 
@@ -170,7 +171,8 @@ function modelName(surface: string, scanner: Scanner) {
   return p;
 }
 
-const HONORIFIC = /^(herrn?|frau|hr|fr|mr|mrs|ms|miss|dr|prof|dipl|ing)\.?$/i;
+// a degree the model reads as part of a name: Dipl.-Ing. Weber
+const DEGREE = /^(?:dipl|ing)\.?$/i;
 /** A ticket key: PLM-748, ABC2-17, AB#1234, #4711. */
 const TICKET_KEY = /^(?:[A-Z][A-Z0-9]{1,9}-\d{1,7}|(?:AB)?#\d{1,7})$/;
 // signature labels the model reads as part of a name: "Max Müller Tel. +49 …"
@@ -190,7 +192,7 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex'], sure = fals
     const w = word.replace(/['’]s$/, '');
     if (!w) break;
     // "Herrn Quaschning", "mit Mai Linh": a title or a protected word (a month) before the name is no part of it
-    if (!out.length && (HONORIFIC.test(w) || lex.isNeverMask(w))) continue;
+    if (!out.length && (lex.isHonorific(w) || DEGREE.test(w) || lex.isNeverMask(w))) continue;
     if (LABEL.test(w) || lex.isNeverMask(w) || (lex.isCity(w) && !lex.isLexiconName(w))) break;
     const particle = out.length > 0 && isParticle(w);
     const shortCaps = w.length <= 4 && w === w.toUpperCase() && !lex.isLexiconName(w); // TPL, PMO, KM
@@ -252,7 +254,7 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
   }
 }
 
-const STREET_END = /(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad|markt|graben|wall|promenade|quai|kai|gürtel|lände|zeile|steg|street|road|avenue|lane|drive|way)$/i;
+const STREET_END = new RegExp(`${anyOf([...STREET_WORDS, 'street', 'road', 'avenue', 'lane', 'drive', 'way'])}$`, 'i');
 
 /**
  * A company the model names. Its distinctive words get a stand-in; ordinary words (Logistik, Rechenzentrum),

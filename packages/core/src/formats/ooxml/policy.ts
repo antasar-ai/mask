@@ -14,9 +14,10 @@ export type PartKind =
   | 'drawingml'
   | 'vml'
   | 'generic'
+  | 'theme'
   | 'wml'
-  | 'wml-settings'
   | 'workbook'
+  | 'styles'
   | 'sst'
   | 'sheet'
   | 'comments'
@@ -73,7 +74,7 @@ export const COMMON_POLICY: readonly PartRule[] = [
   { pattern: '**/media/*.svg', policy: 'rewrite', as: 'generic', note: 'SVG icons and diagrams: text like any XML' },
   { pattern: '**/media/**', policy: 'copy', note: 'photo metadata is removed on write' },
   { pattern: '**/embeddings/**', policy: 'recurse', removable: true, note: 'OLE objects and embedded files; the picture that shows them stays' },
-  { pattern: '**/theme/*.xml', policy: 'copy' },
+  { pattern: '**/theme/*.xml', policy: 'rewrite', as: 'theme', note: 'only the names of the theme and its sets' },
   { pattern: '**/charts/chart*.xml', policy: 'rewrite', as: 'chart' },
   { pattern: '**/charts/chartEx*.xml', policy: 'rewrite', as: 'chart' },
   { pattern: '**/charts/style*.xml', policy: 'copy' },
@@ -109,7 +110,7 @@ const WORD_PARTS: readonly PartRule[] = [
   { pattern: 'styles.xml', policy: 'rewrite', as: 'wml' },
   { pattern: 'stylesWithEffects.xml', policy: 'rewrite', as: 'wml' },
   { pattern: 'numbering.xml', policy: 'rewrite', as: 'wml' },
-  { pattern: 'settings.xml', policy: 'rewrite', as: 'wml-settings' },
+  { pattern: 'settings.xml', policy: 'rewrite', as: 'wml' },
   { pattern: 'webSettings.xml', policy: 'copy' },
   { pattern: 'fontTable.xml', policy: 'copy' },
 ];
@@ -130,7 +131,7 @@ export const DOCX_POLICY: readonly PartRule[] = [
 export const XLSX_POLICY: readonly PartRule[] = [
   { pattern: 'xl/workbook.xml', policy: 'rewrite', as: 'workbook' },
   { pattern: 'xl/sharedStrings.xml', policy: 'rewrite', as: 'sst' },
-  { pattern: 'xl/styles.xml', policy: 'copy' },
+  { pattern: 'xl/styles.xml', policy: 'rewrite', as: 'styles', note: 'quoted text in number formats, cell style names' },
   { pattern: 'xl/calcChain.xml', policy: 'copy' },
   { pattern: 'xl/worksheets/*.xml', policy: 'rewrite', as: 'sheet' },
   { pattern: 'xl/chartsheets/*.xml', policy: 'rewrite', as: 'sheet' },
@@ -224,22 +225,4 @@ export function findRule(table: readonly PartRule[], part: string): PartRule | u
 const macroRes = MACRO_PARTS.map(globToRegExp);
 export function isMacroPart(part: string): boolean {
   return macroRes.some((re) => re.test(part));
-}
-
-/**
- * A part name with numbers and hex IDs replaced by '#', for inventories:
- * "ppt/slides/slide12.xml" -> "ppt/slides/slide#.xml", "ppt/comments/modernComment_12C_3A2B4C5D.xml" ->
- * "ppt/comments/modernComment_#_#.xml".
- */
-export function normalizePartName(part: string): string {
-  return part
-    .split('/')
-    .map((seg) =>
-      seg.replace(/[^_.\-\s]+/g, (tok) => {
-        if (tok.length >= 3 && /[0-9]/.test(tok) && /^[0-9a-f]+$/i.test(tok)) return '#';
-        if (/^\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/i.test(tok)) return '#';
-        return tok.replace(/[0-9]+/g, '#');
-      }),
-    )
-    .join('/');
 }

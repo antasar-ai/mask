@@ -10,7 +10,6 @@
   "devDependencies": {
     "@antasar/mask-core": "workspace:*",
     "@antasar/mask-model": "workspace:*",
-    "@types/node": "^26.6.11",
-    "fflate": "^0.8.4"
+    "@types/node": "^26.6.11"
   }
 }

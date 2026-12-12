@@ -135,3 +135,33 @@ describe('MIME helpers', () => {
     expect(decodeCharset(encodeCharset('Łukasz', 'iso-8859-2')!, 'iso-8859-2')).toBe('Łukasz');
   });
 });
+
+describe('review: RTF places outside the body text', () => {
+  it('masks shape alt text, text in htmltag groups and link tooltips', () => {
+    const rtf =
+      String.raw`{\rtf1\ansi\fromhtml1{\*\htmltag64 <p>}{\*\htmltag0 Klaus Krause}` +
+      String.raw`{\shp{\*\shpinst{\sp{\sn wzDescription}{\sv Klaus Krause}}}}` +
+      String.raw`{\field{\*\fldinst HYPERLINK "https://x.de/" \o "Profil von Klaus Krause"}{\fldrslt Profil}}\par}`;
+    const { out } = run((o) => rewriteRtf(rtf, o), { Krause: 'Kurz' });
+    expect(out).not.toContain('Krause');
+    expect(checkRtf(out!)).toBeUndefined();
+  });
+});
+
+describe('review: charsets and RTF code pages', () => {
+  it('writes UTF-16 with its byte order mark, so it reads back', () => {
+    const b = encodeCharset('Müller', 'utf-16')!;
+    expect([b[0], b[1]]).toEqual([0xff, 0xfe]);
+    expect(decodeCharset(b, 'utf-16')).toBe('Müller');
+  });
+
+  it('reads a double-byte character whose trail byte is written as a plain letter', () => {
+    expect(rtfText(String.raw`{\rtf1\ansi\ansicpg932 \'83e\'83X}`).text).toBe('テス');
+  });
+
+  it('decodes base64 padded on every line', async () => {
+    const { decodeBase64 } = await import('./charset.ts');
+    const lines = ['Hallo Team\n', 'Gruss Max\n'].map((s) => Buffer.from(s).toString('base64')).join('\r\n');
+    expect(new TextDecoder().decode(decodeBase64(lines))).toBe('Hallo Team\nGruss Max\n');
+  });
+});

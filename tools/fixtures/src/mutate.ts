@@ -526,6 +526,7 @@ const NAME_OPS: NameOp[] = [
       { id: 'honorific', line: `${hon(p)} ${p.last} meldet sich.` },
       { id: 'genitive', line: `${gen(p.last)} Bericht liegt vor.` },
       { id: 'first-part', line: `${hon(p)} ${p.last.split('-')[0]} meldet sich.` },
+      { id: 'labelled-list', line: `Teilnehmer: ${full(p)}, ${full(R)}` },
     ],
   },
   {
@@ -638,6 +639,9 @@ const NAME_OPS: NameOp[] = [
       { id: 'list', line: `- [ ] ${p.last} klärt das Budget` },
       { id: 'quote', line: `> ${full(p)} schrieb:` },
       { id: 'numbered', line: `1. ${p.last}` },
+      { id: 'labelled-list', line: `Teilnehmer: ${full(p)}, ${full(R)}` },
+      { id: 'section-caps', line: `§ 5 ${up(p.last)} haftet für Schäden.` },
+      { id: 'number-caps', line: `Nr. 3 ${up(p.last)}, siehe Anlage` },
     ],
   },
   {
@@ -1005,12 +1009,19 @@ export function buildMutants(): Mutant[] {
 /** Seed and people of a mutant. */
 const castKey = (m: Mutant) => `${m.seed}|${m.people.map(full).join(',')}`;
 
+// operators whose leaks show on some seeds only (a dotted login, a surname-first file name): every seed runs
+const EVERY_SEED = new Set(['mention', 'file-name']);
+
 /** The CI subset: every operator and variant once, on one seed each (rotating), first person only. */
 export function quickMutants(all: Mutant[]): Mutant[] {
   const seen = new Set<string>();
   let i = 0;
   const pick: Mutant[] = [];
   for (const m of all) {
+    if (EVERY_SEED.has(m.op)) {
+      pick.push(m);
+      continue;
+    }
     const key = `${m.op}/${m.variant}`;
     if (seen.has(key)) continue;
     const want = SEEDS[i % SEEDS.length]!.id;

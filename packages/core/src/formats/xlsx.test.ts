@@ -4,7 +4,7 @@ import { xlsxHandler } from './xlsx.ts';
 import { HandlerRegistry } from './registry.ts';
 import { collectSegments, rewriteWith } from '../testing.ts';
 import { buildXlsx } from './ooxml/fixtures-xlsx.ts';
-import { allText, APP, partText } from './ooxml/testkit.ts';
+import { allText, APP, NS, partText, rels, XML_DECL } from './ooxml/testkit.ts';
 
 const NAMES = {
   Anna: 'Petra',
@@ -169,10 +169,11 @@ describe('xlsx handler', () => {
     expect(partText(output, 'xl/worksheets/sheet1.xml')).toContain('<x14:filter val="Uwe Kern"/>');
   });
 
-  it('returns the input bytes when nothing changes', async () => {
+  it('writes the same parts when nothing changes', async () => {
+    const { unzipSync } = await import('fflate');
     const input = buildXlsx({ droppable: false });
     const { output } = await rewriteWith(xlsxHandler, input, {});
-    expect(output).toEqual(input);
+    expect(unzipSync(output)).toEqual(unzipSync(input));
   });
 
   describe('planted leaks in dropped parts', () => {
@@ -205,5 +206,91 @@ describe('xlsx handler', () => {
   it('verify checks shared string indices', async () => {
     const bad = buildXlsx({ droppable: false, extra: { 'xl/worksheets/sheet2.xml': partText(buildXlsx({ droppable: false }), 'xl/worksheets/sheet2.xml')!.replace('<row r="1">', '<row r="9"><c r="A9" t="s"><v>99</v></c></row><row r="1">') } });
     expect((await xlsxHandler.verify(bad, writeCtx())).problems.join()).toContain('shared string index 99');
+  });
+});
+
+describe('places a workbook keeps names in', () => {
+  /** The test workbook with parts edited: each entry replaces one string in one part. */
+  const edited = async (edits: Record<string, [string, string][]>, extra: Record<string, string> = {}) => {
+    const { unzipSync, zipSync, strFromU8, strToU8 } = await import('fflate');
+    const files = unzipSync(buildXlsx({ droppable: false }));
+    for (const [part, list] of Object.entries(edits)) {
+      let s = strFromU8(files[part]!);
+      for (const [from, to] of list) {
+        expect(s, `${part}: ${from}`).toContain(from);
+        s = s.replace(from, to);
+      }
+      files[part] = strToU8(s);
+    }
+    for (const [part, s] of Object.entries(extra)) files[part] = strToU8(s);
+    return zipSync(files);
+  };
+
+  it('renames sheets in drawing links, newer chart ranges and conditional formats', async () => {
+    const C15 = 'xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart"';
+    const input = await edited(
+      {
+        'xl/drawings/drawing1.xml': [['descr="Notiz von Clara Vogel"/>', 'descr="Notiz von Clara Vogel"><a:hlinkClick r:id="rIdH"/></xdr:cNvPr>']],
+        'xl/charts/chart1.xml': [
+          ['<c:chartSpace ', `<c:chartSpace ${C15} `],
+          ['<c:strRef>', "<c:strRef><c:extLst><c:ext uri=\"{02D57815-91ED-43cb-92C2-25804820EDAC}\"><c15:fullRef><c15:sqref>'Team Müller'!$A$1:$A$9</c15:sqref></c15:fullRef></c:ext></c:extLst>"],
+          ['</c:cat>', "</c:cat><c:extLst><c:ext uri=\"{02D57815-91ED-43cb-92C2-25804820EDAC}\"><c15:datalabelsRange><c15:f>'Team Müller'!$B$1:$B$2</c15:f></c15:datalabelsRange></c:ext></c:extLst>"],
+        ],
+        'xl/worksheets/sheet1.xml': [['</sheetData>', '</sheetData><conditionalFormatting sqref="A1:A9"><cfRule type="containsText" dxfId="0" priority="1" operator="containsText" text="Anna Schmidt"><formula>NOT(ISERROR(SEARCH("Anna Schmidt",A1)))</formula></cfRule></conditionalFormatting>']],
+      },
+      { 'xl/drawings/_rels/drawing1.xml.rels': rels([{ id: 'rId1', type: 'chart', target: '../charts/chart1.xml' }, { id: 'rIdH', type: 'hyperlink', target: "#'Team Müller'!A1" }]) },
+    );
+    const { output } = await rewriteWith(xlsxHandler, input, NAMES);
+    expect(partText(output, 'xl/drawings/_rels/drawing1.xml.rels')).toContain(`Target="#'Team Kaiser'!A1"`);
+    const chart = partText(output, 'xl/charts/chart1.xml')!;
+    expect(chart).toContain("<c15:sqref>'Team Kaiser'!$A$1:$A$9</c15:sqref>");
+    expect(chart).toContain("<c15:f>'Team Kaiser'!$B$1:$B$2</c15:f>");
+    const s1 = partText(output, 'xl/worksheets/sheet1.xml')!;
+    expect(s1).toContain('text="Petra Wagner"');
+    expect(s1).toContain('SEARCH("Petra Wagner",A1)');
+    noOld(allText(output));
+    expect((await xlsxHandler.verify(output, writeCtx())).problems).toEqual([]);
+  });
+
+  it('masks names in number formats and cell styles, not built-in style names', async () => {
+    const styles = `${XML_DECL}<styleSheet xmlns="${NS.x}"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0 &quot;Huber GmbH&quot;"/><numFmt numFmtId="165" formatCode="dd.mm.yyyy"/></numFmts><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14" applyNumberFormat="1"/></cellXfs><cellStyles count="2"><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Anna Schmidt" xfId="0"/></cellStyles></styleSheet>`;
+    const input = await edited({}, { 'xl/styles.xml': styles });
+    const segs = await collectSegments(xlsxHandler, input);
+    one(segs, (s) => s.text === 'Huber GmbH' && s.loc.startsWith('xl/styles.xml'));
+    one(segs, (s) => s.text === 'Anna Schmidt' && s.loc.startsWith('xl/styles.xml'));
+    expect(segs.some((s) => s.text === 'Normal')).toBe(false);
+    const { output } = await rewriteWith(xlsxHandler, input, { ...NAMES, Normal: 'Anders' });
+    const st = partText(output, 'xl/styles.xml')!;
+    expect(st).toContain('formatCode="#,##0 &quot;Kern GmbH&quot;"');
+    expect(st).toContain('<cellStyle name="Petra Wagner" xfId="0"/>');
+    expect(st).toContain('<cellStyle name="Normal" xfId="0" builtinId="0"/>');
+  });
+
+  it('carries a masked column name that is not a header cell into formulas', async () => {
+    const input = await edited({
+      'xl/tables/table1.xml': [['name="Telefon"', 'name="Dieter Lang"']],
+      'xl/worksheets/sheet1.xml': [['SUM(Tabelle1[Notiz])', 'SUM(Tabelle1[Dieter Lang])']],
+    });
+    const { output } = await rewriteWith(xlsxHandler, input, NAMES);
+    expect(partText(output, 'xl/tables/table1.xml')).toContain('name="Olaf Bach"');
+    expect(partText(output, 'xl/worksheets/sheet1.xml')).toContain('SUM(Tabelle1[Olaf Bach])');
+  });
+
+  it('drops the phonetic reading of a string it masks', async () => {
+    const input = await edited({
+      'xl/sharedStrings.xml': [['<si><t>Anna Schmidt</t></si>', '<si><t>Anna Schmidt</t><rPh sb="5" eb="12"><t>Schmidt</t></rPh><phoneticPr fontId="1"/></si>']],
+      'xl/worksheets/sheet2.xml': [['<is><t>Clara Vogel</t></is>', '<is><t>Clara Vogel</t><rPh sb="0" eb="5"><t>Vogel</t></rPh></is>']],
+    });
+    const { output } = await rewriteWith(xlsxHandler, input, NAMES);
+    noOld(allText(output));
+    expect(partText(output, 'xl/sharedStrings.xml')).toContain('<si><t>Petra Wagner</t><phoneticPr fontId="1"/></si>');
+  });
+
+  it('keeps a word split across runs of a note box together', async () => {
+    const input = await edited({ 'xl/drawings/vmlDrawing1.vml': [['<div style="text-align:left">Bernd Huber</div>', '<div style="text-align:left"><font face="Tahoma">Bernd </font><font face="Tahoma">Hu</font><font>ber</font></div><div>Zeile</div>']] });
+    const segs = await collectSegments(xlsxHandler, input);
+    one(segs, (s) => s.text === 'Bernd Huber\nZeile');
+    const { output } = await rewriteWith(xlsxHandler, input, NAMES);
+    expect(partText(output, 'xl/drawings/vmlDrawing1.vml')).not.toMatch(/Bernd|Hu<\/font>/);
   });
 });

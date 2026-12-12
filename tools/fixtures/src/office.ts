@@ -215,9 +215,21 @@ export interface PdfSpec {
   lines: string[];
 }
 
-/** WinAnsi cannot encode everything; replace what Helvetica cannot draw. */
-function winAnsiSafe(s: string): string {
-  return s.replace(/[„“]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—]/g, '-').replace(/→/g, '->').replace(/[^\x20-\x7e -ÿ€ŠšŽžŒœŸƒ…†‡ˆ‰‹›•˜™]/g, '?'); // WinAnsi has Š Ž Œ too
+const OUTSIDE_WIN_ANSI = /[^\x20-\x7e -ÿ€ŠšŽžŒœŸƒ…†‡ˆ‰‹›•˜™\n]/g; // WinAnsi has Š Ž Œ too
+const BASE_LETTER: Record<string, string> = { ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ı: 'i' };
+
+/**
+ * WinAnsi cannot encode everything; replace what Helvetica cannot draw. A letter it lacks is drawn as its base
+ * letter (Dursunoğlu as Dursunoglu), as a writer would type it, so the truth holds a name and not "DURSUNO?LU".
+ */
+export function winAnsiSafe(s: string): string {
+  return s
+    .replace(/[„“]/g, '"')
+    .replace(/[‚‘’]/g, "'")
+    .replace(/[–—]/g, '-')
+    .replace(/→/g, '->')
+    .replace(OUTSIDE_WIN_ANSI, (ch) => BASE_LETTER[ch] ?? ch.normalize('NFD').replace(/\p{M}/gu, ''))
+    .replace(OUTSIDE_WIN_ANSI, '?');
 }
 
 export async function writePdf(spec: PdfSpec): Promise<Uint8Array> {

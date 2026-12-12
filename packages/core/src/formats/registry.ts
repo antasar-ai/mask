@@ -1,4 +1,5 @@
 import type { FileIssue, FormatHandler, HandlerContext, Rewrite } from '../types.ts';
+import { SkipFileError } from '../types.ts';
 
 /** Picks the handler for a file and wires recursion for embedded files. */
 export class HandlerRegistry {
@@ -28,7 +29,14 @@ export class HandlerRegistry {
         if (!h) return null;
         // an embedded file's locations and records start with its name, so they never collide with the outer file's
         const inner: Rewrite = (s) => rewrite({ ...s, loc: `${name}>${s.loc}`, ctx: s.ctx.record ? { ...s.ctx, record: `${name}>${s.ctx.record}` } : s.ctx });
-        return h.process(bytes, this.context(`${path}/${name}`, mode, inner, issue, depth + 1));
+        const sub = this.context(`${path}/${name}`, mode, inner, issue, depth + 1);
+        const out = await h.process(bytes, sub);
+        // an embedded file is checked like a file of its own; a part that no longer opens fails the outer file
+        if (mode === 'write' && out !== bytes) {
+          const v = await h.verify(out, sub);
+          if (!v.ok) throw new SkipFileError('unsafe', `check failed: ${name}: ${v.problems.slice(0, 3).join('; ')}`);
+        }
+        return out;
       },
     };
   }

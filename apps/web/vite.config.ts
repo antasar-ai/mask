@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -51,7 +51,8 @@ function localAssets(): Plugin {
       // the runtime as the build ships it: gzipped here from the package's own file
       const pack = prefix === '/ort/' && file.endsWith('.wasm.gz') && !existsSync(file) ? file.slice(0, -3) : undefined;
       const real = pack ?? file;
-      if (!real.startsWith(base) || !existsSync(real) || !statSync(real).isFile()) {
+      // base + sep: a sibling folder whose name starts the same (data-old next to data) is outside
+      if (!real.startsWith(base + sep) || !existsSync(real) || !statSync(real).isFile()) {
         res.statusCode = 404;
         res.end();
         return;

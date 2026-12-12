@@ -4,10 +4,11 @@ import { writeMsg } from '../../../../../tools/fixtures/src/writers/msg.ts';
 import type { MailSpec } from '../../../../../tools/fixtures/src/writers/types.ts';
 import type { FileIssue, Segment } from '../../types.ts';
 import { emlHandler } from '../eml.ts';
+import { textHandler } from '../text.ts';
 import { HandlerRegistry } from '../registry.ts';
 import { collectSegments, rewriteWith } from '../../testing.ts';
 import { type CfbEntry, cfbNameCompare, writeCfb } from './cfb-write.ts';
-import { compressRtf, decompressRtf, rtfCrc, storeRtf } from './lzfu.ts';
+import { UNCOMPRESSED, compressRtf, decompressRtf, rtfCrc } from './lzfu.ts';
 import { msgBodies, msgHandler } from './msg.ts';
 import { parseProps, serializeProps, u32 } from './props.ts';
 
@@ -43,6 +44,9 @@ const MAP = {
   'h.weiss@example.com': 'h.wagner@example.org',
 };
 
+// a text attachment goes to the text handler, as in the app
+const REG = new HandlerRegistry([msgHandler, textHandler]);
+
 function find(segs: Segment[], pred: (s: Segment) => boolean): Segment {
   const s = segs.find(pred);
   if (!s) throw new Error('segment not found');
@@ -64,7 +68,7 @@ const fromU16 = (b: Uint8Array) => new TextDecoder('utf-16le').decode(b);
 
 describe('msg: segments', () => {
   it('finds names, addresses, subjects, ids, headers, bodies and attachments with kind, field and record', async () => {
-    const segs = await collectSegments(msgHandler, writeMsg(spec), 'a.msg');
+    const segs = await collectSegments(msgHandler, writeMsg(spec), 'a.msg', REG);
     const byLoc = (loc: string) => find(segs, (s) => s.loc === loc);
     expect(byLoc('__substg1.0_0C1A001F')).toMatchObject({ text: 'Jürgen Müller', ctx: { kind: 'mail-header', field: 'From', record: 'message/sender' } });
     expect(byLoc('__substg1.0_0C1F001F').ctx).toMatchObject({ kind: 'mail-header', field: 'From', record: 'message/sender' });
@@ -96,7 +100,7 @@ describe('msg: segments', () => {
     // attachments
     const a0 = '__attach_version1.0_#00000000';
     for (const tag of ['3707001F', '3704001F', '3001001F']) expect(byLoc(`${a0}/__substg1.0_${tag}`).ctx).toMatchObject({ kind: 'file-name', record: a0 });
-    expect(byLoc(`${a0}/__substg1.0_37010102#p0`).text).toBe('Notiz von Jürgen Müller');
+    expect(find(segs, (s) => s.loc.startsWith('Notizen Müller.txt>')).text).toBe('Notiz von Jürgen Müller');
     // unique locs, envelope before bodies
     expect(new Set(segs.map((s) => s.loc)).size).toBe(segs.length);
     const firstBody = segs.findIndex((s) => s.ctx.kind === 'paragraph');
@@ -105,7 +109,7 @@ describe('msg: segments', () => {
 
   it('scan returns the input; write locs equal scan locs; images are reported', async () => {
     const msg = writeMsg(spec);
-    const reg = new HandlerRegistry([msgHandler]);
+    const reg = REG;
     const scan: string[] = [];
     const issues: FileIssue[] = [];
     expect(await msgHandler.process(msg, reg.context('a.msg', 'scan', (s) => void scan.push(s.loc), (i) => issues.push(i)))).toBe(msg);
@@ -119,10 +123,10 @@ describe('msg: segments', () => {
 describe('msg: rewrite', () => {
   it('masks every place, drops address-bearing binaries and transport headers, keeps bodies in sync', async () => {
     const msg = writeMsg(spec);
-    const { output, issues } = await rewriteWith(msgHandler, msg, MAP, 'a.msg');
+    const { output, issues } = await rewriteWith(msgHandler, msg, MAP, 'a.msg', REG);
     expect(issues.filter((i) => i.level !== 'info')).toEqual([]);
     expect(await msgHandler.verify(output, null as never)).toEqual({ ok: true, problems: [] });
-    const all = (await collectSegments(msgHandler, output)).map((s) => s.text).join('\n');
+    const all = (await collectSegments(msgHandler, output, 'a.msg', REG)).map((s) => s.text).join('\n');
     for (const k of Object.keys(MAP)) expect(all).not.toContain(k);
     expect(all).toContain('Peter Schulz');
     expect(all).toContain('Wagner, Hans');
@@ -339,19 +343,19 @@ describe('msg: special cases', () => {
   });
 
   it('keeps named internet headers that the header policy keeps, as in the transport headers', async () => {
-    // X-MimeOLE: a version number that looks like a phone number must not be masked here and kept there
+    // X-UID: a number that looks like a phone number must not be masked here and kept there
     const guid = new Uint8Array([0x86, 0x03, 0x02, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
-    const name = u16('X-MimeOLE');
+    const name = u16('X-UID');
     const strings = new Uint8Array(4 + name.length);
     new DataView(strings.buffer).setUint32(0, name.length, true);
     strings.set(name, 4);
     const ents = new Uint8Array(8);
     new DataView(ents.buffer).setUint32(4, 1 | (3 << 1), true);
-    const value = 'Produced By Microsoft MimeOLE V6.00.2900.3028';
+    const value = '0171 2900 3028';
     const msg = writeCfb([
       ...storage('', [
         { tag: 0x001a001f, data: u16('IPM.Note') },
-        { tag: 0x007d001f, data: u16(`X-MimeOLE: ${value}\r\n`) },
+        { tag: 0x007d001f, data: u16(`X-UID: ${value}\r\n`) },
         { tag: 0x8000001f, data: u16(value) },
       ], 32),
       { path: '__nameid_version1.0/__substg1.0_00020102', type: 'stream', content: guid },
@@ -364,7 +368,7 @@ describe('msg: special cases', () => {
   it('drops named internet headers that the header policy drops, and names other named properties', async () => {
     const guid = new Uint8Array([0x86, 0x03, 0x02, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
     const name1 = u16('x-originating-ip');
-    const name2 = u16('x-custom-owner');
+    const name2 = u16('keywords');
     const strings = new Uint8Array(4 + name1.length + 4 + name2.length + 2);
     new DataView(strings.buffer).setUint32(0, name1.length, true);
     strings.set(name1, 4);
@@ -389,7 +393,7 @@ describe('msg: special cases', () => {
     ]);
     const segs = await collectSegments(msgHandler, msg);
     expect(segs.map((s) => s.text)).not.toContain('[198.51.100.7]');
-    expect(find(segs, (s) => s.text === 'Hans Weber').ctx).toMatchObject({ kind: 'text', field: 'named:x-custom-owner' });
+    expect(find(segs, (s) => s.text === 'Hans Weber').ctx).toMatchObject({ kind: 'text', field: 'named:keywords' });
     const { output } = await rewriteWith(msgHandler, msg, {});
     const t = tree(output);
     expect(t.has('__substg1.0_8000001F')).toBe(false);
@@ -418,6 +422,26 @@ describe('msg: special cases', () => {
     const v = await msgHandler.verify(writeCfb(entries), null as never);
     expect(v.ok).toBe(false);
     expect(v.problems[0]).toMatch(/0037001F declares 99 bytes/);
+  });
+
+  it('fails a TNEF attachment by its MIME tag, whatever its name', async () => {
+    const issues: FileIssue[] = [];
+    const msg = writeCfb([
+      ...storage('', [{ tag: 0x001a001f, data: u16('IPM.Note') }], 32),
+      ...storage('__attach_version1.0_#00000000/', [{ tag: 0x37050003, value: 1 }, { tag: 0x3707001f, data: u16('daten.dat') }, { tag: 0x370e001f, data: u16('application/ms-tnef') }, { tag: 0x37010102, data: new Uint8Array([0x78, 0x9f, 0x3e, 0x22]) }], 8),
+    ]);
+    const reg = new HandlerRegistry([msgHandler]);
+    await msgHandler.process(msg, reg.context('a.msg', 'scan', () => undefined, (i) => issues.push(i)));
+    expect(issues).toEqual([expect.objectContaining({ level: 'fail', code: 'tnef' })]);
+  });
+
+  it('finds property streams whose names are written in lower case', async () => {
+    const entries = storage('', [{ tag: 0x001a001f, data: u16('IPM.Note') }, { tag: 0x0037001f, data: u16('Hallo Hans Weber') }], 32);
+    for (const e of entries) e.path = e.path.replace(/__substg1\.0_([0-9A-F]{8})$/, (_m, t: string) => `__substg1.0_${t.toLowerCase()}`);
+    const { output } = await rewriteWith(msgHandler, writeCfb(entries), { Weber: 'Kurz' });
+    const t = tree(output);
+    expect(fromU16((t.get('__substg1.0_0037001f') ?? t.get('__substg1.0_0037001F'))!)).toBe('Hallo Hans Kurz');
+    expect(await msgHandler.verify(writeCfb(entries), null as never)).toEqual({ ok: true, problems: [] });
   });
 
   it('accepts .msg and .oft compound files only', () => {
@@ -459,7 +483,12 @@ describe('LZFu', () => {
     expect(decompressRtf(compressRtf(random)).rtf).toEqual(random);
     const big = Uint8Array.from('{\\rtf1 ' + 'Gruss Hans Weber\\par '.repeat(3000) + '}', (c) => c.charCodeAt(0));
     expect(compressRtf(big).length).toBeLessThan(big.length / 4);
-    const stored = storeRtf(big);
+    // the uncompressed "MELA" form: sizes, type, no CRC
+    const stored = new Uint8Array(16 + big.length);
+    new DataView(stored.buffer).setUint32(0, big.length + 12, true);
+    new DataView(stored.buffer).setUint32(4, big.length, true);
+    new DataView(stored.buffer).setUint32(8, UNCOMPRESSED, true);
+    stored.set(big, 16);
     expect(decompressRtf(stored)).toMatchObject({ type: 'MELA', rtf: big });
     // the example of [MS-OXRTFCP] 3.1.1
     const spec1 = new Uint8Array([

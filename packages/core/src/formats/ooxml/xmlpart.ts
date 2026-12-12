@@ -2,8 +2,10 @@
 // processors: a unit is one segment whose text is made of pieces (text tokens, atoms such as tabs,
 // or attribute values). Edits on the unit text are mapped back onto the pieces.
 
-import { checkEdits, distributeEdits, type Edit, type SegmentContext } from '../../types.ts';
+import { applyEdits, distributeEdits, type Edit, type SegmentContext } from '../../types.ts';
 import { decodeBytes, encodeString, type TextEncodingName } from '../encoding.ts';
+import { refsForUnrepresentable } from '../html.ts';
+import { xmlEncodingHint } from '../xmlfile.ts';
 import { decodeEntities, encodeAttr, encodeText, parseAttrs, tokenizeXml, type XmlAttr, type XmlToken } from '../xml.ts';
 
 /** Namespace URIs mapped to the prefixes the processors use, so files with unusual prefixes still match. */
@@ -18,6 +20,7 @@ const NS: Record<string, string> = {
   'http://purl.oclc.org/ooxml/spreadsheetml/main': 'x',
   'http://schemas.openxmlformats.org/drawingml/2006/chart': 'c',
   'http://purl.oclc.org/ooxml/drawingml/chart': 'c',
+  'http://schemas.microsoft.com/office/drawing/2012/chart': 'c15',
   'http://schemas.microsoft.com/office/drawing/2014/chartex': 'cx',
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships': 'r',
   'http://purl.oclc.org/ooxml/officeDocument/relationships': 'r',
@@ -122,7 +125,7 @@ export class XmlPart {
 
   constructor(name: string, bytes: Uint8Array) {
     this.name = name;
-    const dec = decodeBytes(bytes);
+    const dec = decodeBytes(bytes, xmlEncodingHint(bytes));
     this.encoding = dec.encoding;
     this.bom = dec.bom;
     this.tokens = tokenizeXml(dec.text);
@@ -233,9 +236,7 @@ export class XmlPart {
     if (end < 0) return s;
     for (let k = i + 1; k < end; k++) {
       const t = this.tokens[k]!;
-      if (this.parent[k] !== i) continue;
-      if (t.type === 'text') s += decodeEntities(t.raw);
-      else if (t.type === 'cdata') s += t.raw.slice(9, -3);
+      if (this.parent[k] === i && (t.type === 'text' || t.type === 'cdata')) s += tokenText(t);
     }
     return s;
   }
@@ -255,7 +256,8 @@ export class XmlPart {
   toBytes(): Uint8Array {
     let s = '';
     for (const t of this.tokens) s += t.raw;
-    return encodeString(s, this.encoding, this.bom);
+    // a replacement the declared encoding cannot hold goes in as a character reference
+    return encodeString(refsForUnrepresentable(s, this.encoding), this.encoding, this.bom);
   }
 }
 
@@ -380,16 +382,7 @@ export function encodePieceText(s: string, enc: PieceEncoding | undefined): stri
 
 /** Applies unit edits to the part tokens. */
 export function applyUnit(px: XmlPart, u: Unit, edits: Edit[]): void {
-  checkEdits(u.text, edits);
-  let newText = '';
-  {
-    let at = 0;
-    for (const e of edits) {
-      newText += u.text.slice(at, e.start) + e.text;
-      at = e.end;
-    }
-    newText += u.text.slice(at);
-  }
+  const newText = applyEdits(u.text, edits);
   u.result = newText;
   if (u.apply) {
     u.apply(edits, newText);
@@ -416,6 +409,23 @@ export function applyUnit(px: XmlPart, u: Unit, edits: Edit[]): void {
     p.text = s;
     if (p.open !== undefined && /^\s|\s$/.test(s)) ensurePreserve(px, p.open);
   }
+  px.modified = true;
+}
+
+/** Replaces the text content of the element opened at i with raw (encoded) text. */
+export function setElementText(px: XmlPart, open: number, raw: string): void {
+  const end = px.match[open]!;
+  let done = false;
+  if (end >= 0) {
+    for (let k = open + 1; k < end; k++) {
+      const t = px.tokens[k]!;
+      if (px.parent[k] !== open || (t.type !== 'text' && t.type !== 'cdata')) continue;
+      t.raw = done ? '' : raw;
+      t.type = 'text';
+      done = true;
+    }
+  }
+  if (!done && end >= 0) px.tokens[open]!.raw += raw;
   px.modified = true;
 }
 

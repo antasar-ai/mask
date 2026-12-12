@@ -243,10 +243,13 @@ describe('docx handler', () => {
     expect(partText(output, 'word/styles.xml')).toBe(partText(buildDocx({ droppable: false }), 'word/styles.xml'));
   });
 
-  it('returns the input bytes when nothing changes', async () => {
-    const input = buildDocx({ droppable: false });
+  it('writes the same parts when nothing changes, without the archive comment', async () => {
+    const plain = buildDocx({ droppable: false });
+    const note = new TextEncoder().encode('Anna Schmidt');
+    const input = new Uint8Array([...plain.subarray(0, plain.length - 2), note.length, 0, ...note]);
     const { output } = await rewriteWith(docxHandler, input, {});
-    expect(output).toEqual(input);
+    expect(unzipParts(output)).toEqual(unzipParts(plain));
+    expect(new TextDecoder('latin1').decode(output)).not.toContain('Anna Schmidt');
     const scan = await docxHandler.process(input, new HandlerRegistry([docxHandler]).context('t', 'scan', () => undefined, () => {}));
     expect(scan).toBe(input);
   });
@@ -310,7 +313,7 @@ describe('docx handler', () => {
     cfb.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
     const input = buildDocx({ droppable: false, embed: { name: 'oleObject1.bin', bytes: cfb }, extra: { 'word/document.xml': wdoc(object + body) } });
     const { output, issues } = await rewriteWith(docxHandler, input, NAMES, 'doc.docx', reg);
-    expect(issues).toEqual([expect.objectContaining({ level: 'warn', code: 'embedded-removed' })]);
+    expect(issues).toEqual([expect.objectContaining({ level: 'warn', code: 'embedded-removed' }), expect.objectContaining({ level: 'info', code: 'image-not-checked' })]);
     const parts = unzipParts(output);
     expect(parts['word/embeddings/oleObject1.bin']).toBeUndefined();
     expect(partText(output, 'word/_rels/document.xml.rels')).not.toContain('rIdEmb');
@@ -320,7 +323,45 @@ describe('docx handler', () => {
     expect((await docxHandler.verify(output, null as never)).ok).toBe(true);
     // an embedded file its handler refuses goes the same way
     const macro = buildDocx({ droppable: false, embed: { name: 'Book1.xlsx', bytes: buildXlsx({ droppable: false, extra: { 'xl/vbaProject.bin': new Uint8Array([1, 2, 3]) } }) } });
-    expect((await rewriteWith(docxHandler, macro, NAMES, 'doc.docx', reg)).issues).toEqual([expect.objectContaining({ code: 'embedded-removed' })]);
+    expect((await rewriteWith(docxHandler, macro, NAMES, 'doc.docx', reg)).issues.map((i) => i.code)).toEqual(['embedded-removed', 'image-not-checked']);
+  });
+
+  it('blanks the picture of an embedded object, which shows its old text', async () => {
+    const reg = new HandlerRegistry([docxHandler, xlsxHandler]);
+    const utf16 = (t: string) => [...t].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8]);
+    // EMF header (bounds, frame, signature, device sizes), a text record, end of file
+    const emf = new Uint8Array(88 + 32 + 20);
+    const dv = new DataView(emf.buffer);
+    [1, 88, 0, 0, 99, 49, 0, 0, 2000, 1000].forEach((v, k) => dv.setUint32(k * 4, v, true));
+    dv.setUint32(40, 0x464d4520, true);
+    dv.setUint32(72, 1920, true);
+    emf.set(utf16('Anna Schmidt'), 92);
+    dv.setUint32(120, 14, true);
+    const object =
+      '<w:p><w:r><w:object><v:shape id="_x0000_i1025" o:ole="" xmlns:o="urn:schemas-microsoft-com:office:office"><v:imagedata r:id="rIdPrev"/></v:shape>' +
+      '<o:OLEObject xmlns:o="urn:schemas-microsoft-com:office:office" Type="Embed" ProgID="Excel.Sheet.12" ShapeID="_x0000_i1025" r:id="rIdEmb"/></w:object></w:r></w:p>' +
+      '<w:p><w:r><w:pict><v:shape id="s2"><v:imagedata r:id="rIdPic"/></v:shape></w:pict></w:r></w:p>';
+    const plain = buildDocx({ droppable: false, embed: { name: 'Book1.xlsx', bytes: buildXlsx({ droppable: false }) } });
+    const files = unzipParts(plain);
+    const rel = (id: string, t: string) => `<Relationship Id="${id}" Type="${NS.od}/image" Target="${t}"/>`;
+    const input = zipParts({
+      ...files,
+      '[Content_Types].xml': new TextDecoder().decode(files['[Content_Types].xml']).replace('</Types>', '<Default Extension="emf" ContentType="image/x-emf"/></Types>'),
+      'word/_rels/document.xml.rels': new TextDecoder().decode(files['word/_rels/document.xml.rels']).replace('</Relationships>', `${rel('rIdPrev', 'media/image2.emf')}${rel('rIdPic', 'media/image3.emf')}</Relationships>`),
+      'word/document.xml': wdoc(object + body),
+      'word/media/image2.emf': emf,
+      'word/media/image3.emf': emf,
+    });
+    const { output, issues } = await rewriteWith(docxHandler, input, NAMES, 'doc.docx', reg);
+    expect(issues.map((i) => i.code)).toContain('preview-blanked');
+    const preview = unzipParts(output)['word/media/image2.emf']!;
+    expect(new TextDecoder('utf-16le').decode(preview)).not.toContain('Anna');
+    const pv = new DataView(preview.buffer, preview.byteOffset);
+    expect([pv.getUint32(0, true), pv.getUint32(4, true), pv.getUint32(40, true), pv.getUint32(48, true), pv.getUint32(52, true)]).toEqual([1, 88, 0x464d4520, preview.length, 2]);
+    expect([pv.getUint32(24, true), pv.getUint32(28, true), pv.getUint32(32, true), pv.getUint32(36, true), pv.getUint32(72, true)]).toEqual([0, 0, 2000, 1000, 1920]);
+    expect([pv.getUint32(88, true), pv.getUint32(92, true)]).toEqual([14, 20]);
+    // a picture that shows no object stays as it is
+    expect(unzipParts(output)['word/media/image3.emf']).toEqual(emf);
   });
 
   it('skips password-protected files', async () => {
@@ -342,6 +383,15 @@ describe('docx handler', () => {
 
     const img = buildDocx({ droppable: false, embed: { name: 'image9.png', bytes: new Uint8Array([0x89, 0x50]) } });
     await expect(collectSegments(docxHandler, img, 'doc.docx', reg)).resolves.toBeDefined();
+  });
+
+  it('verify reads the parts a write changed: a part copied as it was opens as before', async () => {
+    const reg = new HandlerRegistry([docxHandler]);
+    // a stray close tag in a part Word ignores, but a check of every part would not
+    const input = buildDocx({ droppable: false, extra: { 'word/webSettings.xml': hdr('w:webSettings', '</w:x>') } });
+    const { output } = await rewriteWith(docxHandler, input, NAMES, 'doc.docx', reg);
+    expect((await docxHandler.verify(output, reg.context('doc.docx', 'scan', () => undefined, () => {}))).problems).toEqual([]);
+    expect((await docxHandler.verify(output.slice(), reg.context('doc.docx', 'scan', () => undefined, () => {}))).problems.join()).toContain('word/webSettings.xml');
   });
 
   it('verify reports broken packages', async () => {
@@ -385,6 +435,27 @@ describe('pictures inside a document', () => {
     expect(has(p, 'IDAT') && has(p, 'IEND')).toBe(true);
   });
 
+  it('says that pictures are not checked, embedded ones too, and strips both', async () => {
+    const reg = new HandlerRegistry([docxHandler]);
+    const embedded = buildDocx({ droppable: false, embed: { name: 'photo.jpeg', bytes: jpeg } });
+    for (const mode of ['scan', 'write'] as const) {
+      const issues: { code: string; level: string }[] = [];
+      await docxHandler.process(embedded, reg.context('doc.docx', mode, () => undefined, (i) => issues.push(i)));
+      expect(issues).toEqual([expect.objectContaining({ level: 'info', code: 'image-not-checked', message: '2 pictures copied, not checked' })]);
+    }
+    const { output } = await rewriteWith(docxHandler, embedded, NAMES, 'doc.docx', reg);
+    const j = bytesOf(output, 'word/embeddings/photo.jpeg');
+    expect(has(j, 'Anna Schmidt') || has(j, 'Bernd Huber')).toBe(false);
+    expect(has(j, 'JFIF')).toBe(true);
+  });
+
+  it('stores a stripped picture instead of packing it again', async () => {
+    const { output } = await rewriteWith(docxHandler, input(), NAMES);
+    const { readZip } = await import('./ooxml/package.ts');
+    const methods = Object.fromEntries(readZip(output).map((e) => [e.name, e.method]));
+    expect([methods['word/media/photo.jpeg'], methods['word/media/shot.png'], methods['word/document.xml']]).toEqual([0, 0, 8]);
+  });
+
   it('masks the text of an SVG picture', async () => {
     const { output } = await rewriteWith(docxHandler, input(), NAMES);
     const s = new TextDecoder().decode(bytesOf(output, 'word/media/chart.svg'));
@@ -398,5 +469,80 @@ describe('pictures inside a document', () => {
     const i = [...out].findIndex((b, k) => b === 0x01 && out[k + 1] === 0x12);
     expect(out[i + 9]).toBe(6);
     expect(stripImageMetadata(out, 'jpeg')).toBe(out);
+  });
+});
+
+describe('places a Word file keeps text in', () => {
+  const O = 'xmlns:o="urn:schemas-microsoft-com:office:office"';
+  const mini = (inner: string, extra: Record<string, string | Uint8Array> = {}, docRels: { id: string; type: string; target: string; external?: boolean }[] = []) =>
+    zipParts({
+      '[Content_Types].xml': contentTypes({ 'word/document.xml': `${WT}.document.main+xml`, 'docProps/app.xml': CT.app }),
+      '_rels/.rels': rels([{ id: 'rId1', type: 'officeDocument', target: 'word/document.xml' }, { id: 'rId3', type: 'extended-properties', target: 'docProps/app.xml' }]),
+      'word/document.xml': wdoc(inner),
+      'docProps/app.xml': APP({}),
+      ...(docRels.length ? { 'word/_rels/document.xml.rels': rels(docRels) } : {}),
+      ...extra,
+    });
+
+  it('masks percent-encoded names in link targets and writes them encoded again', async () => {
+    const input = mini('<w:p><w:hyperlink r:id="rIdL1"><w:r><w:t>Vertrag</w:t></w:r></w:hyperlink></w:p>', {
+      'docProps/app.xml': XML_DECL + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><HLinks><vt:vector size="1" baseType="variant"><vt:variant><vt:lpwstr>mailto:a@example.com?subject=Termin%20mit%20Anna%20Schmidt</vt:lpwstr></vt:variant></vt:vector></HLinks></Properties>',
+    }, [
+      { id: 'rIdL1', type: 'hyperlink', target: 'file:///C:\\Users\\Anna%20M%C3%BCller\\Vertrag%20Schmidt.docx', external: true },
+      { id: 'rIdL2', type: 'hyperlink', target: 'mailto:a@example.com?subject=Termin%20mit%20Anna%20Schmidt', external: true },
+    ]);
+    const segs = await collectSegments(docxHandler, input);
+    expect(segs.map((s) => s.text)).toContain('file:///C:\\Users\\Anna Müller\\Vertrag Schmidt.docx');
+    expect(segs.filter((s) => s.text === 'mailto:a@example.com?subject=Termin mit Anna Schmidt')).toHaveLength(2);
+    const { output } = await rewriteWith(docxHandler, input, { 'Anna Müller': 'Ida Roth', Schmidt: 'Wagner', 'Anna Schmidt': 'Petra Grün' });
+    const r = partText(output, 'word/_rels/document.xml.rels')!;
+    expect(r).toContain('Target="file:///C:\\Users\\Ida%20Roth\\Vertrag%20Wagner.docx"');
+    expect(r).toContain('Target="mailto:a@example.com?subject=Termin%20mit%20Petra%20Gr%C3%BCn"');
+    expect(partText(output, 'docProps/app.xml')).toContain('subject=Termin%20mit%20Petra%20Gr%C3%BCn');
+    // a malformed escape stays as it was
+    // a Latin-1 escape reads as Latin-1, a malformed one stays as it was
+    const odd = mini('', {}, [{ id: 'rIdL1', type: 'hyperlink', target: 'file:///M%FCller%20Schmidt%2G', external: true }]);
+    expect((await collectSegments(docxHandler, odd)).map((s) => s.text)).toContain('file:///Müller Schmidt%2G');
+    expect(partText((await rewriteWith(docxHandler, odd, { Schmidt: 'Wagner' })).output, 'word/_rels/document.xml.rels')).toContain('Target="file:///M%FCller%20Wagner%2G"');
+  });
+
+  it('masks the signer of a signature line', async () => {
+    const input = mini(`<w:p><w:r><w:pict><v:shape id="s1"><o:signatureline ${O} v:ext="edit" id="{1}" o:suggestedsigner="Anna Schmidt" o:suggestedsigner2="Leiterin" o:suggestedsigneremail="anna.schmidt@example.com" o:signinginstructions="Bitte Anna Schmidt unterschreiben" issignatureline="t"/></v:shape></w:pict></w:r></w:p>`);
+    const segs = await collectSegments(docxHandler, input);
+    for (const t of ['Anna Schmidt', 'Leiterin', 'anna.schmidt@example.com', 'Bitte Anna Schmidt unterschreiben']) expect(one(segs, (s) => s.text === t).ctx.kind).toBe('author');
+    const { output } = await rewriteWith(docxHandler, input, NAMES);
+    expect(allText(output)).not.toMatch(/Anna|Schmidt/);
+  });
+
+  it('masks smart tag values, editing permissions, WordArt and building block names', async () => {
+    const input = mini(
+      '<w:p><w:smartTag w:uri="urn:schemas-microsoft-com:office:smarttags" w:element="PersonName"><w:smartTagPr><w:attr w:name="ProductID" w:val="Anna Schmidt"/></w:smartTagPr><w:r><w:t>Anna</w:t></w:r></w:smartTag></w:p>' +
+        '<w:p><w:permStart w:id="1" w:ed="clara.vogel@example.com"/><w:r><w:t>frei</w:t></w:r><w:permEnd w:id="1"/></w:p>' +
+        '<w:p><w:r><w:pict><v:shape id="w1"><v:textpath style="font-family:Arial" string="Bernd Huber"/></v:shape></w:pict></w:r></w:p>',
+      {
+        'word/glossary/document.xml': hdr('w:glossaryDocument', '<w:docParts><w:docPart><w:docPartPr><w:name w:val="Gruß Dieter Lang"/><w:description w:val="Unterschrift von Dieter Lang"/></w:docPartPr><w:docPartBody><w:p/></w:docPartBody></w:docPart></w:docParts>'),
+      },
+      [{ id: 'rIdGloss', type: 'glossaryDocument', target: 'glossary/document.xml' }],
+    );
+    const segs = await collectSegments(docxHandler, input);
+    expect(one(segs, (s) => s.text === 'clara.vogel@example.com').ctx.kind).toBe('author');
+    for (const t of ['Anna Schmidt', 'Bernd Huber', 'Gruß Dieter Lang', 'Unterschrift von Dieter Lang']) one(segs, (s) => s.text === t);
+    const { output } = await rewriteWith(docxHandler, input, NAMES);
+    expect(allText(output)).not.toMatch(/Anna|Schmidt|clara|Bernd|Huber|Dieter|Lang/);
+    // a style keeps its name
+    const styled = mini('', { 'word/styles.xml': hdr('w:styles', '<w:style w:styleId="Anna"><w:name w:val="Anna"/></w:style>') }, [{ id: 'rIdS', type: 'styles', target: 'styles.xml' }]);
+    expect(partText((await rewriteWith(docxHandler, styled, NAMES)).output, 'word/styles.xml')).toContain('<w:name w:val="Anna"/>');
+  });
+
+  it('masks the names of a theme, its colours and fonts', async () => {
+    const theme = `${XML_DECL}<a:theme xmlns:a="${NS.a}" name="Huber GmbH"><a:themeElements><a:clrScheme name="Huber Farben"/><a:fontScheme name="Huber Schrift"><a:majorFont><a:latin typeface="Huber Sans"/></a:majorFont></a:fontScheme><a:fmtScheme name="Office"/></a:themeElements></a:theme>`;
+    const input = mini('', { 'word/theme/theme1.xml': theme }, [{ id: 'rIdT', type: 'theme', target: 'theme/theme1.xml' }]);
+    const { output } = await rewriteWith(docxHandler, input, { Huber: 'Kern' });
+    const t = partText(output, 'word/theme/theme1.xml')!;
+    expect(t).toContain('name="Kern GmbH"');
+    expect(t).toContain('<a:clrScheme name="Kern Farben"/>');
+    expect(t).toContain('<a:fontScheme name="Kern Schrift">');
+    // a font is not a name
+    expect(t).toContain('typeface="Huber Sans"');
   });
 });

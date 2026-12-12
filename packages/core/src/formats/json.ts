@@ -19,6 +19,8 @@ export interface JsonString {
   loc: string;
   /** Path of the object the string belongs to, with indices. */
   record: string;
+  /** A number, not a string: a phone or staff number can be written without quotes. */
+  number?: boolean;
 }
 
 interface Frame {
@@ -119,6 +121,10 @@ export function scanJson(src: string, visit: (s: JsonString) => void, multi = fa
       // number, true, false, null
       const m = /^(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(src.slice(i, i + 64));
       if (!m) fail(`unexpected ${JSON.stringify(c)}`);
+      if (/^\d{3}/.test(m![0]) && (!top || top.type === 'arr' || !top.expectKey)) {
+        const p = valuePath();
+        visit({ start: i, end: i + m![0].length, value: m![0], isKey: false, path: p.path, loc: p.loc, record: top ? top.loc : '', number: true });
+      }
       i += m![0].length;
       if (!top) doc++;
     }
@@ -154,8 +160,10 @@ async function processJson(input: Uint8Array, ctx: HandlerContext): Promise<Uint
     const loc = s.loc || '$';
     const segCtx: SegmentContext = s.isKey ? { kind: 'json-key' } : { kind: 'json-value', record: s.record || '$' };
     if (s.path) segCtx.field = s.path;
+    if (s.number) segCtx.valueType = 'number';
     const out = rewriteText(rewrite, s.value, loc, segCtx);
-    if (out !== undefined) splices.push({ start: s.start, end: s.end, text: escapeJson(out, src.slice(s.start, s.end), asciiOnly) });
+    // a replaced number is written as a string: a stand-in is no number
+    if (out !== undefined) splices.push({ start: s.start, end: s.end, text: s.number ? JSON.stringify(out) : escapeJson(out, src.slice(s.start, s.end), asciiOnly) });
   }, MULTI_EXTS.has(extOf(ctx.path)));
   return finishText(input, ctx, dec, splices);
 }

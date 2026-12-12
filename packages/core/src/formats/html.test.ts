@@ -45,10 +45,11 @@ describe('html handler', () => {
     expect(out).toContain('name = "Max Mustermann"'); // script untouched
   });
 
-  it('masks names in comments, keeps conditional comments and commented-out markup', async () => {
+  it('masks names in comments, commented-out markup and the inside of conditional comments', async () => {
     const html = '<html><body><!-- Entwurf von Max Mustermann --><p>Max <!-- Mustermann? --> Mustermann</p><!--[if mso]>Max<![endif]--><!-- <p>Max</p> --></body></html>';
     const segs = await collectSegments(htmlHandler, utf8(html), 'a.html');
-    expect(segs.filter((s) => s.ctx.field === 'comment').map((s) => s.text)).toEqual(['Entwurf von Max Mustermann', 'Mustermann?']);
+    expect(segs.filter((s) => s.ctx.field === 'comment').map((s) => s.text)).toEqual(['Entwurf von Max Mustermann', 'Mustermann?', '<p>Max</p>']);
+    expect(segs.filter((s) => s.text === 'Max')).toHaveLength(1);
     expect(segs.find((s) => s.text.startsWith('Max'))!.text).toBe('Max  Mustermann');
     const { output } = await rewriteWith(htmlHandler, utf8(html), { Mustermann: 'Kurz--Lang>' }, 'a.html');
     expect(fromUtf8(output)).toBe(

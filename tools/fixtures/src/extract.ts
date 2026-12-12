@@ -413,8 +413,13 @@ function cfbViews(b: Uint8Array, depth: number): string[] {
     const content = entry.content as Uint8Array | number[] | undefined;
     if (!content || content.length === 0 || entry.type !== 2) return;
     const data = content instanceof Uint8Array ? content : new Uint8Array(content);
-    out.push(utf16le.decode(data.length % 2 ? data.subarray(0, data.length - 1) : data), latin1.decode(data), utf8.decode(data));
     const upper = entry.name.toUpperCase();
+    // an attached ZIP, Office file or PDF is read as what it is: its compressed bytes hold two capitals by chance
+    if (upper.includes('3701') && isContainer(data)) {
+      if (depth < MAX_DEPTH) out.push(...extractViews(data, entry.name, depth + 1));
+      return;
+    }
+    out.push(utf16le.decode(data.length % 2 ? data.subarray(0, data.length - 1) : data), latin1.decode(data), utf8.decode(data));
     if (upper.includes('1009')) {
       const rtf = lzfuDecompress(data);
       if (rtf) {

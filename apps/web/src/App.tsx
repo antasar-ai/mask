@@ -5,7 +5,7 @@ import type { Entry, FileResult, Question } from '@antasar/mask-core';
 import { Check, Questions } from './check.tsx';
 import { Done, Save, Saving, type Saved } from './finish.tsx';
 import { BAR, barIndex, next, type Flow, type FlowEvent } from './flow.ts';
-import { download, Icon, isSystemFile, Problem, suggestPassword, today, useToast, type Key } from './parts.tsx';
+import { distinctFiles, download, Icon, isSystemFile, Problem, suggestPassword, today, useToast, type Key } from './parts.tsx';
 import { picked } from './tree.tsx';
 import type { Added, Device, FromWorker, InputFile, Overview, Phase, Probe, Reply, Summary, ToWorker } from './protocol.ts';
 import { Restore } from './restore.tsx';
@@ -68,8 +68,9 @@ export function App() {
   const [toast, showToast] = useToast();
   /** The folder the copy is saved to: made when the write starts, removed when it does not finish. */
   const dest = useRef<{ parent: FileSystemDirectoryHandle; name: string }>(undefined);
-  /** The masked ZIP in the private storage: it stays until new files, a new save or Start over, so a slow download can finish. */
-  const zipName = useRef<string>(undefined);
+  /** The masked ZIP in the private storage: it stays until new files, a new save or Start over, so a slow download can finish.
+   * Its Web Lock is held until then: no tab's clean-up deletes it meanwhile. */
+  const zip = useRef<{ name: string; release: () => void }>(undefined);
   /** Counts saves; Cancel moves it on, so the answer of a save that finished anyway is dropped. */
   const saveRun = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -78,6 +79,7 @@ export function App() {
   const worker = useRef<Worker | null>(null);
   const pending = useRef(new Map<number, [(m: FromWorker) => void, (e: Error) => void]>());
   const seq = useRef(0);
+  const probed = useRef(false);
   const call: Call = (m) =>
     new Promise((resolve, reject) => {
       const id = ++seq.current;
@@ -104,7 +106,8 @@ export function App() {
       dispatch(e.message ? { type: 'fail', message: e.message } : { type: 'crash', message: 'The page could not start its worker. Reload the page.' });
     };
     worker.current = w;
-    call({ type: 'probe' }).then(setProbe, () => undefined);
+    // the computer does not change when the worker is replaced: one system check is enough
+    if (!probed.current) call({ type: 'probe' }).then((p) => ((probed.current = true), setProbe(p)), () => undefined);
   };
   useEffect(() => {
     boot();
@@ -144,7 +147,7 @@ export function App() {
   const choose = async (picked: Promise<InputFile[]>) => {
     let list: InputFile[];
     try {
-      list = (await picked).filter((f) => !isSystemFile(f.path));
+      list = distinctFiles((await picked).filter((f) => !isSystemFile(f.path)));
     } catch (e) {
       return dispatch({ type: 'fail', message: `The folder could not be read. ${message(e)}` });
     }
@@ -166,6 +169,8 @@ export function App() {
     try {
       const r = await call({ type: 'scan', files, options: jobOptions(settings, basic), device: device ?? 'cpu', previous: previous && { bytes: previous.bytes, password: previous.password } });
       setScan({ ...r, pictures: new Set(r.pictures), entries: null, answers: {}, added: 0, version: 0 });
+      // the system check runs once: a model that ran is in the browser now
+      if (r.device) setProbe((p) => p && { ...p, [r.device!]: { ...p[r.device!], cached: true } });
       dispatch({ type: 'scanned', questions: r.questions.length });
     } catch (e) {
       fail(e);
@@ -188,23 +193,28 @@ export function App() {
   };
 
   // ---- the check: answers and added names change the copy ------------------------------------------------------
-  const update = (r: { entries: Entry[]; overview: Overview }, patch: Partial<Scan> = {}) => setScan((s) => s && { ...s, ...patch, entries: r.entries, overview: r.overview, version: s.version + 1 });
+  /** A decision or an added name changes the copy (version counts them); the list of names alone does not. */
+  const update = (r: { entries: Entry[]; overview: Overview }, change?: (s: Scan) => Partial<Scan>) =>
+    setScan((s) => s && { ...s, ...change?.(s), entries: r.entries, overview: r.overview, version: change ? s.version + 1 : s.version });
   const decide = (key: string, decision: 'mask' | 'keep') => {
     setScan((s) => s && { ...s, answers: { ...s.answers, [key]: decision } });
-    call({ type: 'decide', key, decision }).then((r) => update(r), fail);
+    call({ type: 'decide', key, decision }).then((r) => update(r, () => ({})), fail);
   };
   const addNames = async (texts: string[]): Promise<Added[]> => {
     const r = await call({ type: 'add', texts });
-    update(r, { added: (scan?.added ?? 0) + r.added.filter((a) => a.count || a.partial).length });
+    update(r, (s) => ({ added: s.added + r.added.filter((a) => a.count || a.partial).length }));
     return r.added;
   };
   const showNames = () => call({ type: 'entries' }).then((r) => update(r), fail);
 
   // ---- saving --------------------------------------------------------------------------------------------------
-  const dropZip = () => {
-    const name = zipName.current;
-    zipName.current = undefined;
-    if (name) call({ type: 'forget', name }).catch(() => undefined);
+  /** Deletes the ZIP of this tab; with a name, only if it is still that one: a later save has its own. */
+  const dropZip = (only?: string) => {
+    const z = zip.current;
+    if (!z || (only && z.name !== only)) return;
+    zip.current = undefined;
+    z.release();
+    call({ type: 'forget', name: z.name }).catch(() => undefined);
   };
   const write = async () => {
     const run = ++saveRun.current;
@@ -214,21 +224,26 @@ export function App() {
     // ?writers=N sets the number of write workers (0: one thread), for timing and tests
     const writers = new URLSearchParams(location.search).get('writers');
     const password = keep.on && keep.password ? keep.password : undefined;
+    const zipFile = d ? undefined : `masked-${Date.now()}.zip`;
     try {
+      if (zipFile) {
+        const held = hold(zipFile);
+        zip.current = { name: zipFile, release: () => void held.then((release) => release()) };
+        await held;
+      }
       const out = d && (await d.parent.getDirectoryHandle(d.name, { create: true }));
-      const r = await call({ type: 'write', out, restore: keep.on, restorePassword: password, writers: writers ? Number(writers) : undefined });
+      const r = await call({ type: 'write', out, zip: zipFile, restore: keep.on, restorePassword: password, writers: writers ? Number(writers) : undefined });
       const name = `masked-${today()}.zip`;
-      zipName.current = r.zipFile;
       if (run !== saveRun.current) {
         // cancelled while the last steps ran: nothing is saved after all
-        dropZip();
+        dropZip(zipFile);
         if (d) await d.parent.removeEntry(d.name, { recursive: true }).catch(() => undefined);
         return;
       }
       if (r.zipFile) {
         const root = await navigator.storage.getDirectory();
         download(await (await root.getFileHandle(r.zipFile)).getFile(), name);
-      } else if (r.zip) download(new Blob([r.zip], { type: 'application/zip' }), name);
+      } else if (r.zip) download(r.zip, name);
       const a = Object.values(scan?.answers ?? {});
       setSaved({
         summary: r.summary,
@@ -239,12 +254,14 @@ export function App() {
         password,
         keySaved: false,
         planned: files.length - (scan?.skipped.length ?? 0),
-        run: { settings, model: !!scan?.usedModel, answers: { mask: a.filter((x) => x === 'mask').length, keep: a.filter((x) => x === 'keep').length, added: scan?.added ?? 0 } },
+        run: { settings, model: !!scan?.usedModel, device: scan?.device, answers: { mask: a.filter((x) => x === 'mask').length, keep: a.filter((x) => x === 'keep').length, added: scan?.added ?? 0 } },
       });
       dispatch({ type: 'written' });
     } catch (e) {
+      if (zipFile) dropZip(zipFile);
       if (d) await d.parent.removeEntry(d.name, { recursive: true }).catch(() => undefined);
-      fail(e);
+      // a save that was cancelled or replaced has nothing left to say
+      if (run === saveRun.current) fail(e);
     }
   };
   const save = async (toFolder: boolean) => {
@@ -306,7 +323,7 @@ export function App() {
   let screen: ReactNode = null;
   if (step === 'start') screen = <Start ui={ui} settings={settings} probe={probe} progress={progress} error={error} onFiles={choose} />;
   else if (step === 'setup') screen = <Setup ui={ui} files={all} unpicked={unpicked} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} previous={previous} setPrevious={setPrevious} error={error} onScan={() => (dispatch({ type: 'scan' }), void startScan())} />;
-  else if (step === 'scan') screen = <Scanning files={picked(all, unpicked).length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} onCancel={cancel} onRetry={() => retryScan()} onBasic={() => retryScan(true)} onBack={() => dispatch({ type: 'back' })} />;
+  else if (step === 'scan') screen = <Scanning files={picked(all, unpicked).length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} onCancel={cancel} onRetry={() => retryScan()} onBasic={() => retryScan(true)} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
   else if (step === 'questions' && scan?.questions.length) screen = <Questions scan={scan} error={error} onAnswer={decide} onDone={() => dispatch({ type: 'answered' })} onBack={() => dispatch({ type: 'back' })} />;
   else if (step === 'check' && scan) screen = <Check ui={ui} files={files} scan={scan} settings={settings} error={error} onDecide={decide} onAdd={addNames} onNames={showNames} />;
   else if (step === 'save' && scan) screen = <Save files={files.length} scan={scan} keep={keep} setKeep={setKeep} copy={copy} error={error} onSave={save} onBack={() => dispatch({ type: 'back' })} />;
@@ -391,6 +408,14 @@ function CopyBox({ text, onClose }: { text: string; onClose: () => void }) {
       </button>
     </dialog>
   );
+}
+
+/** Takes the Web Lock of this name and keeps it; the promise holds the function that lets it go. */
+function hold(name: string): Promise<() => void> {
+  if (!navigator.locks) return Promise.resolve(() => undefined);
+  return new Promise((held) => {
+    navigator.locks.request(name, () => new Promise<void>((release) => held(release))).catch(() => held(() => undefined));
+  });
 }
 
 /** masked-2026-12-09, or masked-2026-12-09 (2) when that exists. */

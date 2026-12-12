@@ -2,15 +2,15 @@
 // apply the part policy (drop, rewrite, recurse, copy, or fail), and write the package back.
 
 import { SkipFileError, UnsupportedPartError, type FormatHandler, type HandlerContext, type VerifyResult } from '../../types.ts';
-import { decodeBytes, extOf, sameBytes } from '../encoding.ts';
-import { checkBalanced } from '../xml.ts';
-import { CONTENT_TYPES, OoxmlPackage, parseRels, relType, safeDecode, sourceOfRels } from './package.ts';
-import { appUnits, chartUnits, coreUnits, drawingUnits, emitUnits, genericUnits, relsUnits, vmlUnits } from './parts.ts';
+import { extOf, sameBytes } from '../encoding.ts';
+import { checkTokens } from '../xml.ts';
+import { CONTENT_TYPES, isCompoundFile, isZip, OoxmlPackage, parseRels, relType, safeDecode, sourceOfRels } from './package.ts';
+import { appUnits, byOrder, chartSheetUnits, chartUnits, coreUnits, drawingUnits, emitUnits, genericUnits, relsUnits, themeUnits, vmlUnits } from './parts.ts';
 import { DROPPED_RELATIONSHIP_TYPES, findRule, isMacroPart, type PartKind, type PartRule } from './policy.ts';
 import type { Unit, XmlPart } from './xmlpart.ts';
 import { IMAGE_EXT } from '../media.ts';
-import { stripImageMetadata } from '../imagemeta.ts';
-import { isCompoundFile, isZip } from './zip.ts';
+import { PHOTO_EXT, stripImageMetadata } from '../imagemeta.ts';
+import { blankPicture, objectPictures } from './previews.ts';
 import { legacyOfficeKind } from '../legacy.ts';
 
 export type PartProcessor = (px: XmlPart, pkg: OoxmlPackage, ctx: HandlerContext) => Unit[];
@@ -29,18 +29,19 @@ export interface OoxmlFormat {
   processors: Partial<Record<PartKind, PartProcessor>>;
   /** Rewrites all 'rewrite' parts at once, for formats with state across parts (Excel). */
   rewriteParts?: (pkg: OoxmlPackage, parts: PlannedPart[], ctx: HandlerContext) => void;
-  /** Extra structural checks. */
-  verifyExtra?: (pkg: OoxmlPackage, problems: string[]) => void;
+  /** Extra structural checks; changed holds the parts a write changed, when known. */
+  verifyExtra?: (pkg: OoxmlPackage, problems: string[], changed: ReadonlySet<string> | undefined) => void;
 }
 
 export const SHARED_PROCESSORS: Partial<Record<PartKind, PartProcessor>> = {
   rels: (px) => relsUnits(px),
   core: (px) => coreUnits(px),
   app: (px) => appUnits(px),
-  chart: (px) => chartUnits(px),
+  chart: (px) => byOrder([...chartUnits(px), ...chartSheetUnits(px)]),
   drawingml: (px) => drawingUnits(px),
   vml: (px) => vmlUnits(px),
   generic: (px) => genericUnits(px),
+  theme: (px) => themeUnits(px),
 };
 
 
@@ -57,6 +58,7 @@ export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
       const plan = planParts(pkg, format.policy);
       applyDrops(pkg, plan);
       const rewrite = plan.filter((p) => p.rule.policy === 'rewrite' && pkg.has(p.name));
+      const previews = objectPictures(pkg, rewrite.map((p) => p.name));
       if (format.rewriteParts) format.rewriteParts(pkg, rewrite, ctx);
       else {
         for (const p of rewrite) {
@@ -66,10 +68,22 @@ export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
           emitUnits(px, proc(px, pkg, ctx), ctx);
         }
       }
-      await recurseParts(pkg, plan, ctx);
+      const unread = await recurseParts(pkg, plan, ctx);
+      const pictures = [...plan.filter((p) => p.rule.policy === 'copy' && IMAGE_EXT.has(extOf(p.name)) && pkg.has(p.name) && !previews.includes(p.name)).map((p) => p.name), ...unread];
+      if (pictures.length) {
+        const message = pictures.length === 1 ? 'A picture copied, not checked' : `${pictures.length} pictures copied, not checked`;
+        ctx.issue({ level: 'info', code: 'image-not-checked', message });
+      }
+      if (previews.length) {
+        const message = previews.length === 1 ? 'The picture of an embedded object is left empty: Office draws it again when the object is opened' : `${previews.length} pictures of embedded objects are left empty: Office draws them again when the objects are opened`;
+        ctx.issue({ level: 'info', code: 'preview-blanked', message });
+      }
       if (ctx.mode === 'scan') return input;
-      scrubPictures(pkg, plan);
-      return pkg.toBytes();
+      for (const name of previews) pkg.setBytes(name, blankPicture(pkg.bytes(name), extOf(name)));
+      scrubPictures(pkg, pictures);
+      const out = pkg.toBytes();
+      written.set(out, pkg.changedParts());
+      return out;
     },
     async verify(output) {
       return verifyPackage(output, format);
@@ -131,12 +145,14 @@ function relationshipTargets(pkg: OoxmlPackage): Set<string> {
 }
 
 export function applyDrops(pkg: OoxmlPackage, plan: readonly PlannedPart[]): void {
-  for (const p of plan) if (p.rule.policy === 'drop' && pkg.has(p.name)) pkg.dropPart(p.name);
+  pkg.dropParts(plan.filter((p) => p.rule.policy === 'drop' && pkg.has(p.name)).map((p) => p.name));
   pkg.removeRelationships((r) => DROPPED_RELATIONSHIP_TYPES.includes(relType(r.type)));
 }
 
-async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx: HandlerContext): Promise<void> {
-  let removed = 0;
+/** Recurses into embedded files; returns the embedded pictures no handler reads, which are kept. */
+async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx: HandlerContext): Promise<string[]> {
+  const removed: string[] = [];
+  const pictures: string[] = [];
   for (const p of plan) {
     if (p.rule.policy !== 'recurse' || !pkg.has(p.name)) continue;
     const bytes = pkg.bytes(p.name);
@@ -149,35 +165,46 @@ async function recurseParts(pkg: OoxmlPackage, plan: readonly PlannedPart[], ctx
       out = null;
     }
     if (out === null) {
-      if (IMAGE_EXT.has(extOf(p.name))) continue;
+      if (IMAGE_EXT.has(extOf(p.name))) {
+        pictures.push(p.name);
+        continue;
+      }
       if (!p.rule.removable) throw new UnsupportedPartError(p.name, 'embedded object that no handler can read');
-      pkg.dropPart(p.name);
-      removed++;
+      removed.push(p.name);
       continue;
     }
     if (ctx.mode === 'write' && !sameBytes(out, bytes)) pkg.setBytes(p.name, out);
   }
-  if (removed) {
-    const message = removed === 1 ? 'An embedded object was removed: it cannot be checked' : `${removed} embedded objects were removed: they cannot be checked`;
+  if (removed.length) {
+    pkg.dropParts(removed);
+    const message = removed.length === 1 ? 'An embedded object was removed: it cannot be checked' : `${removed.length} embedded objects were removed: they cannot be checked`;
     ctx.issue({ level: 'warn', code: 'embedded-removed', message });
   }
+  return pictures;
 }
 
 /** Copied JPEG and PNG pictures lose their EXIF, XMP and text chunks: camera owner, author, place. */
-function scrubPictures(pkg: OoxmlPackage, plan: readonly PlannedPart[]): void {
-  for (const p of plan) {
-    if (p.rule.policy !== 'copy' || !PHOTO_EXT.has(extOf(p.name)) || !pkg.has(p.name)) continue;
-    const bytes = pkg.bytes(p.name);
-    const out = stripImageMetadata(bytes, extOf(p.name));
-    if (out !== bytes) pkg.setBytes(p.name, out);
+function scrubPictures(pkg: OoxmlPackage, pictures: readonly string[]): void {
+  for (const name of pictures) {
+    if (!PHOTO_EXT.has(extOf(name))) continue;
+    const bytes = pkg.bytes(name);
+    const out = stripImageMetadata(bytes, extOf(name));
+    // packed pictures do not pack again
+    if (out !== bytes) pkg.setBytes(name, out, true);
   }
 }
-const PHOTO_EXT = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png']);
 
 // --- verify ---------------------------------------------------------------------------------------------
 
+/**
+ * The parts each written package changed. A part copied as it was keeps its compressed bytes and opens
+ * as before, so verify reads the changed ones (all of them for a package it did not write).
+ */
+const written = new WeakMap<Uint8Array, ReadonlySet<string>>();
+
 export function verifyPackage(bytes: Uint8Array, format: OoxmlFormat): VerifyResult {
   const problems: string[] = [];
+  const changed = written.get(bytes);
   let pkg: OoxmlPackage;
   try {
     pkg = new OoxmlPackage(bytes);
@@ -215,11 +242,16 @@ export function verifyPackage(bytes: Uint8Array, format: OoxmlFormat): VerifyRes
     }
     // XML and relationships
     for (const p of parts) {
-      if (!/\.(xml|rels|vml)$/i.test(p)) continue;
-      let text = decodeBytes(pkg.bytes(p)).text;
+      if (!/\.(xml|rels|vml)$/i.test(p) || (changed && !changed.has(p.toLowerCase()))) continue;
+      let px: XmlPart;
+      try {
+        px = pkg.xml(p); // parsed once: verifyExtra reads the same parts
+      } catch (e) {
+        problems.push(`${p}: ${(e as Error).message}`);
+        continue;
+      }
       // Legacy VML written by Excel uses HTML-style <br> inside text boxes; Office reads it.
-      if (/\.vml$/i.test(p)) text = text.replace(/<br\s*>/gi, '<br/>');
-      const err = checkBalanced(text);
+      const err = checkTokens(px.tokens, /\.vml$/i.test(p) ? (n) => /^br$/i.test(n) : undefined);
       if (err) problems.push(`${p}: ${err}`);
     }
     for (const relsName of pkg.relsParts()) {
@@ -231,7 +263,7 @@ export function verifyPackage(bytes: Uint8Array, format: OoxmlFormat): VerifyRes
         if (!pkg.has(r.resolved)) problems.push(`${relsName}: target ${r.target} does not exist`);
       }
     }
-    format.verifyExtra?.(pkg, problems);
+    format.verifyExtra?.(pkg, problems, changed);
   } catch (e) {
     problems.push(`verify failed: ${(e as Error).message}`);
   }

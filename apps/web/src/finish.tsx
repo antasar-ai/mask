@@ -5,7 +5,7 @@ import type { FileResult } from '@antasar/mask-core';
 import type { Progress, Scan, Ui } from './App.tsx';
 import { Pictures } from './check.tsx';
 import { Bar, download, en, explain, Head, Icon, LeftOut, Note, plural, Problem, REASON, Secret, Spinner, suggestPassword, today, useTimeLeft } from './parts.tsx';
-import type { Summary } from './protocol.ts';
+import type { Device, Summary } from './protocol.ts';
 import { GROUPS, marks, prompt, words, type Settings } from './settings.ts';
 
 declare const __VERSION__: string;
@@ -21,7 +21,7 @@ export type Saved = {
   /** Files the save step said would go into the copy; a file can still fail the check after writing. */
   planned: number;
   /** What the list of changes states about the run: settings and answers, no names. */
-  run: { settings: Settings; model: boolean; answers: { mask: number; keep: number; added: number } };
+  run: { settings: Settings; model: boolean; device?: Device; answers: { mask: number; keep: number; added: number } };
 };
 
 const canPickFolder = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
@@ -269,14 +269,14 @@ export function Done({ ui, saved, pictures, error, onKeySaved, onAgain }: { ui: 
 function saveReport(saved: Saved) {
   const cell = (s: string | number | undefined) => `"${String(s ?? '').replace(/"/g, '""')}"`;
   const row = (...cells: (string | number | undefined)[]) => cells.map(cell).join(';');
-  const { settings: st, model, answers: a } = saved.run;
+  const { settings: st, model, device, answers: a } = saved.run;
   const groups = GROUPS.filter(([g]) => st.groups[g]).map(([, label]) => label.charAt(0).toLowerCase() + label.slice(1));
   const skipped = saved.files.filter((f) => f.status === 'skipped').length;
   const rows = [
     row('antasar Mask: list of changes'),
     row('Created', new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC'),
     row('Version', __VERSION__),
-    row('Detection', model ? 'AI model (bardsai EU PII v3, int8, on this computer), word lists and patterns' : 'Word lists and patterns only, without the AI model'),
+    row('Detection', model ? `AI model (bardsai EU PII v3, ${device === 'gpu' ? 'fp16, on the graphics card of this computer' : 'int8, on this computer'}), word lists and patterns` : 'Word lists and patterns only, without the AI model'),
     row('Masked', groups.join(', ')),
     row('Stand-ins', `${st.style === 'realistic' ? 'realistic names' : 'placeholders'}${marks(st) ? ', marked [[ ]]' : ''}`),
     row('Words to hide too', `${words(st.always).length} words`),

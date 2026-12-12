@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NerModel, NerSpan } from './detect/classify.ts';
-import { classifyField } from './detect/scan.ts';
+import { readField } from './detect/fields.ts';
 import { textFallbackHandler, textFamilyHandlers } from './formats/text-family.ts';
 import { HandlerRegistry } from './formats/registry.ts';
 import { emlHandler } from './formats/eml.ts';
@@ -45,23 +45,29 @@ Max Koch
 Helix Logistik GmbH | Hauptstraße 12, 80331 München
 `;
 
-describe('classifyField', () => {
+describe('readField', () => {
   it('reads person, org and address columns', () => {
-    expect(classifyField('Assignee')).toBe('person');
-    expect(classifyField('Verantwortlich')).toBe('person');
-    expect(classifyField('fields.assignee.displayName')).toBe('person');
-    expect(classifyField('Kunde')).toBe('org');
-    expect(classifyField('Straße')).toBe('address');
-    expect(classifyField('Summary')).toBeUndefined();
-    expect(classifyField('fields.summary')).toBeUndefined();
+    expect(readField('Assignee').cls).toBe('person');
+    expect(readField('Verantwortlich').cls).toBe('person');
+    expect(readField('fields.assignee.displayName').cls).toBe('person');
+    expect(readField('Kunde').cls).toBe('org');
+    expect(readField('Straße').cls).toBe('address');
+    expect(readField('Summary').cls).toBeUndefined();
+    expect(readField('fields.summary').cls).toBeUndefined();
   });
   it('takes a JSON name key as a person only under a person key', () => {
-    expect(classifyField('value[].fields.System.AssignedTo.displayName')).toBe('person');
-    expect(classifyField('issues[].fields.comment.comments[].author.name')).toBe('person');
-    expect(classifyField('issues[].fields.status.name')).toBeUndefined();
-    expect(classifyField('issues[].fields.priority.name')).toBeUndefined();
-    expect(classifyField('issues[].fields.components[].name')).toBeUndefined();
-    expect(classifyField('fields.storyPoints.name')).toBeUndefined();
+    expect(readField('value[].fields.System.AssignedTo.displayName').cls).toBe('person');
+    expect(readField('issues[].fields.comment.comments[].author.name').cls).toBe('person');
+    expect(readField('issues[].fields.status.name').cls).toBeUndefined();
+    expect(readField('issues[].fields.priority.name').cls).toBeUndefined();
+    expect(readField('issues[].fields.components[].name').cls).toBeUndefined();
+    expect(readField('fields.storyPoints.name').cls).toBeUndefined();
+  });
+  it('reads the cue of a header as written and of a JSON path by its last key', () => {
+    expect(readField('Pers.-Nr.').cue).toBe('id');
+    expect(readField('employees[].phone').cue).toBe('phone');
+    expect(readField('Geb.-Datum').cue).toBe('date');
+    expect(readField('Kunde').cue).toBeUndefined();
   });
 });
 
@@ -482,6 +488,59 @@ describe('stand-ins that make sense', () => {
     const [, f, l, ini] = /^(\p{L})\p{L}+ (\p{L})\p{L}+ \((\p{Lu}{2})\)/u.exec(out)!;
     expect(ini).toBe(`${f}${l}`);
     expect(out).toMatch(new RegExp(`Verantwortlich: ${ini}\\n$`));
+  });
+
+  it('keeps "Best regards", "Best Practices" and a month at the start of a line when Paul Best and Eva May are in the job', async () => {
+    const words = new Lexicon({
+      ...TEST_LEXICON,
+      firstNames: [...TEST_LEXICON.firstNames, { n: 'Paul', g: 'm' }, { n: 'Eva', g: 'f' }],
+      surnames: [...TEST_LEXICON.surnames, { n: 'Best', w: true }, { n: 'May', w: true }],
+      dictionary: [...TEST_LEXICON.dictionary, 'best', 'may', 'regards', 'practices'],
+    });
+    const job = new MaskJob(words, registry(), { markStandIns: false });
+    const text = 'Paul Best, Eva May\nTeam. Best Practices sind dokumentiert.\nMay 2026 ist der Termin.\nPaul will update the board before May.\nBest regards,\nHerr Best\n';
+    await job.scanFile(file('a.txt', text));
+    await job.classify(undefined);
+    job.skipQuestions();
+    const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
+    expect(out).toContain('Team. Best Practices sind');
+    expect(out).toContain('\nMay 2026 ist');
+    expect(out).toContain('before May.');
+    expect(out).toContain('\nBest regards,\n');
+    expect(out).not.toMatch(/Paul|Herr Best|Eva May/);
+  });
+
+  it('masks a surname after a section or list number, and keeps "5 Mark" as money', async () => {
+    const words = new Lexicon({ ...TEST_LEXICON, surnames: [...TEST_LEXICON.surnames, { n: 'Klinke', w: true }], dictionary: [...TEST_LEXICON.dictionary, 'klinke'] });
+    const job = new MaskJob(words, registry(), { markStandIns: false });
+    const text = 'Rolf Klinke, Max Koch\n§ 4 KLINKE hat das Risiko gesetzt.\n4. Koch berichtet.\nNr. 7 Klinke prüft.\nDas kostet 5 Mark.\n';
+    await job.scanFile(file('a.txt', text));
+    await job.classify(undefined);
+    job.skipQuestions();
+    const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
+    expect(out).not.toMatch(/klinke|Koch/i);
+    expect(out).toContain('kostet 5 Mark.');
+  });
+
+  it('masks a dotted mention whole, also when the surname is a word, and a file name like the text', async () => {
+    const words = new Lexicon({
+      ...TEST_LEXICON,
+      firstNames: [...TEST_LEXICON.firstNames, { n: 'Wolf', g: 'm' }],
+      surnames: [...TEST_LEXICON.surnames, { n: 'Wolf', w: true }],
+      dictionary: [...TEST_LEXICON.dictionary, 'wolf'],
+    });
+    const job = new MaskJob(words, registry(), { markStandIns: false });
+    const text = 'Sabine Wolf kommt.\nFrage an @sabine.wolf, sabine_wolf und sabine-wolf.\n';
+    const name = 'Wolf Sabine - Statusbericht.txt';
+    await job.scanFile(file(name, text));
+    await job.classify(undefined);
+    job.skipQuestions();
+    const out = fromUtf8((await job.writeFile(file(name, text)))!.bytes);
+    expect(out).not.toMatch(/sabine|wolf/i);
+    const [, f, l] = /^(\p{L}+) (\p{L}+) kommt/u.exec(out)!;
+    expect(job.files.get(name)!.outPath).toBe(`${l} ${f} - Statusbericht.txt`);
+    // Wolf is also a first name, but here it is Sabine's surname
+    expect(job.getMasker().maskText('Wolf')).toBe(l);
   });
 
   it('takes the gender of a stand-in from the greeting', async () => {

@@ -105,6 +105,21 @@ describe('leak checker', () => {
 });
 
 describe('extractors', () => {
+  it('reads an attached ZIP in an Outlook file as a ZIP, not as random bytes', async () => {
+    const { zipSync } = await import('fflate');
+    const zip = zipSync({ 'a.txt': new TextEncoder().encode('Hallo '.repeat(50)) });
+    const cfb = CFB.utils.cfb_new();
+    CFB.utils.cfb_add(cfb, '__attach_version1.0_#00000000/__substg1.0_37010102', zip);
+    const views = extractViews(Uint8Array.from(CFB.write(cfb, { type: 'array' }) as ArrayLike<number>), 'a.msg');
+    expect(views.some((v) => v.includes('Hallo Hallo'))).toBe(true);
+    expect(views).not.toContain(new TextDecoder('latin1').decode(zip));
+  });
+
+  it('draws a letter WinAnsi lacks as its base letter, so the truth is a name', async () => {
+    const { winAnsiSafe } = await import('./office.ts');
+    expect(winAnsiSafe('DURSUNOĞLU, Łukasz Müller → x')).toBe('DURSUNOGLU, Lukasz Müller -> x');
+  });
+
   it('decompresses LZFu (MS-OXRTFCP example)', () => {
     // Compressed form of "{\\rtf1\\ansi\\ansicpg1252\\pard hello world}\\r\\n" from the spec, section 4.1.
     const bytes = new Uint8Array(

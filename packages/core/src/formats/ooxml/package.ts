@@ -1,10 +1,14 @@
 // An Office package: ZIP entries, [Content_Types].xml and relationships. Parts are parsed lazily and
-// written back only when changed, so untouched parts keep their exact compressed bytes.
+// written back only when changed, so untouched parts keep their exact compressed bytes. The archive itself
+// is always written anew: no comment, nothing before or between the entries survives. The ZIP layer is the
+// shared one (../zipio.ts) with the Office reasons for its errors (corrupt, encrypted, too-large).
 
 import { SkipFileError } from '../../types.ts';
 import { decodeEntities } from '../xml.ts';
+import { entryBytes, isCompoundFile, isZip, readZip as readArchive, withContent, writeZip as writeArchive, type ZipEntry as RawEntry } from '../zipio.ts';
 import { XmlPart } from './xmlpart.ts';
-import { inflateEntry, isCompoundFile, isZip, readZip, replaceEntry, writeZip, type ZipEntry } from './zip.ts';
+
+export { crc32, isCompoundFile, isZip } from '../zipio.ts';
 
 export const CONTENT_TYPES = '[Content_Types].xml';
 
@@ -24,14 +28,12 @@ export class OoxmlPackage {
   entries: ZipEntry[];
   private byName = new Map<string, ZipEntry>();
   private parsed = new Map<string, XmlPart>();
-  dirty = false;
 
   constructor(input: Uint8Array) {
     this.input = input;
     if (isCompoundFile(input)) throw new SkipFileError('encrypted', 'The file is password-protected (encrypted Office package)');
     if (!isZip(input)) throw new SkipFileError('corrupt', 'Not an Office Open XML package (no ZIP signature)');
     this.entries = readZip(input);
-    this.dirty = this.entries.some((e) => e.renamed); // written back under the one name we read
     for (const e of this.entries) {
       if (isDir(e.name)) continue;
       const key = e.name.toLowerCase();
@@ -73,12 +75,12 @@ export class OoxmlPackage {
     return px;
   }
 
-  setBytes(name: string, data: Uint8Array): void {
+  /** New content for a part; store leaves it uncompressed (pictures). */
+  setBytes(name: string, data: Uint8Array, store = false): void {
     const e = this.byName.get(name.toLowerCase());
     if (!e) throw new Error(`missing part ${name}`);
-    replaceEntry(e, data);
+    replaceEntry(e, data, store);
     this.parsed.delete(name.toLowerCase());
-    this.dirty = true;
   }
 
   remove(name: string): void {
@@ -87,24 +89,25 @@ export class OoxmlPackage {
     this.byName.delete(key);
     this.parsed.delete(key);
     this.entries = this.entries.filter((e) => e.name.toLowerCase() !== key);
-    this.dirty = true;
   }
 
   /** Writes parsed parts that were modified back into their entries. */
   flush(): void {
     for (const [key, px] of this.parsed) {
       if (!px.modified) continue;
-      const e = this.byName.get(key);
-      if (!e) continue;
-      replaceEntry(e, px.toBytes());
+      // remove() forgets the parsed part with its entry
+      replaceEntry(this.byName.get(key)!, px.toBytes());
       px.modified = false;
-      this.dirty = true;
     }
+  }
+
+  /** Lowercased names of the parts with new content. */
+  changedParts(): Set<string> {
+    return new Set(this.entries.filter((e) => e.changed).map((e) => e.name.toLowerCase()));
   }
 
   toBytes(): Uint8Array {
     this.flush();
-    if (!this.dirty) return this.input;
     const ct = this.entries.findIndex((e) => e.name === CONTENT_TYPES);
     const ordered = ct > 0 ? [this.entries[ct]!, ...this.entries.filter((_, i) => i !== ct)] : this.entries;
     return writeZip(ordered);
@@ -130,38 +133,24 @@ export class OoxmlPackage {
       .map((r) => this.actual(r.resolved!) ?? r.resolved!);
   }
 
-  // --- content types ---------------------------------------------------------------------------
-
-  contentType(part: string): string | undefined {
-    const px = this.xml(CONTENT_TYPES);
-    const want = `/${part}`.toLowerCase();
-    const ext = part.slice(part.lastIndexOf('.') + 1).toLowerCase();
-    let def: string | undefined;
-    for (let i = 0; i < px.tokens.length; i++) {
-      const c = px.canon[i];
-      if (c !== 'ct:Override' && c !== 'ct:Default') continue;
-      const a = px.attrs(i);
-      if (c === 'ct:Override') {
-        const pn = a.find((x) => x.name === 'PartName')?.value;
-        if (pn && safeDecode(pn).toLowerCase() === want) return a.find((x) => x.name === 'ContentType')?.value;
-      } else if (a.find((x) => x.name === 'Extension')?.value.toLowerCase() === ext) def = a.find((x) => x.name === 'ContentType')?.value;
-    }
-    return def;
-  }
-
   // --- dropping ----------------------------------------------------------------------------------
 
   /**
-   * Removes a part, its own relationships part, every relationship pointing to it, the references to
-   * those relationships in their source parts, and its content type override.
+   * Removes parts, their own relationships parts, every relationship pointing to them, the references to
+   * those relationships in their source parts, and their content type overrides: one pass for all.
    */
-  dropPart(name: string): void {
-    const actual = this.actual(name) ?? name;
-    this.remove(actual);
-    const own = relsPartFor(actual);
-    if (this.has(own)) this.remove(own);
-    this.removeRelationships((r) => !r.external && r.resolved !== undefined && r.resolved.toLowerCase() === actual.toLowerCase());
-    this.removeOverride(actual);
+  dropParts(names: readonly string[]): void {
+    if (!names.length) return;
+    const gone = new Set<string>();
+    for (const name of names) {
+      const actual = this.actual(name) ?? name;
+      this.remove(actual);
+      const own = relsPartFor(actual);
+      if (this.has(own)) this.remove(own);
+      gone.add(actual.toLowerCase());
+    }
+    this.removeRelationships((r) => !r.external && r.resolved !== undefined && gone.has(r.resolved.toLowerCase()));
+    this.removeOverrides(gone);
   }
 
   /** Removes relationships matching a predicate from every rels part, and their references. */
@@ -183,13 +172,13 @@ export class OoxmlPackage {
     return n;
   }
 
-  private removeOverride(part: string): void {
+  /** Removes the content type overrides of parts (lowercased names). */
+  private removeOverrides(parts: ReadonlySet<string>): void {
     const px = this.xml(CONTENT_TYPES);
-    const want = `/${part}`.toLowerCase();
     for (let i = 0; i < px.tokens.length; i++) {
-      if (px.canon[i] !== 'ct:Override') continue;
+      if (px.canon[i] !== 'ct:Override' || !px.tokens[i]!.raw) continue;
       const pn = px.attrs(i).find((x) => x.name === 'PartName')?.value;
-      if (pn && safeDecode(pn).toLowerCase() === want) px.removeElement(i);
+      if (pn && parts.has(safeDecode(pn).replace(/^\//, '').toLowerCase())) px.removeElement(i);
     }
   }
 }
@@ -264,9 +253,9 @@ export function parseRels(px: XmlPart, source: string): Relationship[] {
 /**
  * Elements that are meaningless without their relationship and are removed with it. An embedded object
  * in Word or Excel goes, its picture stays; PowerPoint's p:oleObj only loses its r:id (optional there),
- * as the picture is inside it.
+ * as the picture is inside it. A chart without its workbook keeps its cached values, not a dead data link.
  */
-const REMOVE_WITH_REL = new Set(['w:attachedTemplate', 'p:custData', 'w:dataSource', 'w:headerSource', 'w:src', 'x:customPr', 'o:OLEObject', 'w:objectEmbed', 'x:oleObject']);
+const REMOVE_WITH_REL = new Set(['w:attachedTemplate', 'p:custData', 'w:dataSource', 'w:headerSource', 'w:src', 'x:customPr', 'o:OLEObject', 'w:objectEmbed', 'x:oleObject', 'c:externalData', 'cx:externalData']);
 /** Containers that must not stay empty once their children went with a relationship. */
 const REMOVE_IF_EMPTY = new Set(['x:customProperties', 'x:oleObjects', 'mc:AlternateContent']);
 /** Judged by their mc:AlternateContent: emptied, all of them go with it. */
@@ -304,4 +293,47 @@ function hasElementContent(px: XmlPart, open: number): boolean {
     if ((t.type === 'open' || t.type === 'selfclose') && t.raw && !MC_BRANCH.has(px.canon[k]!)) return true;
   }
   return false;
+}
+
+// --- ZIP ------------------------------------------------------------------------------------------
+
+export interface ZipEntry extends RawEntry {
+  /** Uncompressed bytes, set by inflateEntry() or by a replacement. */
+  content?: Uint8Array;
+  /** True when content replaced the original. */
+  changed: boolean;
+  /** Written uncompressed. */
+  store?: boolean;
+}
+
+const REASON: Record<string, string> = { 'zip-corrupt': 'corrupt', 'zip-password': 'encrypted', 'zip-too-large': 'too-large', 'zip-unsupported': 'corrupt' };
+
+function office<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof SkipFileError && REASON[e.reason]) throw new SkipFileError(REASON[e.reason]!, e.message);
+    throw e;
+  }
+}
+
+/** Reads the central directory. Throws SkipFileError('corrupt') when the archive cannot be read. */
+export function readZip(bytes: Uint8Array): ZipEntry[] {
+  return office(() => readArchive(bytes).entries.map((e) => ({ ...e, changed: false })));
+}
+
+/** Uncompressed content of an entry, checked against its size and CRC. */
+export function inflateEntry(e: ZipEntry): Uint8Array {
+  return (e.content ??= office(() => entryBytes(e)));
+}
+
+export function replaceEntry(e: ZipEntry, data: Uint8Array, store = false): void {
+  e.content = data;
+  e.changed = true;
+  e.store = store;
+}
+
+/** Writes the entries in the given order. Unchanged entries keep their compressed bytes. */
+export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
+  return office(() => writeArchive(entries.map((e) => (e.changed ? withContent(e, e.content ?? new Uint8Array(0), e.store) : e))));
 }

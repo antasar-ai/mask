@@ -104,8 +104,11 @@ export function encodeText(s: string): string {
   return s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
 }
 
+/** Line breaks and tabs as references: written plainly, a reader turns them into spaces. */
 export function encodeAttr(s: string, quote: '"' | "'" = '"'): string {
-  return encodeText(s).replace(quote === '"' ? /"/g : /'/g, quote === '"' ? '&quot;' : '&apos;');
+  return encodeText(s)
+    .replace(quote === '"' ? /"/g : /'/g, quote === '"' ? '&quot;' : '&apos;')
+    .replace(/[\n\r\t]/g, (c) => (c === '\n' ? '&#10;' : c === '\r' ? '&#13;' : '&#9;'));
 }
 
 export interface XmlAttr {
@@ -132,11 +135,6 @@ export function parseAttrs(rawTag: string): XmlAttr[] {
   return attrs;
 }
 
-/** Returns the tag with one attribute value replaced (value given decoded). */
-export function setAttr(rawTag: string, attr: XmlAttr, value: string): string {
-  return rawTag.slice(0, attr.valueStart) + encodeAttr(value, attr.quote) + rawTag.slice(attr.valueEnd);
-}
-
 /** Local name without namespace prefix: "w:t" -> "t". */
 export function localName(name: string | undefined): string {
   if (!name) return '';
@@ -152,9 +150,14 @@ export function checkBalanced(xml: string): string | undefined {
   } catch (e) {
     return (e as Error).message;
   }
+  return checkTokens(tokens);
+}
+
+/** Tags balance in tokens already read; a void element (HTML-style <br> in VML) needs no close tag. */
+export function checkTokens(tokens: readonly XmlToken[], isVoid?: (name: string) => boolean): string | undefined {
   const stack: string[] = [];
   for (const t of tokens) {
-    if (t.type === 'open') stack.push(t.name!);
+    if (t.type === 'open' && !isVoid?.(t.name!)) stack.push(t.name!);
     else if (t.type === 'close') {
       const top = stack.pop();
       if (top !== t.name) return `mismatched </${t.name}>, expected </${top ?? ''}>`;
