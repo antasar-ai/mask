@@ -266,6 +266,31 @@ const BLOCK = /^(?:div|p|br|li|tr|td|th|h[1-6])$/i;
 
 const RANGE = new Set(['c:f', 'cx:f', 'c15:f', 'c15:sqref']);
 
+/** The range formulas of a chart, by the token of their element: read before the chart is masked. */
+export function chartRanges(px: XmlPart): Map<number, string> {
+  const out = new Map<number, string>();
+  for (let i = 0; i < px.tokens.length; i++) if (px.tokens[i]!.type === 'open' && RANGE.has(px.canon[i]!)) out.set(i, px.textOf(i));
+  return out;
+}
+
+const sheetNamesOf = (formula: string) => tokenizeFormula(formula).flatMap((p) => (p.type === 'sheet' && p.ext === undefined ? p.names! : []));
+
+/**
+ * Once the chart's embedded workbook is masked: the names its sheets got there (sheets, lower case, to
+ * new name) go into the chart's ranges. That follows what masking alike cannot know, such as "(2)" for
+ * two sheets that mask to one name. A range naming no sheet of the workbook keeps what masking alike made.
+ */
+export function followSheetRenames(px: XmlPart, before: ReadonlyMap<number, string>, sheets: ReadonlyMap<string, string>): void {
+  for (const [open, formula] of before) {
+    const now = px.textOf(open);
+    const was = sheetNamesOf(formula);
+    const is = sheetNamesOf(now);
+    const alike = new Map(was.length === is.length ? was.map((n, k) => [n, is[k]!]) : []);
+    const out = rewriteFormula(formula, { sheet: (name, ext) => (ext === undefined ? (sheets.get(name.toLowerCase()) ?? alike.get(name)) : undefined) });
+    if (out !== now) setElementText(px, open, encodeText(out));
+  }
+}
+
 /**
  * Sheet names in the ranges of a chart in Word or PowerPoint. The embedded workbook masks its sheet names
  * on its own; these are masked alike (same text, same kind), so the chart still names its sheets.
