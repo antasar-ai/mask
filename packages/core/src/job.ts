@@ -289,7 +289,7 @@ export class MaskJob {
     return this.masker;
   }
 
-  /** Masked path: every folder and file name goes through the same masker. */
+  /** Masked path: every folder and file name goes through the same masker. Two files can get the same one: savedPath() tells them apart. */
   outPath(path: string): string {
     const m = this.getMasker();
     return path
@@ -304,19 +304,35 @@ export class MaskJob {
   holdTotal = 256 * 1024 * 1024;
   private heldBytes = 0;
 
-  private readonly outPaths = new Map<string, string>();
+  /** Where each file is saved, for the masker in use: built again when an answer changes the masker. */
+  private saved?: { masker: Masker; byPath: Map<string, string>; taken: Set<string> };
 
-  /** Two files must never be written to the same place: "LK_03.pptx" and "LK_09.pptx" can both become "WG_x.pptx". */
-  private uniqueOutPath(path: string): string {
+  /**
+   * Where a file is saved: its masked path, with "(2)" when a file before it in input order masks to the
+   * same place ("LK_03.pptx" and "LK_09.pptx" can both become "WG_x.pptx"). The preview, the written
+   * file and Save anyway all take the name from here, so they show the same one.
+   */
+  savedPath(path: string): string {
+    const masker = this.getMasker();
+    if (this.saved?.masker !== masker) {
+      this.saved = { masker, byPath: new Map(), taken: new Set() };
+      for (const p of this.files.keys()) this.claim(p);
+    }
+    return this.saved.byPath.get(path) ?? this.claim(path);
+  }
+
+  private claim(path: string): string {
+    const { byPath, taken } = this.saved!;
     const want = this.outPath(path);
-    let out = want;
     const key = (p: string) => p.toLowerCase(); // Windows and macOS file systems ignore case
-    for (let n = 2; this.outPaths.has(key(out)) && this.outPaths.get(key(out)) !== path; n++) {
+    let out = want;
+    for (let n = 2; taken.has(key(out)); n++) {
       const slash = want.lastIndexOf('/');
       const dot = want.lastIndexOf('.');
       out = dot > slash + 1 ? `${want.slice(0, dot)} (${n})${want.slice(dot)}` : `${want} (${n})`;
     }
-    this.outPaths.set(key(out), path);
+    taken.add(key(out));
+    byPath.set(path, out);
     return out;
   }
 
@@ -328,8 +344,7 @@ export class MaskJob {
 
   /**
    * Takes the outcome of rewriteFile(), from this job or from a job rebuilt from writeSnapshot() in
-   * another worker, and gives the file its output path. Call it in input order: two files whose masked
-   * names collide get "(2)" in the order they are recorded.
+   * another worker, and gives the file its output path (savedPath).
    */
   record(outcome: FileOutcome): { path: string; bytes: Uint8Array } | null {
     let r = outcome.result;
@@ -348,7 +363,7 @@ export class MaskJob {
       return null;
     }
     const { path, ...rest } = r;
-    const outPath = this.uniqueOutPath(path);
+    const outPath = this.savedPath(path);
     this.files.set(path, { path, outPath, ...rest });
     return { path: outPath, bytes: outcome.bytes };
   }
@@ -501,7 +516,7 @@ export class MaskJob {
         return undefined;
       }, () => {}));
     }
-    return { outPath: this.outPath(file.path), segments, more };
+    return { outPath: this.savedPath(file.path), segments, more };
   }
 
   summary() {

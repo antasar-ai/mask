@@ -461,7 +461,7 @@ async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: st
       if (zipError) throw zipError;
       result = await sink.close();
     }
-    return { type: 'written', summary: j.summary(), files: [...j.files.values()].map((f) => ({ ...f, outPath: f.outPath ?? j.outPath(f.path) })), ...result, restore: restoreBytes, writers: stats };
+    return { type: 'written', summary: j.summary(), files: [...j.files.values()].map((f) => ({ ...f, outPath: f.outPath ?? j.savedPath(f.path) })), ...result, restore: restoreBytes, writers: stats };
   } catch (e) {
     await sink?.abort();
     throw e;
@@ -689,7 +689,7 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
       const held = job?.held.get(m.path);
       if (!held) throw new Error('This file is no longer kept. Save the copy again.');
       const bytes = held.slice().buffer;
-      return { reply: { type: 'held', name: job!.outPath(m.path).split('/').pop()!, bytes }, transfer: [bytes] };
+      return { reply: { type: 'held', name: job!.savedPath(m.path).split('/').pop()!, bytes }, transfer: [bytes] };
     }
     case 'paste': {
       const file = new File([m.text], 'pasted.txt', { type: 'text/plain' });
