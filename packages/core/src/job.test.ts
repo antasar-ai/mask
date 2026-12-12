@@ -439,15 +439,34 @@ describe('stand-ins marked [[like this]]', () => {
   const text = 'Max Müller prüft das. Müllers Team liefert, Herr Müller meldet sich: max.mueller@contoso-it.de\n';
   const csv = 'Key;Summary;Assignee\nPRJ-1;Müller prüft;Max Müller\n';
 
-  it('marks names in text and cells, keeps emails unmarked, and puts the real text back exactly', async () => {
+  it('marks everything replaced in text and cells, emails too, and puts the real text back exactly', async () => {
     const { job, out } = await run([file('a.txt', text), file('a.csv', csv)]);
     const t = out.get('a.txt')!;
-    expect(t).toMatch(/^\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\] prüft das\. \[\[\p{Lu}\p{L}+\]\](?:s|') Team liefert, Herr \[\[\p{Lu}\p{L}+\]\] meldet sich: [a-z]+\.[a-z]+@[\w-]+\.example\n$/u);
+    expect(t).toMatch(/^\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\] prüft das\. \[\[\p{Lu}\p{L}+\]\](?:s|') Team liefert, Herr \[\[\p{Lu}\p{L}+\]\] meldet sich: \[\[[a-z]+\.[a-z]+@[\w-]+\.example\]\]\n$/u);
     expect(out.get('a.csv')).toMatch(/^Key;Summary;Assignee\nPRJ-1;\[\[\p{Lu}\p{L}+\]\] prüft;\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\]\n$/u);
     const r = new Restorer(job.restoreData().entries);
-    expect(r.restore(t).text).toBe(text.replace('max.mueller@contoso-it.de', r.restore(t).text.match(/\S+@\S+/)![0]));
-    expect(r.restore(t).text).toContain('Max Müller prüft das. Müllers Team liefert, Herr Müller meldet sich');
+    expect(r.restore(t).text).toBe(text);
     expect(r.restore(out.get('a.csv')!).text).toBe(csv);
+  });
+
+  it('marks phones, IDs and initials as [[phone]], [[id]], [[TK]]; restore keeps the placeholder', async () => {
+    const note = 'Max Müller (MM) ist unter +49 30 1234567 erreichbar, IBAN DE89 3704 0044 0532 0130 00.\nMM prüft.\n';
+    const { job, out } = await run([file('a.txt', note), file('b.csv', 'Name;Kürzel\nMax Müller;MM\n')]);
+    const t = out.get('a.txt')!;
+    expect(t).toMatch(/^\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\] \(\[\[[A-Z]{2}\]\]\) ist unter \[\[phone\]\] erreichbar, IBAN \[\[iban\]\]\.\n\[\[[A-Z]{2}\]\] prüft\.\n$/u);
+    const r = new Restorer(job.restoreData().entries);
+    expect(r.restore(t).text).toBe('Max Müller (MM) ist unter [phone] erreichbar, IBAN [iban].\nMM prüft.\n');
+    // masking the masked file again changes nothing: no second pair of brackets
+    expect(job.getMasker().maskText(t)).toBe(t);
+  });
+
+  it('marks a host name whole and leaves links unmarked, so they still work', async () => {
+    const note = 'Max Müller (max.mueller@contoso-it.de) betreut contoso-it.de. Mehr unter contoso-it.de/team, https://contoso-it.de/login und www.contoso-it.de.\n';
+    const { job, out } = await run([file('a.txt', note)]);
+    const t = out.get('a.txt')!;
+    expect(t).toMatch(/betreut \[\[([\w-]+)\.de\]\]\. Mehr unter \1\.de\/team, https:\/\/\1\.de\/login und www\.\1\.de\.\n$/u);
+    expect(t).not.toContain('contoso');
+    expect(new Restorer(job.restoreData().entries).restore(t).text).toBe(note);
   });
 
   it('puts names back into an AI answer with or without the marks, and leaves unknown marks alone', async () => {

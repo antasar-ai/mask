@@ -67,6 +67,8 @@ const SIBILANT = /(?:s|ß|x|z|ce)$/i;
 
 /** A stand-in as the masked files mark it, with an AI's spaces or line break inside: [[Jonas Becker]]. */
 const MARK = /\[\[\s*([^\[\]\n]{1,120}?)\s*\]\]/g;
+/** What a removed detail is marked as: [[phone]], [[iban]], [[id]], [[secret]], [[date]], [[address]]. */
+const PLACEHOLDER = /^(?:phone|iban|id|secret|date|address|email)$/;
 
 export class Restorer {
   private matcher: Matcher<RestoreEntry>;
@@ -107,6 +109,8 @@ export class Restorer {
         end += tail!.length;
       }
       if (e.length) out.push({ start: m.index, end, text: applyEdits(src, e) });
+      // [[phone]]: the number never comes back; the placeholder stays, as the unmarked copy writes it
+      else if (PLACEHOLDER.test(inner)) out.push({ start: m.index, end, text: `[${inner}]` });
       at = end;
     }
     out.push(...this.plain(text.slice(at), at));
