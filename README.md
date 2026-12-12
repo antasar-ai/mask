@@ -27,7 +27,7 @@ are text and are masked.
 1. **Scan:** patterns (email, phone, IBAN, IDs), table columns and mail headers that hold people, word lists of
    first names and surnames, and candidates: capitalised words that are in no dictionary.
 2. **Classify:** the [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3)
-   (ModernBERT, int8, 309 MB, Apache 2.0) reads each file whole, up to 500,000 characters of distinct text, then
+   (ModernBERT, int8, 309 MB, Apache 2.0) reads each file whole, up to 20 million characters of distinct text, then
    every candidate in a few of its contexts. It runs on the graphics card (WebGPU, fp16, 616 MB) where the set up's
    system check finds one usable, and on the processor (WebAssembly, int8) everywhere else: about 11,000 and
    1,000 characters a second on a laptop. When the card fails or computes wrongly, the processor takes over.

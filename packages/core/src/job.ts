@@ -1,7 +1,7 @@
 // One masking job: scan every file, decide, ask, then write each file and check it.
 
 import { classifyCandidates, classifyFullText, decide, type NerModel } from './detect/classify.ts';
-import { Scanner } from './detect/scan.ts';
+import { FULL_TEXT_BUDGET, Scanner } from './detect/scan.ts';
 import { HandlerRegistry } from './formats/registry.ts';
 import { extOf } from './formats/encoding.ts';
 import { IMAGE_EXT, isSystemFile, MAX_FILE_SIZE, VIDEO_EXT } from './formats/media.ts';
@@ -42,7 +42,8 @@ export interface JobOptions {
   maxFileSize: number;
   /**
    * The model reads all running text up to this many characters of distinct text; beyond it, only the
-   * candidates in their contexts. A browser reads about 1,000 characters a second (4 threads, 2025 laptop).
+   * candidates in their contexts. A browser reads about 1,000 characters a second on the processor (4 threads,
+   * 2025 laptop), about 11,000 on the graphics card. See FULL_TEXT_BUDGET.
    */
   fullTextBudget: number;
   /** Substitutes from an earlier run's restore file. */
@@ -60,7 +61,7 @@ export const DEFAULT_OPTIONS: JobOptions = {
   markStandIns: true,
   threshold: 0.3,
   maxFileSize: MAX_FILE_SIZE,
-  fullTextBudget: 500_000,
+  fullTextBudget: FULL_TEXT_BUDGET,
 };
 
 export type SkipReason = 'image' | 'video' | 'system' | 'unsupported' | 'too-large' | 'encrypted' | 'macros' | 'scanned' | 'zip-password' | 'unsafe' | 'error' | string;
