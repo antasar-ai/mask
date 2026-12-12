@@ -1,0 +1,20 @@
+Statusbericht Projekt Phoenix – KW 11
+
+Teilnehmer: Sabine Becker (Product Owner), Dr. Thomas Schmidt (CFO), Jonas Koch, Leyla Öztürk, MK
+
+1. Stand
+Das Winter-Release ist live. Die Migration nach SAP S/4HANA läuft seit Mai, Cutover ist am 15.03.2027 geplant.
+Frau Becker übernimmt die Rolle des Release-Managers; ihre bisherige Rolle im Lenkungskreis geht an Herrn Koch.
+Der Koch in der Kantine hat das Sommerfest abgesagt, deshalb verschieben wir die Lessons-Learned-Runde.
+Die Abteilung Einkauf (Vertrieb Nord) braucht bis Freitag eine Freigabe von Brandt Logistik GmbH.
+Hosting bleibt bei Microsoft Azure in Frankfurt; Teams-Kanäle werden in Berlin, Hamburg und München genutzt.
+
+2. Risiken
+- Budget: 1.240.000 € freigegeben, 310.000 € verbraucht.
+- Ticket PHX-412: Schnittstelle zum Lager in der Frankfurter Straße 12, 60327 Frankfurt, ist instabil (Version 2.4.1).
+- Herr Weiß ist krank; Ersatz klärt Leyla mit der Personalabteilung. Tel. 069 4711 2233.
+- Kunde meldet: "Die Lösung ist schwarz-weiß, wir brauchen mehr Grau."
+
+3. Nächste Schritte
+Jonas prüft das Angebot, MK bereitet den Steering vor, Thomas gibt das Budget frei.
+Klein, aber wichtig: Bauer & Partner liefern die Testdaten, Ansprechpartner ist Peter Bauer.

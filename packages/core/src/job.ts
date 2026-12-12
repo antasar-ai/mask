@@ -222,7 +222,7 @@ export class MaskJob {
       const report = onProgress && ((d: number, t: number) => ((last = t), onProgress(base + d, base + t)));
       if (full) await classifyFullText(this.scanner, model, this.options.threshold, report);
       base += last;
-      await classifyCandidates(this.scanner, model, report, whole ? 3 : undefined);
+      await classifyCandidates(this.scanner, model, report, whole ? 3 : undefined, this.options.threshold);
     }
     decide(this.scanner, {
       detection: this.options.detection === 'thorough' && model ? 'thorough' : 'basic',

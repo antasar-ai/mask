@@ -109,6 +109,9 @@ export class Scanner {
   textBudget: number;
   /** Running text was left out of texts because of the budget: texts do not hold the whole folder. */
   partial = false;
+  /** How sure the model was of a word (by name key) as a person, and as a company, wherever it read it. */
+  readonly modelPerson = new Map<string, number>();
+  readonly modelOrg = new Map<string, number>();
   private textChars = 0;
   private seenTexts = new Map<string, string>();
   /** Keys of the candidates already counted for the file being scanned (files are scanned one at a time). */
