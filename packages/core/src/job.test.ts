@@ -5,7 +5,7 @@ import { textFallbackHandler, textFamilyHandlers } from './formats/text-family.t
 import { HandlerRegistry } from './formats/registry.ts';
 import { emlHandler } from './formats/eml.ts';
 import { fromUtf8, utf8 } from './formats/encoding.ts';
-import { MaskJob, type JobFile, type JobOptions } from './job.ts';
+import { MaskJob, scanContent, type JobFile, type JobOptions } from './job.ts';
 import { readRestoreFile, Restorer, writeRestoreFile } from './restore.ts';
 import { TEST_LEXICON, testLexicon } from './testing.ts';
 import { Lexicon } from './lexicon.ts';
@@ -610,5 +610,68 @@ describe('email addresses that fit their stand-in', () => {
     expect(id).toMatch(/^[0-9a-f]{8}@mail\.example$/);
     expect(b).toContain(`In-Reply-To: <${id}>`);
     expect(b).toContain('Subject: AW: Test');
+  });
+});
+
+describe('the same job however it is spread over threads', () => {
+  // enough text for several documents and several model calls, a name the model and the rules both see,
+  // repeated pieces, a mail with headers, and a file no handler reads
+  const files: JobFile[] = [];
+  for (let i = 0; i < 40; i++) {
+    const lines = Array.from({ length: 20 + i * 12 }, (_, j) => `Bericht ${i}.${j}: Zorbas Okonkwo hat die Matrix abgestimmt, Frau Weber prüft Ticket INC${100000 + i * 1000 + j}.`);
+    files.push(file(`Projekt ${i % 4}/Bericht_${i}_Okonkwo.txt`, lines.join('\n') + '\nStatus: offen\n'));
+  }
+  files.push(file('Mail/a.eml', 'From: Anna Lehmann <anna.lehmann@contoso-it.de>\nTo: Zorbas Okonkwo <z.okonkwo@contoso-it.de>\nSubject: Matrix\n\nHallo Zorbas,\nbitte prüfen.\nViele Grüße\nAnna\n'));
+  files.push(file('bild.bin', '\u0000\u0001'));
+  const state = (job: MaskJob) =>
+    JSON.stringify({
+      reg: job.reg.snapshot(),
+      candidates: [...job.scanner.candidates.values()].map((c) => ({ ...c, files: [...c.files] })),
+      texts: job.scanner.texts,
+      partial: job.scanner.partial,
+      files: [...job.files.values()],
+    }, (_k, v) => (v instanceof Set ? [...v] : v instanceof Map ? [...v] : v));
+
+  it('scans files on any thread in any order and applies them in input order to the same state', async () => {
+    for (const budget of [20_000_000, 50_000]) {
+      const one = new MaskJob(testLexicon(), registry(), { seed: 't', fullTextBudget: budget });
+      for (const f of files) await one.scanFile(f);
+      const many = new MaskJob(testLexicon(), registry(), { seed: 't', fullTextBudget: budget });
+      // read last file first, as a slow first file on one worker and fast ones on others would
+      const scans = new Map<string, Awaited<ReturnType<typeof scanContent>>>();
+      for (const f of [...files].reverse()) scans.set(f.path, await scanContent(many.handlers, many.lex, f, true));
+      for (const f of files) if (!many.precheck(f.path, f.size)) many.applyScan(f.path, scans.get(f.path)!);
+      expect(state(many)).toBe(state(one));
+    }
+  });
+
+  it('lets the model read while files are scanned, in the same calls as reading at the end', async () => {
+    const model = () => {
+      const calls: string[][] = [];
+      const ner: NerModel = {
+        id: 'fake',
+        detect: async (texts) => {
+          calls.push(texts);
+          return texts.map((t) => [...t.matchAll(/Zorbas Okonkwo|Matrix/g)].map((m): NerSpan => ({ label: m[0] === 'Matrix' ? 'org' : 'person', start: m.index, end: m.index + m[0].length, score: 0.95 })));
+        },
+      };
+      return { ner, calls };
+    };
+    const end = model();
+    const atEnd = new MaskJob(testLexicon(), registry(), { seed: 't' });
+    for (const f of files) await atEnd.scanFile(f);
+    await atEnd.classify(end.ner);
+    const during = model();
+    const whileScanning = new MaskJob(testLexicon(), registry(), { seed: 't' });
+    await whileScanning.scanFile(files[0]!);
+    whileScanning.readWhileScanning(during.ner);
+    for (const f of files.slice(1)) await whileScanning.scanFile(f);
+    // the model has started before the last file is scanned
+    expect(during.calls.length).toBeGreaterThan(0);
+    await whileScanning.classify(during.ner);
+    expect(end.calls.length).toBeGreaterThan(2);
+    expect(during.calls).toEqual(end.calls);
+    expect(JSON.stringify(whileScanning.reg.snapshot(), (_k, v) => (v instanceof Set ? [...v] : v instanceof Map ? [...v] : v))).toBe(JSON.stringify(atEnd.reg.snapshot(), (_k, v) => (v instanceof Set ? [...v] : v instanceof Map ? [...v] : v)));
+    expect(whileScanning.restoreData().entries).toEqual(atEnd.restoreData().entries);
   });
 });

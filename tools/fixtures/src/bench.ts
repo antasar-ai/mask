@@ -116,6 +116,8 @@ const jobFile = (path: string) => {
   return { path, size: statSync(full).size, read: async () => new Uint8Array(readFileSync(full)) };
 };
 
+// the model reads the running text while the files are scanned, as in the app
+if (model) job.readWhileScanning(model);
 let t0 = performance.now();
 for (const f of files) await job.scanFile(jobFile(f));
 t('scan', t0);

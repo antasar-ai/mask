@@ -1,7 +1,7 @@
 // One masking job: scan every file, decide, ask, then write each file and check it.
 
-import { classifyCandidates, classifyFullText, decide, type NerModel } from './detect/classify.ts';
-import { FULL_TEXT_BUDGET, Scanner } from './detect/scan.ts';
+import { classifyCandidates, classifyFullText, decide, FullTextRead, type NerModel } from './detect/classify.ts';
+import { FULL_TEXT_BUDGET, recordingScanner, Scanner, type ScanRecord } from './detect/scan.ts';
 import { HandlerRegistry } from './formats/registry.ts';
 import { extOf } from './formats/encoding.ts';
 import { IMAGE_EXT, isSystemFile, MAX_FILE_SIZE, VIDEO_EXT } from './formats/media.ts';
@@ -134,6 +134,46 @@ function noHandler(path: string): [SkipReason, string?] {
   return BY_CONTENT.has(ext) ? ['error', `The file is damaged: it does not open as a .${ext} file`] : ['unsupported'];
 }
 
+function reasonOf(e: unknown): [SkipReason, string] {
+  if (e instanceof SkipFileError) return [e.reason, e.message];
+  if (e instanceof UnsupportedPartError) return ['unsafe', `part ${e.part} has no rule`];
+  return ['error', e instanceof Error ? e.message : String(e)];
+}
+
+/** One file read by the scan: what it found (applied in input order by MaskJob.applyScan) and how reading went. */
+export interface FileScan {
+  record: ScanRecord;
+  outcome: Omit<FileResult, 'path'>;
+}
+
+/**
+ * Reads one file and records what the scan finds in it. It needs no job, so a scan worker can run it while
+ * the job applies the files before. keepText: hand over the running text for the model's full read.
+ */
+export async function scanContent(handlers: HandlerRegistry, lex: Lexicon, file: JobFile, keepText: boolean): Promise<FileScan> {
+  const { scanner, record } = recordingScanner(lex, keepText);
+  const done = (outcome: Omit<FileResult, 'path'>): FileScan => ({ record: record(), outcome });
+  const skipped = ([reason, detail]: [SkipReason, string?], issues: FileIssue[] = []) => done({ status: 'skipped', reason, detail, issues });
+  const bytes = await file.read();
+  const h = handlers.find(file.path, bytes);
+  if (!h) return skipped(noHandler(file.path));
+  const issues: FileIssue[] = [];
+  const rewrite: Rewrite = (seg: Segment) => {
+    if (seg.ctx.kind === 'file-name') scanner.fileName(seg.text, file.path);
+    else scanner.segment(seg, file.path);
+    return undefined;
+  };
+  try {
+    await h.process(bytes, handlers.context(file.path, 'scan', rewrite, (i) => issues.push(i)));
+  } catch (e) {
+    // what the file showed before it failed still counts, as it does for every file
+    return skipped(reasonOf(e), issues);
+  }
+  const fail = issues.find((i) => i.level === 'fail');
+  if (fail) return skipped(['unsafe', fail.message], issues);
+  return done({ status: 'scanned', handler: h.id, issues });
+}
+
 export class MaskJob {
   readonly lex: Lexicon;
   readonly handlers: HandlerRegistry;
@@ -176,43 +216,58 @@ export class MaskJob {
   async scanFile(file: JobFile): Promise<FileResult> {
     const pre = this.precheck(file.path, file.size);
     if (pre) return pre;
-    const parts = file.path.split('/');
+    return this.applyScan(file.path, await scanContent(this.handlers, this.lex, file, this.wantsText()));
+  }
+
+  /** Whether a file scanned from now on should hand over its running text: no longer once the budget is full. */
+  wantsText(): boolean {
+    return !this.scanner.textFull;
+  }
+
+  /**
+   * A file's scan, made here or on a scan worker (scanContent), applied after every file before it: first its
+   * folder and file names, then what its content showed. Applied in input order, the job comes out the same
+   * whichever thread read which file.
+   */
+  applyScan(path: string, scan: FileScan): FileResult {
+    const parts = path.split('/');
     parts.forEach((part, i) => {
       if (i < parts.length - 1) {
         const folder = parts.slice(0, i + 1).join('/');
         if (this.scannedFolders.has(folder)) return;
         this.scannedFolders.add(folder);
       }
-      this.scanner.fileName(part, file.path);
+      this.scanner.fileName(part, path);
     });
-    const bytes = await file.read();
-    const h = this.handlers.find(file.path, bytes);
-    if (!h) return this.skip(file.path, ...noHandler(file.path));
-    const issues: FileIssue[] = [];
-    const rewrite: Rewrite = (seg: Segment) => {
-      if (seg.ctx.kind === 'file-name') this.scanner.fileName(seg.text, file.path);
-      else this.scanner.segment(seg, file.path);
-      return undefined;
-    };
-    try {
-      await h.process(bytes, this.handlers.context(file.path, 'scan', rewrite, (i) => issues.push(i)));
-    } catch (e) {
-      return this.skip(file.path, ...this.reasonOf(e), issues);
-    }
-    if (issues.some((i) => i.level === 'fail')) return this.skip(file.path, 'unsafe', issues.find((i) => i.level === 'fail')!.message, issues);
-    const r: FileResult = { path: file.path, status: 'scanned', handler: h.id, issues };
-    this.files.set(file.path, r);
+    this.scanner.apply(scan.record, path);
+    const r: FileResult = { path, ...scan.outcome };
+    this.files.set(path, r);
     return r;
   }
 
   private reasonOf(e: unknown): [SkipReason, string] {
-    if (e instanceof SkipFileError) return [e.reason, e.message];
-    if (e instanceof UnsupportedPartError) return ['unsafe', `part ${e.part} has no rule`];
-    return ['error', e instanceof Error ? e.message : String(e)];
+    return reasonOf(e);
+  }
+
+  private reading?: FullTextRead;
+
+  /**
+   * Lets the model read the running text while files are still being scanned: what is kept so far now, the rest as
+   * it is kept. classify() with the same model then waits only for what is left. The model reads the same calls
+   * as it would at the end, so the result is the same; only the time it takes changes.
+   */
+  readWhileScanning(model: NerModel) {
+    if (this.options.detection !== 'thorough' || this.reading) return;
+    const read = (this.reading = new FullTextRead(model));
+    for (const t of this.scanner.texts) read.add(t.text, t.path);
+    this.scanner.onKeep = (text, path) => read.add(text, path);
   }
 
   /** Thorough detection: the model reads the running text (up to the budget), then scores open candidates. */
   async classify(model: NerModel | undefined, onProgress?: (done: number, total: number) => void): Promise<void> {
+    const started = this.reading?.model === model ? this.reading : undefined;
+    this.reading = undefined;
+    this.scanner.onKeep = undefined;
     if (this.options.detection === 'thorough' && model) {
       const full = this.scanner.texts.length > 0;
       // fewer contexts per candidate only where the whole-file read saw the whole folder
@@ -221,7 +276,7 @@ export class MaskJob {
       let base = 0;
       let last = 0;
       const report = onProgress && ((d: number, t: number) => ((last = t), onProgress(base + d, base + t)));
-      if (full) await classifyFullText(this.scanner, model, this.options.threshold, report);
+      if (full) await classifyFullText(this.scanner, model, this.options.threshold, report, started);
       base += last;
       await classifyCandidates(this.scanner, model, report, whole ? 3 : undefined, this.options.threshold);
     }
