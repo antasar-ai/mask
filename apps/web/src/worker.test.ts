@@ -197,6 +197,25 @@ describe('job worker', () => {
     expect([bytes[0], bytes[1]]).toEqual([0x50, 0x4b]);
   });
 
+  it('a ZIP the page lets go of is deleted even while a stopped worker still holds it open', async () => {
+    const files = new Set(['masked-1.zip', 'masked-2.zip']);
+    let busy = 2; // the stopped worker's handle closes after two tries
+    const root = {
+      entries: async function* () {
+        for (const n of [...files]) yield [n, {}];
+      },
+      removeEntry: async (n: string) => {
+        if (n === 'masked-1.zip' && busy-- > 0) throw new DOMException('open', 'NoModificationAllowedError');
+        files.delete(n);
+      },
+    };
+    vi.stubGlobal('navigator', { ...navigator, storage: { getDirectory: async () => root }, locks: { request: async () => undefined } });
+    await boot();
+    expect(await send({ type: 'forget', name: 'masked-1.zip' })).toMatchObject({ type: 'done' });
+    expect([...files]).toEqual(['masked-2.zip']);
+    vi.unstubAllGlobals();
+  });
+
   it('a key file is opened once for the same bytes and password', async () => {
     await boot();
     await send({ type: 'scan', files: [file('docs/one.txt', 'Herr Okonkwo schreibt an Frau Weiß.')], options: BASIC, device: 'cpu' });

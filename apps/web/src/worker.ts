@@ -390,7 +390,9 @@ async function forget(root?: FileSystemDirectoryHandle, name?: string) {
     for await (const [n, h] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
       if (!n.startsWith('masked-') || (name && n !== name)) continue;
       const remove = () => dir.removeEntry(n).catch(() => undefined);
-      if (name) await remove();
+      // a ZIP named by the page whose worker was just stopped mid-write: that worker's handle on the file
+      // closes a moment later, and until then the file cannot be deleted
+      if (name) await retry(() => dir.removeEntry(n), 5, 200);
       // the lock is taken while deleting: a tab cannot start on the ZIP meanwhile
       else if (navigator.locks) await navigator.locks.request(n, { ifAvailable: true }, (lock) => lock && remove());
       // without Web Locks, only one an hour old is surely left behind
@@ -401,6 +403,18 @@ async function forget(root?: FileSystemDirectoryHandle, name?: string) {
   }
 }
 void forget();
+
+/** Runs f until it succeeds, at most `times` times, waiting longer after each failure; gives up quietly. */
+async function retry(f: () => Promise<unknown>, times: number, ms: number): Promise<void> {
+  for (let k = 1; ; k++) {
+    try {
+      return void (await f());
+    } catch {
+      if (k >= times) return;
+      await new Promise((r) => setTimeout(r, ms * k));
+    }
+  }
+}
 
 class Stopped extends Error {
   constructor() {
