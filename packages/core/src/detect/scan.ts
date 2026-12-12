@@ -100,6 +100,14 @@ const TOKEN_RE = /(?<![\p{L}\p{M}\p{N}])(\p{Lu}[\p{L}\p{M}'’]*[\p{L}\p{M}])(?!
 /** Paths kept per candidate; fileCount counts them all. */
 const MAX_CANDIDATE_FILES = 64;
 
+/**
+ * The model reads all running text up to this many characters of distinct text, however long that takes: about
+ * 5.5 hours on the processor, 30 minutes on the graphics card. The scan shows the time left. It is a ceiling for
+ * the worker's memory (the text is held twice, about 80 MB), not for time; beyond it, the model reads the
+ * candidates in their contexts.
+ */
+export const FULL_TEXT_BUDGET = 20_000_000;
+
 export class Scanner {
   readonly reg: Register;
   readonly lex: Lexicon;
@@ -109,13 +117,16 @@ export class Scanner {
   textBudget: number;
   /** Running text was left out of texts because of the budget: texts do not hold the whole folder. */
   partial = false;
+  /** How sure the model was of a word (by name key) as a person, and as a company, wherever it read it. */
+  readonly modelPerson = new Map<string, number>();
+  readonly modelOrg = new Map<string, number>();
   private textChars = 0;
   private seenTexts = new Map<string, string>();
   /** Keys of the candidates already counted for the file being scanned (files are scanned one at a time). */
   private inFile = new Set<string>();
   private inFilePath = '';
 
-  constructor(reg: Register, textBudget = 500_000) {
+  constructor(reg: Register, textBudget = FULL_TEXT_BUDGET) {
     this.reg = reg;
     this.lex = reg.lex;
     this.textBudget = textBudget;
