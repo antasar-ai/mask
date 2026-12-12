@@ -5,11 +5,11 @@ import { flushSync } from 'react-dom';
 import type { Entry, FileResult, Question } from '@antasar/mask-core';
 import { Done, type Saved } from './finish.tsx';
 import { next, type Flow, type FlowEvent } from './flow.ts';
-import { Confirm, distinctFiles, download, isSystemFile, Mark, mb, Modal, Problem, suggestPassword, today, useFreeSpace, useToast, Wordmark, zipFits, type Key } from './parts.tsx';
+import { canPickFolder, Confirm, distinctFiles, download, isSystemFile, Mark, mb, Modal, Problem, suggestPassword, today, useFreeSpace, useToast, Wordmark, zipFits, type Key } from './parts.tsx';
 import { picked } from './tree.tsx';
 import type { Added, Device, FromWorker, InputFile, Overview, Phase, Probe, Reply, Summary, ToWorker } from './protocol.ts';
 import { Restore } from './restore.tsx';
-import { copySize, Review, type Keep } from './review.tsx';
+import { copySize, Review, type CopyChoice, type Keep } from './review.tsx';
 import { DEFAULTS, jobOptions, runOn, skipRule, words, type Settings } from './settings.ts';
 import { Setup, type ModelState } from './setup.tsx';
 import { Paste } from './start.tsx';
@@ -87,6 +87,7 @@ export function App() {
   const [progress, setProgress] = useState<Progress>({});
   const [scan, setScan] = useState<Scan | null>(null);
   const [keep, setKeep] = useState<Keep>({ on: true, password: suggestPassword() });
+  const [choice, setChoice] = useState<CopyChoice>({ folder: canPickFolder, dropPics: false });
   const [model, setModel] = useState<ModelState>({ state: 'idle' });
   const [about, setAbout] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -225,6 +226,7 @@ export function App() {
     try {
       const r = await call({ type: 'scan', files, options: jobOptions(settings, basic), device: device ?? 'cpu', previous: previous && { bytes: previous.bytes, password: previous.password } });
       setScan({ ...r, pictures: new Set(r.pictures), entries: null, answers: {}, added: 0, version: 0 });
+      setChoice({ folder: canPickFolder, dropPics: settings.dropPictures });
       // the system check runs once: a model that ran is in the browser now
       if (r.device) setProbe((p) => p && { ...p, [r.device!]: { ...p[r.device!], cached: true } });
       dispatch({ type: 'scanned' });
@@ -382,7 +384,7 @@ export function App() {
   if (step === 'home' || step === 'setup' || step === 'paste')
     screen = <Setup ui={ui} home={step !== 'setup'} paste={step === 'paste' ? <Paste ui={ui} settings={settings} probe={probe} progress={progress} /> : undefined} files={all} unpicked={unpicked} ruled={ruled} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} model={model} progress={progress} previous={previous} setPrevious={setPrevious} error={error} onFiles={choose} onClear={clear} onModel={fetchModel} onRemoveModel={() => void removeModel()} onScan={() => (dispatch({ type: 'scan' }), void startScan())} />;
   else if (step === 'scan') screen = <Scanning files={picked(all, unpicked, ruled).length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} onCancel={cancel} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
-  else if (step === 'review' && scan) screen = <Review ui={ui} files={files} scan={scan} settings={settings} keep={keep} setKeep={setKeep} error={error} onDecide={decide} onAdd={addNames} onNames={showNames} onSave={save} />;
+  else if (step === 'review' && scan) screen = <Review ui={ui} files={files} scan={scan} settings={settings} keep={keep} setKeep={setKeep} choice={choice} setChoice={setChoice} error={error} onDecide={decide} onAdd={addNames} onNames={showNames} onSave={save} />;
   else if (step === 'saving') screen = <Saving progress={progress} error={flow.error} folder={!!dest.current} zipOk={!scan || zipFits(copySize(files, scan.skipped), free)} onCancel={cancel} onRetry={() => (dispatch({ type: 'retry' }), void write())} onBack={() => dispatch({ type: 'back' })} onZip={zipInstead} />;
   else if (step === 'done' && saved) screen = <Done ui={ui} saved={saved} pictures={scan?.pictures ?? new Set()} error={error} onKeySaved={() => setSaved({ ...saved, keySaved: true })} onAgain={() => startOver()} />;
   else if (step === 'restore') screen = <Restore ui={ui} session={!!scan || !!saved} error={error} />;

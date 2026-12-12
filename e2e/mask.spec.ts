@@ -16,13 +16,43 @@ const SETUP = 'Set up your masked copy';
 const CHECK = 'Check the result';
 const DONE = 'Your masked copy is ready';
 
+/** Tick a card or a switch the way a person does, by its words: the box itself is drawn and takes no clicks. */
+async function tick(page: Page, role: 'checkbox' | 'switch', name: string, on = true) {
+  const box = page.getByRole(role, { name, exact: true });
+  if ((await box.isChecked()) !== on) await page.getByText(name, { exact: true }).click();
+  await expect(box).toBeChecked({ checked: on });
+}
+
+/**
+ * A slow computer: while window.hold names a reply type, the worker's answer of that type reaches the page
+ * 3 s late, so Cancel lands while the work still runs. Progress comes through as before.
+ */
+async function slowWorker(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { hold?: string };
+    const Base = window.Worker;
+    window.Worker = class extends Base {
+      override set onmessage(fn: ((e: MessageEvent) => void) | null) {
+        super.onmessage = fn && ((e: MessageEvent) => (w.hold && e.data?.type === w.hold ? void setTimeout(() => fn.call(this, e), 3000) : fn.call(this, e)));
+      }
+      override get onmessage() {
+        return super.onmessage;
+      }
+    };
+  });
+}
+const hold = (page: Page, type: string | undefined) => page.evaluate((t) => void ((window as unknown as { hold?: string }).hold = t), type);
+
 /** Choose the folder on home and land on set up; ?ai=off masks without the AI model, so the flow tests pass with and without models/. */
 async function setUp(page: Page, input: string, { url = '/?ai=off', hide }: { url?: string; hide?: string[] } = {}) {
   await page.goto(url);
   await page.getByTestId('folder-input').setInputFiles(input);
   await expect(page.getByRole('heading', { name: SETUP })).toBeVisible();
+  // everything the leak checker counts: personal data is on already, companies and addresses are a choice
+  await tick(page, 'checkbox', 'Company names');
+  await tick(page, 'checkbox', 'Street addresses');
   if (hide) {
-    await page.getByRole('checkbox', { name: /^Hide certain words/ }).check();
+    await tick(page, 'checkbox', 'Hide certain words');
     await page.getByLabel('Words to hide').fill(hide.join(', '));
     await expect(page.getByRole('button', { name: `Remove ${hide[0]}` })).toBeVisible();
   }
@@ -35,9 +65,8 @@ async function mask(page: Page) {
 
 /** On the check: the copy goes into one ZIP (Chromium could pick a folder), with a recovery key locked by this password, or none. */
 async function asZip(page: Page, password: string | null) {
-  const folder = page.getByRole('switch', { name: 'Save into a folder' });
-  if (await folder.count()) await folder.setChecked(false);
-  if (password === null) await page.getByRole('switch', { name: 'Create a recovery key' }).setChecked(false);
+  if (await page.getByRole('switch', { name: 'Save into a folder' }).count()) await tick(page, 'switch', 'Save into a folder', false);
+  if (password === null) await tick(page, 'switch', 'Create a recovery key', false);
   else await page.getByLabel('Password for the key').fill(password);
 }
 
@@ -160,14 +189,17 @@ test('every step has a way back: cancel masking, change the setup, start over an
   const setup = page.getByRole('heading', { name: SETUP });
   const ask = page.getByRole('dialog');
 
+  await slowWorker(page);
   await setUp(page, input);
+  await hold(page, 'scanned');
   await page.getByRole('button', { name: 'Start masking' }).click();
-  // Cancel asks first; Keep going changes nothing
+  // Cancel asks first
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(ask).toContainText('Stop masking?');
   await ask.getByRole('button', { name: 'Stop masking' }).click();
   // the worker stops and a fresh one starts; the settings stay
   await expect(setup).toBeVisible();
+  await hold(page, undefined);
 
   await mask(page);
   await page.getByRole('button', { name: 'Change setup' }).click();
@@ -196,6 +228,7 @@ test('a cancelled save leaves nothing behind; saving again gives one ZIP, which 
   const downloads: string[] = [];
   page.on('download', (d) => downloads.push(d.suggestedFilename()));
 
+  await slowWorker(page);
   await page.goto('/?ai=off');
   // a ZIP that a stopped worker or a closed tab left behind goes when the page starts again, however new
   await page.evaluate(async () => void (await (await navigator.storage.getDirectory()).getFileHandle('masked-left.zip', { create: true })));
@@ -204,11 +237,13 @@ test('a cancelled save leaves nothing behind; saving again gives one ZIP, which 
   await mask(page);
   await asZip(page, 'correct horse battery');
 
-  // one write worker: the save takes long enough to stop it
+  // the save is still running when Stop saving is clicked
+  await hold(page, 'written');
   await page.getByRole('button', { name: 'Save masked copy' }).click();
   await page.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Stop saving' }).click();
   await expect(page.getByRole('heading', { name: CHECK })).toBeVisible();
+  await hold(page, undefined);
   await expect.poll(zips).toBe(0);
   expect(downloads).toEqual([]);
 
@@ -311,7 +346,7 @@ test('the set up checks this computer before any model downloads', async ({ page
   await expect(details).toContainText(/Downloads once, \d+ MB/);
   // without a usable graphics card (headless Chromium has none) the processor runs it, and there is no choice to make
   const cpu = details.getByRole('radio', { name: 'Processor' });
-  if (await cpu.count()) await cpu.check();
+  if (await cpu.count()) await details.getByText('Processor', { exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('region', { name: 'Summary' })).toContainText(/Downloads first, \d+ MB/);
   expect(fetched).toEqual([]);

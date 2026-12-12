@@ -2083,6 +2083,20 @@ button.slot {
 /* ---- small screens ------------------------------------------------------------------------------------------ */
 
 @media (max-width: 640px) {
+  /* the list of names fits a phone: the kind goes under the name, the count goes, the switch stays in view */
+  .grid.names table {
+    width: 100%;
+    table-layout: fixed;
+  }
+  .grid.names :is(th, td):nth-child(3) {
+    display: none;
+  }
+  .grid.names :is(th, td):last-child {
+    width: 56px;
+  }
+  .grid.names td:first-child .meta {
+    display: block;
+  }
   .numbers ul {
     grid-template-columns: 1fr;
   }

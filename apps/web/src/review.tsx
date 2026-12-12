@@ -1,7 +1,7 @@
 // After the scan, one page: what was found, what could not be checked, a look at any file before and after, the
 // words the app is not sure about, more options (names, where the copy goes, the recovery key), and a summary.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from 'react';
 import type { Entry, PreviewSegment, Question } from '@antasar/mask-core';
 import type { Scan, Ui } from './App.tsx';
 import { baseName, canPickFolder, Confirm, en, FilePicker, Icon, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, StandIn, suggestPassword, Switch, today, Toggle, useFreeSpace, zipFits, type PictName } from './parts.tsx';
@@ -37,23 +37,26 @@ export type Keep = { on: boolean; password: string };
 
 type DirPicker = { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> };
 
-export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Settings; keep: Keep; setKeep: (k: Keep) => void; error: ReactNode; onDecide: (key: string, d: 'mask' | 'keep') => void; onAdd: (texts: string[]) => Promise<Added[]>; onNames: () => void; onSave: (toFolder: boolean, parent: FileSystemDirectoryHandle | undefined, leaveOut: string[]) => void }) {
+/** Where the copy goes and what stays out of it: kept by the app, so a cancelled save comes back to the same choices. */
+export type CopyChoice = { folder: boolean; parent?: FileSystemDirectoryHandle; dropPics: boolean };
+
+export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Settings; keep: Keep; setKeep: (k: Keep) => void; choice: CopyChoice; setChoice: Dispatch<SetStateAction<CopyChoice>>; error: ReactNode; onDecide: (key: string, d: 'mask' | 'keep') => void; onAdd: (texts: string[]) => Promise<Added[]>; onNames: () => void; onSave: (toFolder: boolean, parent: FileSystemDirectoryHandle | undefined, leaveOut: string[]) => void }) {
   const { scan, files, keep } = p;
   const skipped = useMemo(() => new Set(scan.skipped.map((f) => f.path)), [scan.skipped]);
   // files with pictures inside: nobody checked them, so they can stay out of the copy
   const pics = useMemo(() => [...scan.pictures].filter((f) => !skipped.has(f)), [scan.pictures, skipped]);
-  const [dropPics, setDropPics] = useState(p.settings.dropPictures);
+  const { folder, parent, dropPics } = p.choice;
+  const choose = (patch: Partial<CopyChoice>) => p.setChoice((c) => ({ ...c, ...patch }));
+  const setDropPics = (on: boolean) => choose({ dropPics: on });
   const leaveOut = dropPics ? pics : [];
   const out = files.length - scan.skipped.length - leaveOut.length;
   const bytes = copySize(files, [...scan.skipped, ...leaveOut.map((path) => ({ path }))]);
   const zipOk = zipFits(bytes, useFreeSpace());
-  const [folder, setFolder] = useState(canPickFolder);
   const toFolder = canPickFolder && (folder || !zipOk);
   const stuck = !canPickFolder && !zipOk;
-  const [parent, setParent] = useState<FileSystemDirectoryHandle>();
   const pick = async () => {
     try {
-      setParent(await (window as unknown as DirPicker).showDirectoryPicker({ mode: 'readwrite', id: 'masked' }));
+      choose({ parent: await (window as unknown as DirPicker).showDirectoryPicker({ mode: 'readwrite', id: 'masked' }) });
     } catch (e) {
       if ((e as DOMException).name !== 'AbortError') p.ui.fail(e);
     }
@@ -85,7 +88,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
             <AddName where="these files" onAdd={p.onAdd} />
           </Switch>
           {canPickFolder && (
-            <Switch label="Save into a folder" hint={zipOk ? `A new folder, masked-${today()}, goes inside the folder you choose. Off: one ZIP file to download.` : `${mb(bytes)} is too big for one ZIP download, so it goes into a folder.`} checked={toFolder} disabled={!zipOk} onChange={setFolder}>
+            <Switch label="Save into a folder" hint={zipOk ? `A new folder, masked-${today()}, goes inside the folder you choose. Off: one ZIP file to download.` : `${mb(bytes)} is too big for one ZIP download, so it goes into a folder.`} checked={toFolder} disabled={!zipOk} onChange={(on) => choose({ folder: on })}>
               <button type="button" className="slot" onClick={() => void pick()}>
                 <Pict name="folder" tint={1} />
                 <span className="slot-text">
