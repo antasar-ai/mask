@@ -158,7 +158,7 @@ describe('English possessives', () => {
   it('register the base name; the masker keeps the possessive', async () => {
     const model: NerModel = {
       id: 'papadakis',
-      detect: async (texts) => texts.map((t) => [...t.matchAll(/Papadakis/g)].map((m) => ({ start: m.index, end: m.index + 9, label: 'person', score: 0.9 }))),
+      detect: async (texts) => texts.map((t) => [...t.matchAll(/Papadakis|Anna Lehmann/g)].map((m) => ({ start: m.index, end: m.index + m[0].length, label: 'person', score: 0.9 }))),
     };
     const text = "Papadakis is out. Papadakis's team takes over. Anna Lehmann's review is done.";
     const { job, text: out } = await run([file('a.txt', text)], {}, model);

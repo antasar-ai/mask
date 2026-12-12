@@ -309,6 +309,28 @@ export class Register {
     return n;
   }
 
+  /** A name a rule on running text proposed and the model read as no name: it goes, with the pairs it was in. */
+  dropToken(role: 'first' | 'last', key: string) {
+    if (!(role === 'first' ? this.first : this.last).delete(key)) return;
+    for (const [k, p] of this.pairs) if (nameKey(role === 'first' ? p.first : p.last) === key) this.pairs.delete(k);
+    for (const [k, whole] of this.phrases) if (whole.split(/[\s-]+/).some((w) => nameKey(w) === key)) this.phrases.delete(k);
+  }
+
+  /** A company found by its legal form, cut down to the words the model saw as the company ("Kunde Brandt Logistik GmbH"). */
+  narrowOrg(o: OrgEntry, keep: string[]) {
+    this.orgs.delete(o.key);
+    const dropped = o.distinctive.filter((d) => !keep.includes(d));
+    let name = o.name;
+    for (const d of dropped) name = name.replace(new RegExp(`(?:^|\\s)${d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`), '').trim();
+    const n = this.addOrg(name, keep, o.legalForm, [...o.sources][0] ?? 'legal-form', o.confidence);
+    if (!n) return;
+    for (const s of o.sources) n.sources.add(s);
+    n.mentions += o.mentions - 1;
+    for (const f of o.files) n.files.add(f);
+    for (const c of o.contexts) addContext(n.contexts, c);
+    for (const d of o.domains) n.domains.add(d);
+  }
+
   keepWord(text: string) {
     const key = nameKey(text);
     this.kept.add(key);
@@ -378,6 +400,7 @@ export interface RegisterSnapshot {
   genderHints: Map<string, number>;
   kept: Set<string>;
 }
+
 
 function richer(a: string, b: string): boolean {
   const score = (s: string) => (/[^\x00-\x7F]/.test(s) ? 2 : 0) + (/^\p{Lu}\p{Ll}/u.test(s) ? 1 : 0);
