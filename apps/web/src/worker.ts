@@ -182,9 +182,11 @@ function start(device: Device): Promise<PiiModel> {
       post({ type: 'progress', phase: 'model', done: loaded, total });
     };
     const wasmPaths = { mjs: `${RUNTIME}.mjs`, wasm: `${RUNTIME}.wasm` };
-    // threads need a cross-origin isolated page and runtime files (the app's headers make them so);
-    // four is the measured best on a 10-core laptop: eight are slower
-    const numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1)) : 1;
+    // on the processor, threads need a cross-origin isolated page and runtime files (the app's headers make them so);
+    // four is the measured best on a 10-core laptop, eight are slower. The graphics card does the work itself: one
+    // thread reads as fast (11,650 against 11,520 characters a second in Chrome) and starts no thread workers, which
+    // in some browsers never start inside this worker
+    const numThreads = device === 'gpu' || !self.crossOriginIsolated ? 1 : Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1));
     alive();
     Promise.all([runtime(), import('@antasar/mask-model')])
       .then(([wasmBinary, { PiiModel }]) =>
