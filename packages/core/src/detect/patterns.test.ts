@@ -133,3 +133,17 @@ describe('overlaps', () => {
     expect(findPatterns('Ein ganz normaler Satz ohne Daten')).toEqual([]);
   });
 });
+
+describe('Jira and Azure DevOps user identifiers', () => {
+  const ids = (text: string) => findPatterns(text).filter((h) => h.type === 'id').map((h) => h.text);
+  it('finds every form, in any case where the pattern allows it', () => {
+    const guid = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
+    expect(ids('bitte [~jdoe] und [~ACCOUNTID:557058:f58131cb-b67d-43c7-b30d-6b58d40bd077] prüfen')).toEqual(['jdoe', '557058:f58131cb-b67d-43c7-b30d-6b58d40bd077']);
+    expect(ids('Kommentar;557058:f58131cb-b67d-43c7-b30d-6b58d40bd077;ok')).toEqual(['557058:f58131cb-b67d-43c7-b30d-6b58d40bd077']);
+    expect(ids('gesehen von JIRAUSER10101.')).toEqual(['JIRAUSER10101']);
+    expect(ids('https://x.atlassian.net/secure/ViewProfile.jspa?NAME=x&userKey=jdoe')).toEqual(['jdoe']);
+    for (const d of ['aad', 'aadgp', 'msa', 'vssgp', 'svc', 's2s', 'bnd', 'imp']) expect(ids(`Deskriptor ${d}.MDAwMDAwMDAtMDAwMC04ODg4`)).toEqual([`${d}.MDAwMDAwMDAtMDAwMC04ODg4`]);
+    expect(ids(`https://dev.azure.com/org/_apis/IDENTITIES/${guid}`)).toEqual([guid]);
+    expect(ids(`<a DATA-VSS-MENTION="version:2.0,${guid}">@Anna</a>`)).toEqual([guid]);
+  });
+});

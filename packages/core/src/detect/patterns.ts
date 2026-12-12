@@ -44,19 +44,20 @@ export const JIRA_MENTION_RE = /\[~(?:accountid:)?([^\]\s]{2,80})\]/dgi;
 
 export const UUID = String.raw`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`;
 // Jira and Azure DevOps user identifiers. Group 1 is the identifier; the markup around it stays.
-const TRACKER_IDS: RegExp[] = [
-  JIRA_MENTION_RE,
+// need: what a text must contain for the pattern to match at all, checked first because most texts have none of it
+const TRACKER_IDS: { re: RegExp; need: (text: string) => boolean }[] = [
+  { re: JIRA_MENTION_RE, need: (t) => t.includes('[~') },
   // Jira Cloud account IDs: 557058:f58131cb-…, also inside avatar URLs and "date;accountId;text" comment cells
-  new RegExp(String.raw`(?<![\p{L}\p{N}])([0-9a-f]{6}:${UUID})(?![\p{L}\p{N}])`, 'dgiu'),
+  { re: new RegExp(String.raw`(?<![\p{L}\p{N}])([0-9a-f]{6}:${UUID})(?![\p{L}\p{N}])`, 'dgiu'), need: (t) => t.includes(':') && t.includes('-') },
   // Jira Server / Data Center user keys
-  /(?<![\p{L}\p{N}])(JIRAUSER\d+)(?![\p{L}\p{N}])/dgu,
+  { re: /(?<![\p{L}\p{N}])(JIRAUSER\d+)(?![\p{L}\p{N}])/dgu, need: (t) => t.includes('JIRAUSER') },
   // user IDs in URLs: ?accountId=…, ?ownerId=jdoe, ?username=jdoe
-  /[?&](?:accountId|ownerId|username|userKey|userId)=([^&\s"'<>#]{2,80})/dgi,
+  { re: /[?&](?:accountId|ownerId|username|userKey|userId)=([^&\s"'<>#]{2,80})/dgi, need: (t) => t.includes('=') && (t.includes('?') || t.includes('&')) },
   // Azure DevOps subject descriptors and identity URLs: aad.MDAw…, /MemberAvatars/aad.…, /Identities/<guid>
-  /(?<![\p{L}\p{N}])((?:aad|aadgp|msa|vssgp|svc|s2s|bnd|imp)\.[A-Za-z0-9_-]{16,})/dgu,
-  /\/(?:Identities|MemberAvatars)\/([^/?\s"'<>#]{8,})/dgi,
+  { re: /(?<![\p{L}\p{N}])((?:aad|aadgp|msa|vssgp|svc|s2s|bnd|imp)\.[A-Za-z0-9_-]{16,})/dgu, need: (t) => /(?:aad|aadgp|msa|vssgp|svc|s2s|bnd|imp)\./.test(t) },
+  { re: /\/(?:Identities|MemberAvatars)\/([^/?\s"'<>#]{8,})/dgi, need: (t) => /\/(?:identities|memberavatars)\//i.test(t) },
   // Azure DevOps mentions in HTML: data-vss-mention="version:2.0,<guid>"
-  new RegExp(String.raw`data-vss-mention=["']?version:[\d.]+,(${UUID})`, 'dgi'),
+  { re: new RegExp(String.raw`data-vss-mention=["']?version:[\d.]+,(${UUID})`, 'dgi'), need: (t) => /data-vss-mention/i.test(t) },
 ];
 
 export function findPatterns(text: string): PatternHit[] {
@@ -78,7 +79,8 @@ export function findPatterns(text: string): PatternHit[] {
     }
   }
   if (tracker) {
-    for (const re of TRACKER_IDS) {
+    for (const { re, need } of TRACKER_IDS) {
+      if (!need(text)) continue;
       for (const m of text.matchAll(re)) {
         const [start, end] = m.indices![1]!;
         // an ID that is already a placeholder stays: [~[id]] after masking
