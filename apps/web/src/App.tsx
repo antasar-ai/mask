@@ -1,17 +1,31 @@
 // The app: the flow between the screens, the worker that does the work, and what the screens share.
 
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { Entry, FileResult, Question } from '@antasar/mask-core';
-import { Check, Questions } from './check.tsx';
-import { Done, Save, Saving, type Saved } from './finish.tsx';
-import { BAR, barIndex, next, type Flow, type FlowEvent } from './flow.ts';
-import { distinctFiles, download, Icon, isSystemFile, Problem, suggestPassword, today, useToast, type Key } from './parts.tsx';
+import { Done, type Saved } from './finish.tsx';
+import { next, type Flow, type FlowEvent } from './flow.ts';
+import { canPickFolder, Confirm, distinctFiles, download, isSystemFile, Mark, mb, Modal, Problem, suggestPassword, today, useFreeSpace, useToast, Wordmark, zipFits, type Key } from './parts.tsx';
 import { picked } from './tree.tsx';
 import type { Added, Device, FromWorker, InputFile, Overview, Phase, Probe, Reply, Summary, ToWorker } from './protocol.ts';
 import { Restore } from './restore.tsx';
-import { DEFAULTS, jobOptions, runOn, type Settings } from './settings.ts';
-import { Scanning, Setup } from './setup.tsx';
-import { Start } from './start.tsx';
+import { copySize, Review, type CopyChoice, type Keep } from './review.tsx';
+import { DEFAULTS, jobOptions, runOn, skipRule, words, type Settings } from './settings.ts';
+import { Setup, type ModelState } from './setup.tsx';
+import { Paste } from './start.tsx';
+import { Saving, Scanning } from './work.tsx';
+
+declare const __VERSION__: string;
+
+/** Runs a change of screen as a view transition where the browser has them: the old screen fades into the new,
+ * and the drop zone grows into the list of files. */
+const transition = (change: () => void) => {
+  const start = (document as Document & { startViewTransition?: (f: () => void) => unknown }).startViewTransition;
+  if (!start || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+  start.call(document, () => flushSync(change));
+};
+/** Events that change the screen: they run as a view transition. */
+const MOVES = new Set<FlowEvent['type']>(['files', 'configure', 'scan', 'scanned', 'write', 'written', 'restore', 'paste', 'back', 'cancel', 'reset', 'undo']);
 
 export type Progress = Partial<Record<Phase, { done: number; total: number; detail?: string }>>;
 /** Sends a request to the worker; the promise holds its answer, or fails with the worker's error, or with 'Stopped'. */
@@ -51,29 +65,43 @@ export const stopped = (e: unknown) => e instanceof Error && e.message === STOPP
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function App() {
-  const [flow, dispatch] = useReducer(next, { step: 'start' } as Flow);
+  const [flow, send] = useReducer(next, { step: 'home' } as Flow);
+  const dispatch = (e: FlowEvent) => (MOVES.has(e.type) ? transition(() => send(e)) : send(e));
   const { step } = flow;
   const [all, setFiles] = useState<InputFile[]>([]);
   /** Files the user unticked in the set up: they stay out of the scan and the copy. */
   const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());
-  const files = useMemo(() => (unpicked.size ? all.filter((f) => !unpicked.has(f.path)) : all), [all, unpicked]);
-  const [settings, setSettings] = useState<Settings>(DEFAULTS);
+  // ?ai=off masks without the AI model: for the end-to-end tests, which must pass where models/ is missing
+  const [settings, setSettings] = useState<Settings>(() => (new URLSearchParams(location.search).get('ai') === 'off' ? { ...DEFAULTS, ai: false } : DEFAULTS));
+  // files the user's own rules leave out: not scanned, not in the copy
+  const ruled = useMemo(() => {
+    const rules = settings.skipOn ? words(settings.skip) : [];
+    if (!rules.length) return new Set<string>();
+    const match = skipRule(rules);
+    return new Set(all.filter((f) => match(f.path)).map((f) => f.path));
+  }, [all, settings.skip, settings.skipOn]);
+  const files = useMemo(() => (unpicked.size || ruled.size ? all.filter((f) => !unpicked.has(f.path) && !ruled.has(f.path)) : all), [all, unpicked, ruled]);
+  const free = useFreeSpace();
   const [previous, setPrevious] = useState<Key>();
   const [probe, setProbe] = useState<Probe | null>(null);
   const [progress, setProgress] = useState<Progress>({});
   const [scan, setScan] = useState<Scan | null>(null);
-  const [keep, setKeep] = useState({ on: true, password: suggestPassword() });
+  const [keep, setKeep] = useState<Keep>({ on: true, password: suggestPassword() });
+  const [choice, setChoice] = useState<CopyChoice>({ folder: canPickFolder, dropPics: false });
+  const [model, setModel] = useState<ModelState>({ state: 'idle' });
+  const [about, setAbout] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [copyBox, setCopyBox] = useState('');
   const [toast, showToast] = useToast();
   /** The folder the copy is saved to: made when the write starts, removed when it does not finish. */
   const dest = useRef<{ parent: FileSystemDirectoryHandle; name: string }>(undefined);
+  /** Files the user chose to keep out of the copy: those with pictures nobody checked. */
+  const leaveOut = useRef<string[]>([]);
   /** The masked ZIP in the private storage: it stays until new files, a new save or Start over, so a slow download can finish.
    * Its Web Lock is held until then: no tab's clean-up deletes it meanwhile. */
   const zip = useRef<{ name: string; release: () => void }>(undefined);
   /** Counts saves; Cancel moves it on, so the answer of a save that finished anyway is dropped. */
   const saveRun = useRef(0);
-  const dialog = useRef<HTMLDialogElement>(null);
 
   // ---- the worker: all reading, detecting and writing happens there; Cancel during a scan replaces it ----------------
   const worker = useRef<Worker | null>(null);
@@ -89,6 +117,8 @@ export function App() {
   const boot = () => {
     worker.current?.terminate();
     for (const [, reject] of pending.current.values()) reject(new Error(STOPPED));
+    // a model fetched ahead is gone with its worker; what it downloaded stays in the browser
+    setModel({ state: 'idle' });
     pending.current.clear();
     const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (e: MessageEvent<FromWorker>) => {
@@ -103,7 +133,7 @@ export function App() {
     };
     w.onerror = (e) => {
       e.preventDefault();
-      dispatch(e.message ? { type: 'fail', message: e.message } : { type: 'crash', message: 'The page could not start its worker. Reload the page.' });
+      dispatch(e.message ? { type: 'fail', message: e.message } : { type: 'crash', message: 'The page could not start. Reload it.' });
     };
     worker.current = w;
     // the computer does not change when the worker is replaced: one system check is enough
@@ -132,7 +162,7 @@ export function App() {
     addEventListener('drop', stay);
     return () => (removeEventListener('dragover', stay), removeEventListener('drop', stay));
   }, []);
-  const unsaved = ['questions', 'check', 'save', 'saving'].includes(step) || (step === 'done' && !!saved?.restore && !saved.keySaved);
+  const unsaved = ['review', 'saving'].includes(step) || (step === 'done' && !!saved?.restore && !saved.keySaved);
   useEffect(() => {
     if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -151,15 +181,42 @@ export function App() {
     } catch (e) {
       return dispatch({ type: 'fail', message: `The folder could not be read. ${message(e)}` });
     }
-    if (!list.length) return showToast('There are no files in it.');
+    if (!list.length) return showToast('The folder has no files.');
     showToast(''); // new work: an earlier Start over can no longer be undone
     dropZip();
-    setFiles(list);
-    setUnpicked(new Set());
-    setPrevious(undefined);
-    setScan(null);
-    setSaved(null);
-    dispatch({ type: 'files' });
+    transition(() => {
+      setFiles(list);
+      setUnpicked(new Set());
+      setScan(null);
+      setSaved(null);
+      send({ type: 'files' });
+    });
+  };
+  /** Choose other files: the drop zone comes back, the settings stay. */
+  const clear = () =>
+    transition(() => {
+      setFiles([]);
+      setUnpicked(new Set());
+      setScan(null);
+    });
+
+  /** Downloads and starts the AI model ahead of the scan, so the scan finds it ready. */
+  const fetchModel = () => {
+    if (!device) return;
+    setModel({ state: 'loading' });
+    setProgress((p) => ({ ...p, model: undefined, prepare: undefined }));
+    call({ type: 'model', device }).then(
+      (r) => (setModel({ state: 'idle' }), setProbe((p) => p && { ...p, [r.device]: { ...p[r.device], cached: true } })),
+      (e) => stopped(e) || setModel({ state: 'failed', error: message(e) }),
+    );
+  };
+
+  /** Deletes the stored AI model to free space; the worker that held it starts fresh and the check runs again. */
+  const removeModel = async () => {
+    await caches.delete('transformers-cache').catch(() => false);
+    probed.current = false;
+    boot();
+    showToast('AI model removed');
   };
 
   const startScan = async (basic = !useModel) => {
@@ -169,17 +226,17 @@ export function App() {
     try {
       const r = await call({ type: 'scan', files, options: jobOptions(settings, basic), device: device ?? 'cpu', previous: previous && { bytes: previous.bytes, password: previous.password } });
       setScan({ ...r, pictures: new Set(r.pictures), entries: null, answers: {}, added: 0, version: 0 });
+      setChoice({ folder: canPickFolder, dropPics: settings.dropPictures });
       // the system check runs once: a model that ran is in the browser now
       if (r.device) setProbe((p) => p && { ...p, [r.device!]: { ...p[r.device!], cached: true } });
-      dispatch({ type: 'scanned', questions: r.questions.length });
+      dispatch({ type: 'scanned' });
     } catch (e) {
       fail(e);
     }
   };
-  const retryScan = (basic = !useModel) => {
-    if (basic) setSettings((s) => ({ ...s, ai: false }));
+  const retryScan = () => {
     boot();
-    void startScan(basic);
+    void startScan();
     dispatch({ type: 'retry' });
   };
   const cancel = () => {
@@ -232,7 +289,7 @@ export function App() {
         await held;
       }
       const out = d && (await d.parent.getDirectoryHandle(d.name, { create: true }));
-      const r = await call({ type: 'write', out, zip: zipFile, restore: keep.on, restorePassword: password, writers: writers ? Number(writers) : undefined });
+      const r = await call({ type: 'write', out, zip: zipFile, restore: keep.on, restorePassword: password, writers: writers ? Number(writers) : undefined, leaveOut: leaveOut.current });
       const name = `masked-${today()}.zip`;
       if (run !== saveRun.current) {
         // cancelled while the last steps ran: nothing is saved after all
@@ -253,7 +310,7 @@ export function App() {
         restore: r.restore,
         password,
         keySaved: false,
-        planned: files.length - (scan?.skipped.length ?? 0),
+        planned: files.length - (scan?.skipped.length ?? 0) - leaveOut.current.length,
         run: { settings, model: !!scan?.usedModel, device: scan?.device, answers: { mask: a.filter((x) => x === 'mask').length, keep: a.filter((x) => x === 'keep').length, added: scan?.added ?? 0 } },
       });
       dispatch({ type: 'written' });
@@ -264,11 +321,13 @@ export function App() {
       if (run === saveRun.current) fail(e);
     }
   };
-  const save = async (toFolder: boolean) => {
+  const save = async (toFolder: boolean, chosen: FileSystemDirectoryHandle | undefined, leave: string[]) => {
     dest.current = undefined;
+    leaveOut.current = leave;
     if (toFolder) {
       try {
-        const parent = await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite', id: 'masked' });
+        // the folder chosen on the page, else one chosen now
+        const parent = chosen ?? (await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite', id: 'masked' }));
         // always a new folder inside the chosen one: picking the source folder can never overwrite an original
         dest.current = { parent, name: await freeFolderName(parent, `masked-${today()}`) };
       } catch (e) {
@@ -286,8 +345,10 @@ export function App() {
   };
 
   /** Start over: everything back to the first screen, settings kept; Undo for a few seconds brings it back. */
-  const startOver = () => {
-    if (step === 'done' && saved?.restore && !saved.keySaved && !confirm('The key file is not saved. Without it, the real names cannot come back. Start over anyway?')) return;
+  const [askOver, setAskOver] = useState(false);
+  const startOver = (sure = false) => {
+    if (step === 'done' && saved?.restore && !saved.keySaved && !sure) return setAskOver(true);
+    setAskOver(false);
     const busy = step === 'scan' || step === 'saving';
     const snap = { flow, all, unpicked, previous, scan, saved, keep };
     if (busy) boot();
@@ -300,7 +361,7 @@ export function App() {
     setProgress({});
     setKeep({ on: true, password: suggestPassword() });
     dispatch({ type: 'reset' });
-    showToast('Started over.', {
+    showToast('Started over', {
       label: 'Undo',
       run: () => {
         showToast('');
@@ -319,66 +380,55 @@ export function App() {
 
   // ---- screens -------------------------------------------------------------------------------------------------
   const error = flow.error ? <Problem message={flow.error} onClose={() => dispatch({ type: 'dismiss' })} /> : null;
-  const restoreAfter = step === 'restore' && flow.from === 'done';
   let screen: ReactNode = null;
-  if (step === 'start') screen = <Start ui={ui} settings={settings} probe={probe} progress={progress} error={error} onFiles={choose} />;
-  else if (step === 'setup') screen = <Setup ui={ui} files={all} unpicked={unpicked} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} previous={previous} setPrevious={setPrevious} error={error} onScan={() => (dispatch({ type: 'scan' }), void startScan())} />;
-  else if (step === 'scan') screen = <Scanning files={picked(all, unpicked).length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} onCancel={cancel} onRetry={() => retryScan()} onBasic={() => retryScan(true)} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
-  else if (step === 'questions' && scan?.questions.length) screen = <Questions scan={scan} error={error} onAnswer={decide} onDone={() => dispatch({ type: 'answered' })} onBack={() => dispatch({ type: 'back' })} />;
-  else if (step === 'check' && scan) screen = <Check ui={ui} files={files} scan={scan} settings={settings} error={error} onDecide={decide} onAdd={addNames} onNames={showNames} />;
-  else if (step === 'save' && scan) screen = <Save files={files.length} scan={scan} keep={keep} setKeep={setKeep} copy={copy} error={error} onSave={save} onBack={() => dispatch({ type: 'back' })} />;
-  else if (step === 'saving') screen = <Saving progress={progress} error={flow.error} folder={!!dest.current} onCancel={cancel} onRetry={() => (dispatch({ type: 'retry' }), void write())} onBack={() => dispatch({ type: 'back' })} onZip={zipInstead} />;
-  else if (step === 'done' && saved) screen = <Done ui={ui} saved={saved} pictures={scan?.pictures ?? new Set()} error={error} onKeySaved={() => setSaved({ ...saved, keySaved: true })} onAgain={startOver} />;
+  if (step === 'home' || step === 'setup' || step === 'paste')
+    screen = <Setup ui={ui} home={step !== 'setup'} paste={step === 'paste' ? <Paste ui={ui} settings={settings} probe={probe} progress={progress} /> : undefined} files={all} unpicked={unpicked} ruled={ruled} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} model={model} progress={progress} previous={previous} setPrevious={setPrevious} error={error} onFiles={choose} onClear={clear} onModel={fetchModel} onRemoveModel={() => void removeModel()} onScan={() => (dispatch({ type: 'scan' }), void startScan())} />;
+  else if (step === 'scan') screen = <Scanning files={picked(all, unpicked, ruled).length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} onCancel={cancel} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
+  else if (step === 'review' && scan) screen = <Review ui={ui} files={files} scan={scan} settings={settings} keep={keep} setKeep={setKeep} choice={choice} setChoice={setChoice} error={error} onDecide={decide} onAdd={addNames} onNames={showNames} onSave={save} />;
+  else if (step === 'saving') screen = <Saving progress={progress} error={flow.error} folder={!!dest.current} zipOk={!scan || zipFits(copySize(files, scan.skipped), free)} onCancel={cancel} onRetry={() => (dispatch({ type: 'retry' }), void write())} onBack={() => dispatch({ type: 'back' })} onZip={zipInstead} />;
+  else if (step === 'done' && saved) screen = <Done ui={ui} saved={saved} pictures={scan?.pictures ?? new Set()} error={error} onKeySaved={() => setSaved({ ...saved, keySaved: true })} onAgain={() => startOver()} />;
   else if (step === 'restore') screen = <Restore ui={ui} session={!!scan || !!saved} error={error} />;
 
-  const at = barIndex(step);
+  const busy = step === 'scan' || step === 'saving';
   return (
     <>
       <header className="top">
-        <span className="brand">
-          antasar <span>Mask</span>
-        </span>
-        {at >= 0 ? (
-          <ol className="steps" aria-label="Steps">
-            {BAR.map(([label], i) => (
-              <li key={label} className={i === at ? 'on' : i < at ? 'done' : ''} aria-current={i === at ? 'step' : undefined}>
-                <span className="dot">{i < at ? <Icon name="check" size={14} /> : i + 1}</span>
-                <span className="step-name">{label}</span>
-                {i === at && <span className="of meta">{i + 1} of {BAR.length}</span>}
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <span />
-        )}
-        <div className="top-end">
-          {step !== 'start' && !(step === 'restore' && !restoreAfter) && (
-            <button className="btn ghost sm" aria-label="Start over" title="Start over" onClick={startOver}>
-              <Icon name="retry" size={14} />
-              <span>Start over</span>
+        <button className="brand" aria-label="Antasar, start over" title={step === 'home' ? undefined : 'Start over'} onClick={() => step !== 'home' && startOver()}>
+          <Wordmark />
+        </button>
+        <nav className="row">
+          {!busy && step !== 'restore' && (
+            <button className="link" onClick={() => dispatch({ type: 'restore' })}>
+              Restore
             </button>
           )}
-          <button className="btn ghost sm" aria-label="Runs locally" title="Your files stay on this computer" onClick={() => dialog.current?.showModal()}>
-            <Icon name="shield" size={14} />
-            <span>Runs locally</span>
+          <button className="link" onClick={() => setAbout(true)}>
+            About
           </button>
-        </div>
+        </nav>
       </header>
       <main className={step}>{screen}</main>
+      <footer className="page-foot">
+        <Mark />
+        <nav>
+          <a href="https://antasar.com">antasar.com</a>
+          <a href="https://antasar.com/legal">Imprint</a>
+        </nav>
+      </footer>
 
-      <dialog ref={dialog} aria-labelledby="local-h">
-        <h2 id="local-h">Your files stay on this computer</h2>
-        <ul>
-          <li>The page reads your files here, in this browser. No server receives them.</li>
-          <li>The browser lets the page connect to this site only.</li>
-          <li>The AI model downloads from this site once{device && probe?.[device].bytes ? ` (${Math.round(probe[device].bytes / 1e6)} MB)` : ''} and runs on this computer.</li>
-          <li>After that you can switch off the network. Everything keeps working.</li>
-        </ul>
-        <button className="btn pri" onClick={() => dialog.current?.close()}>
-          Got it
-        </button>
-      </dialog>
+      {about && (
+        <Modal title="Your files stay on this computer" onClose={() => setAbout(false)}>
+          <ul className="plain">
+            <li>Your files are read in this browser. No server receives them.</li>
+            <li>The page can connect to this site only.</li>
+            <li>The AI model downloads from this site once{device && probe?.[device].bytes ? ` (${mb(probe[device].bytes)})` : ''} and runs on this computer.</li>
+            <li>After that, it works offline.</li>
+          </ul>
+          <p className="meta">Antasar Mask {__VERSION__}</p>
+        </Modal>
+      )}
       {copyBox && <CopyBox text={copyBox} onClose={() => setCopyBox('')} />}
+      {askOver && <Confirm title="Start over?" text="The recovery key is not downloaded yet. Without it, the real names can’t come back." yes="Start over" no="Go back" onYes={() => startOver(true)} onClose={() => setAskOver(false)} />}
       <div className={`toast ${toast ? 'on' : ''}`} role="status">
         {toast?.text}
         {toast?.action && (
@@ -393,20 +443,11 @@ export function App() {
 
 /** Where the browser does not allow copying: the text, selected, to copy by hand. */
 function CopyBox({ text, onClose }: { text: string; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
-    ref.current?.querySelector('textarea')?.select();
-  }, []);
   return (
-    <dialog ref={ref} onClose={onClose} aria-labelledby="copy-h">
-      <h2 id="copy-h">Copy this text</h2>
-      <p className="meta">The browser does not let the page copy. The text is selected: press Ctrl+C, or ⌘C on a Mac.</p>
-      <textarea readOnly value={text} rows={6} onFocus={(e) => e.target.select()} />
-      <button className="btn pri" onClick={() => ref.current?.close()}>
-        Done
-      </button>
-    </dialog>
+    <Modal title="Copy this text" onClose={onClose}>
+      <p className="meta">The browser blocked copying. Press Ctrl+C, or ⌘C on a Mac.</p>
+      <textarea readOnly autoFocus value={text} rows={6} onFocus={(e) => e.target.select()} />
+    </Modal>
   );
 }
 
