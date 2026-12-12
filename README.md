@@ -39,10 +39,13 @@ are text and are masked.
    check, a second masking pass that must change nothing, and a raw search of all its parts, the names of the files
    inside it and its path. A part the raw search cannot open fails the check.
 
-Stand-ins in running text and table cells are marked, `[[Jonas Becker]]` (a genitive stays outside:
-`[[Becker]]s`), so an AI knows what was replaced, and putting names back is exact. Email addresses, file names,
-mail headers, links and PDF text stay unmarked. The done screen has a short prompt to copy for the AI; restore
-removes the marks, and also finds stand-ins an AI wrote without them.
+Everything replaced in running text and table cells is marked, so an AI knows what was replaced, and putting it
+back is exact: names `[[Jonas Becker]]` (a genitive stays outside: `[[Becker]]s`), companies, streets, email
+addresses `[[person4711@maldorin.example]]`, host names `[[altrion-it.de]]`, initials `[[TK]]`, and removed details
+`[[phone]]`, `[[iban]]`, `[[id]]`. Rounded amounts are the real figure and stay unmarked, as do file names, mail
+headers, links and PDF text. The done screen has a short prompt to copy for the AI; restore removes the marks
+(`[[phone]]` goes back to `[phone]`: the number itself never comes back), and also finds stand-ins an AI wrote
+without them.
 
 Substitutes are drawn with a random seed per job, so the public tool cannot be used to confirm who a substitute
 stands for. A follow-up job that is given the earlier restore file reuses its seed and substitutes, placeholders

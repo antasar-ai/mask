@@ -59,9 +59,9 @@ describe('register literals', () => {
   it('takes only what looks like a secret after "Passwort:", and keeps shape-only numbers where they stand', async () => {
     const notes = 'Zugangsdaten: siehe Keepass / Passwort: folgt separat / Token: wird nachgereicht / PIN: bitte anrufen\nKennwort: Sommer2024!, Kostenstelle 0001234567';
     const { text } = await run([file('a.txt', notes), file('b.txt', 'Der Bericht folgt am Montag. Kostenstelle 0001234567 bitte siehe Anhang.')]);
-    expect(text('a.txt')).toContain('Kennwort: [secret], Kostenstelle');
+    expect(text('a.txt')).toContain('Kennwort: [[secret]], Kostenstelle');
     expect(text('a.txt')).toContain('siehe Keepass / Passwort: folgt separat / Token: wird nachgereicht / PIN: bitte');
-    expect(text('b.txt')).toBe('Der Bericht folgt am Montag. Kostenstelle [phone] bitte siehe Anhang.');
+    expect(text('b.txt')).toBe('Der Bericht folgt am Montag. Kostenstelle [[phone]] bitte siehe Anhang.');
   });
 
   it('puts the literals into the raw sweep', async () => {
@@ -101,11 +101,11 @@ describe('register literals', () => {
     const { text } = await run([file('jira.json', json), file('ado.json', ado), file('jira.csv', csv)]);
     const all = text('jira.json') + text('ado.json') + text('jira.csv');
     for (const leak of [acc, 'rzimm', 'JIRAUSER10101', 'sbrandt', '0f1e2d3c-4b5a', 'aad.MDAw', 'Katrin', 'Lehmann', 'Müller', 'Zimmermann']) expect(all, leak).not.toContain(leak);
-    expect(text('jira.json')).toContain('[~accountid:[id]]');
+    expect(text('jira.json')).toContain('[~accountid:[[id]]]');
     expect(text('jira.json')).toContain('"key": "PHX-7"'.replace(': ', ':'));
     // the mention keeps its markup and reads as a person
     expect(text('ado.json')).toMatch(/>@\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\]<\/a>/u);
-    expect(text('jira.csv')).toContain('25/Jan/26 11:09 AM;[id];Feedback kommt');
+    expect(text('jira.csv')).toContain('25/Jan/26 11:09 AM;[[id]];Feedback kommt');
   });
 });
 
@@ -121,7 +121,7 @@ describe('header cells and column cues', () => {
     const csv = 'Name;Personalnummer;Telefon;Geburtsdatum;Konto;Stunden\nAnna Lehmann;4711;1715551234;12.03.1985;DE00123456781234;1715551234\n';
     const { text } = await run([file('team.csv', csv)]);
     const row = text('team.csv').split('\n')[1]!;
-    expect(row).toMatch(/;\[id\];\[phone\];\[date\];\[iban\];\[phone\]$/);
+    expect(row).toMatch(/;\[\[id\]\];\[\[phone\]\];\[\[date\]\];\[\[iban\]\];\[\[phone\]\]$/);
     // ordinary numbers elsewhere stay
     const other = await run([file('budget.csv', 'Posten;Betrag\nLizenzen;4711\n')]);
     expect(other.text('budget.csv')).toContain('4711');
