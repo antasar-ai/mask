@@ -335,6 +335,20 @@ describe('file and folder names', () => {
     expect(job.files.get('DevOpsPlan.txt')!.outPath).toBe('DevOpsPlan.txt');
   });
 
+  it('replaces an ID written with underscores in the file name too, so the file is not refused', async () => {
+    const note = file('Protokolle/Akte_2026-04-07_137.txt', 'Vorgang Akte_2026-04-07_137 ist erledigt.');
+    const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
+    await job.scanFile(note);
+    await job.classify(undefined);
+    // as the model registers it when it reads the title as an ID
+    job.reg.addLiteral('id', 'Akte_2026-04-07_137', note.path);
+    job.skipQuestions();
+    const r = await job.writeFile(note);
+    expect(job.files.get(note.path)!.detail).toBeUndefined();
+    expect(r!.path).toBe('Protokolle/[id].txt');
+    expect(fromUtf8(r!.bytes)).toBe('Vorgang [[id]] ist erledigt.');
+  });
+
   it('checks the output path in the raw sweep', async () => {
     const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
     const team = file('team.csv', 'Name\nAnna Lehmann\n');

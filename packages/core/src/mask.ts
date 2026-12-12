@@ -461,15 +461,21 @@ export class Masker {
       from.push(j);
       if (spaced[i] === under[j]) j++;
     }
+    // the name as written is searched too, as the final check searches it: an ID with underscores
+    // (Akte_2026-04-07_137) is found only there. At the same place the longer hit wins.
+    const found = [
+      ...this.edits(spaced, false, true).map((e) => {
+        const orig = base.slice(from[e.start]!, from[e.end]!);
+        return { start: from[e.start]!, end: from[e.end]!, text: orig.includes('_') ? e.text.replace(/ /g, '_') : orig.includes(' ') ? e.text : e.text.replace(/ /g, '') };
+      }),
+      ...this.edits(base, false, true).filter((e) => base.slice(e.start, e.end).includes('_')),
+    ].sort((a, b) => a.start - b.start || b.end - a.end);
     let back = '';
     let at = 0;
-    for (const e of this.edits(spaced, false, true)) {
-      const s = from[e.start]!;
-      const t = from[e.end]!;
-      if (s < at) continue;
-      const orig = base.slice(s, t);
-      back += base.slice(at, s) + (orig.includes('_') ? e.text.replace(/ /g, '_') : orig.includes(' ') ? e.text : e.text.replace(/ /g, ''));
-      at = t;
+    for (const e of found) {
+      if (e.start < at) continue;
+      back += base.slice(at, e.start) + e.text;
+      at = e.end;
     }
     return back + base.slice(at) + ext;
   }
