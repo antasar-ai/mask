@@ -10,7 +10,7 @@ Working name. Draft 4 for staff-engineer review, 9 December 2026. Clickable prot
 - **Out:** a mirrored folder with the same formats and structure, in which every real name has a consistent, realistic substitute. `Max Müller` becomes `Jonas Becker`, and "der Max" becomes "der Jonas".
 - **Restore file (optional):** downloaded separately; it brings the real names back in any AI result.
 
-The AI model for names in running text is bardsai's open-source EU PII model. It downloads once and runs on the user's machine: on the graphics card (616 MB) where the browser offers a usable one, on the processor (309 MB) everywhere else.
+The AI model for names in running text is bardsai's open-source EU PII model. It downloads once and runs on the user's machine: on the graphics card (420 MB) where the browser offers a usable one, on the processor (309 MB) everywhere else.
 
 **Ask.** Confirm the defaults in [Decisions to confirm](#decisions-to-confirm). We then build in the order given in [Build order](#build-order). There is no separate spike: each open risk is an automated probe or test in the repository, or a measurement the app takes on the user's machine.
 
@@ -156,7 +156,7 @@ In **Basic** mode, the structure detector, the patterns and the check run. Names
 |---|---|
 | What it is | ModernBERT token classifier, 307M parameters, trained on EU languages including German, Apache 2.0 |
 | Labels | 37 types, among them person, organisation, postal address, email, phone, URL, date of birth, IDs and secrets |
-| Browser | transformers.js with one ONNX Runtime build: int8 (309 MB) on WebAssembly with threads, or fp16 (616 MB, made by `scripts/make-gpu-model.py`) on WebGPU. Measured in Chrome on a laptop: 1,100 and 11,000 characters a second, the same names found |
+| Browser | transformers.js with one ONNX Runtime build: int8 (309 MB) on WebAssembly with threads, or fp16 with an 8-bit word table (420 MB, made by `scripts/make-gpu-model.py`) on WebGPU. Measured in Chrome on a laptop: 1,300 and 11,500 characters a second, the same names found |
 | Measured | Labelled sentences, rules + model + masker: persons masked 97.6% (German) and 95.1% (English), organisations 100%, 2–4% of replacements outside a label. Synthetic project folders: no leaks |
 
 It replaced OpenAI's Privacy Filter (772 MB, WebGPU only, primarily English). The swap halved leaks on our German probe texts and made the graphics card optional.
@@ -391,7 +391,7 @@ Code rules:
 ## Hosting
 
 - A subdomain (proposal: `mask.antasar.com`) on Cloudflare Workers with static assets, plus content pages: export guides per source system, how it works, FAQ.
-- Static assets are capped at 25 MiB per file, so the model lives in R2, served through a Worker route on the **same origin**. That keeps the security policy at `'self'`. Wrangler uploads at most 300 MiB a file: the processor's model is one file of 294 MiB, the graphics card's comes in three parts (its 393 MB word table is stored as two halves joined at load). The ONNX Runtime with WebGPU (27 MB) ships gzipped as a static asset (6.6 MB). The UI reads the download size from the files' `Content-Length`.
+- Static assets are capped at 25 MiB per file, so the model lives in R2, served through a Worker route on the **same origin**. That keeps the security policy at `'self'`. Wrangler uploads at most 300 MiB a file: the processor's model is one file of 294 MiB, the graphics card's comes in two parts (its word table in 8 bit, 197 MB). The ONNX Runtime with WebGPU (27 MB) ships gzipped as a static asset (6.6 MB). The UI reads the download size from the files' `Content-Length`.
 - Security headers (CSP, the two cross-origin isolation headers, CORP) are set in Worker code, because the `_headers` file does not apply to Worker responses.
 - Running cost is static hosting plus R2, which does not charge for egress. No servers, no stored data, no on-call.
 

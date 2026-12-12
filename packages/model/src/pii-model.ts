@@ -1,6 +1,6 @@
 // bardsai/eu-pii-anonimization-multilang-v3 on this machine: a ModernBERT token classifier for the 24 EU
-// languages (Apache-2.0). Two files of it: int8 (309 MB) for the processor, fp16 (616 MB, scripts/make-gpu-model.py)
-// for the graphics card. Node runs it on onnxruntime-node, the browser on WebAssembly or WebGPU.
+// languages (Apache-2.0). Two files of it: int8 (309 MB) for the processor, fp16 with an 8-bit word table (420 MB,
+// scripts/make-gpu-model.py) for the graphics card. Node runs it on onnxruntime-node, the browser on WebAssembly or WebGPU.
 //
 // Decoding is the model card's word-level decoder (pii_detector.py): per token, probabilities pooled by
 // entity type; per word, the mean over its tokens; one type per word; neighbouring words of one type
@@ -8,7 +8,7 @@
 
 import { AutoConfig, AutoModelForTokenClassification, AutoTokenizer, env, Tensor } from '@huggingface/transformers';
 import type { NerLabel, NerModel, NerSpan } from '@antasar/mask-core';
-import { GPU_PARTS, type ModelDtype } from './files.ts';
+import { GPU_FILE, GPU_PARTS, type ModelDtype } from './files.ts';
 
 export const MODEL_ID = 'bardsai/eu-pii-anonimization-multilang-v3';
 
@@ -101,7 +101,7 @@ export class PiiModel implements NerModel {
     const config = (await AutoConfig.from_pretrained(MODEL_ID)) as unknown as { id2label: Record<string, string> };
     const tok = await AutoTokenizer.from_pretrained(MODEL_ID, { progress_callback });
     const dtype = o.dtype ?? 'q8';
-    const model = await AutoModelForTokenClassification.from_pretrained(MODEL_ID, { dtype, device: o.device ?? 'cpu', progress_callback, use_external_data_format: dtype === 'fp16' ? GPU_PARTS : 0 } as never);
+    const model = await AutoModelForTokenClassification.from_pretrained(MODEL_ID, { dtype, device: o.device ?? 'cpu', progress_callback, model_file_name: dtype === 'fp16' ? GPU_FILE : 'model', use_external_data_format: dtype === 'fp16' ? GPU_PARTS : 0 } as never);
     return new PiiModel(tok, model, config.id2label, { maxTokens: o.maxTokens ?? 4096, minSoft: o.minSoft ?? 0.05, id: `${MODEL_ID}@${o.dtype ?? 'q8'}` });
   }
 
