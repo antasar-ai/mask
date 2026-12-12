@@ -442,9 +442,17 @@ export class MaskJob {
     const m = this.getMasker();
     const issues: FileIssue[] = [];
     let replacements = 0;
+    // pieces the masker left as they were, by everything it reads (Masker.rewrite): masked again in the check
+    // below they would change nothing, so the check skips them and looks only at what is new
+    const unchanged = new Set<string>();
+    const memo = (seg: Segment) => (seg.text.length <= 4096 ? `${seg.ctx.kind}\u0001${seg.ctx.field ?? ''}\u0001${seg.ctx.valueType ?? ''}\u0001${seg.ctx.limits?.maxLength ? 1 : 0}\u0001${seg.text}` : undefined);
     const rewrite: Rewrite = (seg) => {
       const e = m.rewrite(seg);
       if (e) replacements += e.length;
+      else {
+        const k = memo(seg);
+        if (k !== undefined) unchanged.add(k);
+      }
       return e;
     };
     let out: Uint8Array | undefined;
@@ -457,6 +465,8 @@ export class MaskJob {
       let left = 0;
       const where: string[] = [];
       await h.process(out, this.handlers.context(file.path, 'scan', (seg) => {
+        const k = memo(seg);
+        if (k !== undefined && unchanged.has(k)) return undefined;
         const e = m.rewrite(seg);
         if (e) {
           left += e.length;
