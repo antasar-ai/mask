@@ -69,44 +69,112 @@ async function detectInChunks(model: NerModel, texts: string[], onProgress?: Pro
 const DOC_CHARS = 100_000;
 
 /**
- * The model reads each file as one text and the spans go back to the pieces they fall in: a name is easier to see
- * with the page around it ("- Okonkwo hat die Matrix abgestimmt" alone reads as nothing, in the report as a person).
- * A piece seen before (a status, a repeated cell, a quoted mail) is read once and gets the spans of its first time.
+ * The model's full read, fed one piece of running text at a time in input order, so it can read while the scan
+ * goes on. The model reads each file as one text and the spans go back to the pieces they fall in: a name is easier
+ * to see with the page around it ("- Okonkwo hat die Matrix abgestimmt" alone reads as nothing, in the report as a
+ * person). A piece seen before (a status, a repeated cell, a quoted mail) is read once and gets the spans of its
+ * first time. Documents go to the model in calls of at most DETECT_CHUNK texts and DETECT_CHARS characters, cut in
+ * order, and a call starts once every document in it is complete: the calls, and so the spans, are the same as
+ * reading everything at the end.
  */
-async function detectInFiles(model: NerModel, pieces: { text: string; path: string }[], onProgress?: Progress): Promise<NerSpan[][]> {
-  const docs: { text: string; at: number[]; piece: number[]; path: string }[] = [];
-  let doc: (typeof docs)[number] | undefined;
-  const first = new Map<string, number>();
-  const same: number[] = [];
-  pieces.forEach((p, i) => {
-    const seen = first.get(p.text);
-    if (seen !== undefined) return void (same[i] = seen);
-    first.set(p.text, i);
-    if (!doc || doc.path !== p.path || doc.text.length + p.text.length > DOC_CHARS) docs.push((doc = { text: '', at: [], piece: [], path: p.path }));
+export class FullTextRead {
+  readonly model: NerModel;
+  private n = 0;
+  private readonly len: number[] = [];
+  private readonly first = new Map<string, number>();
+  private readonly same: [number, number][] = [];
+  /** text is dropped once the document has gone to the model; size stays. */
+  private readonly docs: { text: string; size: number; at: number[]; piece: number[]; path: string }[] = [];
+  private readonly found: NerSpan[][] = [];
+  /** The first document not yet sent. */
+  private sent = 0;
+  private calls: Promise<void> = Promise.resolve();
+  private done = 0;
+  private total = 0;
+  private report?: Progress;
+
+  constructor(model: NerModel) {
+    this.model = model;
+  }
+
+  add(text: string, path: string) {
+    const i = this.n++;
+    this.len.push(text.length);
+    const seen = this.first.get(text);
+    if (seen !== undefined) return void this.same.push([i, seen]);
+    this.first.set(text, i);
+    let doc = this.docs[this.docs.length - 1];
+    if (!doc || doc.path !== path || doc.size + text.length > DOC_CHARS) {
+      this.docs.push((doc = { text: '', size: 0, at: [], piece: [], path }));
+      // every document before this one is complete
+      this.send(this.docs.length - 1);
+    }
     if (doc.text) doc.text += '\n\n';
     doc.at.push(doc.text.length);
     doc.piece.push(i);
-    doc.text += p.text;
-  });
-  const found = await detectInChunks(model, docs.map((d) => d.text), onProgress);
-  const out: NerSpan[][] = pieces.map(() => []);
-  docs.forEach((d, k) => {
-    for (const s of found[k] ?? []) {
-      // the last piece that starts at or before the span (binary search); a span across two pieces is dropped
-      let lo = 0;
-      let hi = d.at.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (d.at[mid]! <= s.start) lo = mid;
-        else hi = mid - 1;
-      }
-      const i = d.piece[lo]!;
-      if (s.end > d.at[lo]! + pieces[i]!.text.length) continue;
-      out[i]!.push({ ...s, start: s.start - d.at[lo]!, end: s.end - d.at[lo]! });
+    doc.text += text;
+    doc.size = doc.text.length;
+  }
+
+  /** Sends the calls that are complete among the first `ready` documents (all of them at the end). */
+  private send(ready: number, end = false) {
+    while (this.sent < ready) {
+      const at = this.sent;
+      let to = at + 1;
+      let chars = this.docs[at]!.size;
+      for (; to < ready && to - at < DETECT_CHUNK && chars + this.docs[to]!.size <= DETECT_CHARS; to++) chars += this.docs[to]!.size;
+      // the next document may still fit once it is complete
+      if (!end && to === ready && to - at < DETECT_CHUNK) return;
+      const texts = this.docs.slice(at, to).map((d) => d.text);
+      for (let k = at; k < to; k++) this.docs[k]!.text = '';
+      this.sent = to;
+      // progress in characters: the calls before this one, then this one evenly as the model reports it
+      const before = this.total;
+      this.total += chars;
+      // one call at a time, in order, as the model was always called
+      this.calls = this.calls.then(async () => {
+        const res = await this.model.detect(texts, (d, t) => this.report?.(Math.round(before + (t ? (chars * d) / t : chars)), this.total));
+        for (let k = at; k < to; k++) this.found[k] = res[k - at] ?? [];
+        this.done = before + chars;
+      });
+      // a failed call is reported by finish(), not as an unhandled rejection while the scan goes on
+      this.calls.catch(() => {});
     }
-  });
-  same.forEach((k, i) => (out[i] = out[k]!));
-  return out;
+  }
+
+  /** The spans of every piece, in the order they were added, once the model has read them all. */
+  async finish(onProgress?: Progress): Promise<NerSpan[][]> {
+    // the old text of a document is gone, so no more pieces can join one already sent
+    this.send(this.docs.length, true);
+    this.report = onProgress;
+    // read while the scan went on: that part is done already
+    if (this.done) onProgress?.(this.done, this.total);
+    await this.calls;
+    const out: NerSpan[][] = this.len.map(() => []);
+    this.docs.forEach((d, k) => {
+      for (const s of this.found[k] ?? []) {
+        // the last piece that starts at or before the span (binary search); a span across two pieces is dropped
+        let lo = 0;
+        let hi = d.at.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (d.at[mid]! <= s.start) lo = mid;
+          else hi = mid - 1;
+        }
+        const i = d.piece[lo]!;
+        if (s.end > d.at[lo]! + this.len[i]!) continue;
+        out[i]!.push({ ...s, start: s.start - d.at[lo]!, end: s.end - d.at[lo]! });
+      }
+    });
+    for (const [i, k] of this.same) out[i] = out[k]!;
+    return out;
+  }
+}
+
+async function detectInFiles(model: NerModel, pieces: { text: string; path: string }[], onProgress?: Progress): Promise<NerSpan[][]> {
+  const read = new FullTextRead(model);
+  for (const p of pieces) read.add(p.text, p.path);
+  return read.finish(onProgress);
 }
 
 /**
@@ -229,10 +297,11 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex'], sure = fals
 }
 
 /** The model reads the running text the scan kept (up to its budget) once, for names in places no rule covers. */
-export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: Progress): Promise<void> {
+export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: Progress, started?: FullTextRead): Promise<void> {
   const texts = scanner.texts.map((t) => t.text);
   if (!texts.length) return;
-  const results = await detectInFiles(model, scanner.texts, onProgress);
+  // started: the read that has had every kept text since the scan began (MaskJob.readWhileScanning)
+  const results = started ? await started.finish(onProgress) : await detectInFiles(model, scanner.texts, onProgress);
   for (let i = 0; i < texts.length; i++) {
     const text = texts[i]!;
     for (const s of results[i] ?? []) {
