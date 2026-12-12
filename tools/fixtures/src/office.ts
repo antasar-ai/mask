@@ -23,7 +23,7 @@ import {
 import ExcelJS from 'exceljs';
 import PptxGenJS from 'pptxgenjs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { zlibSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync, zlibSync } from 'fflate';
 
 // ---------- DOCX ----------
 
@@ -50,6 +50,15 @@ export interface DocxSpec {
 }
 
 const DATE = '2026-03-14T09:30:00Z';
+
+/** The libraries stamp the time of writing into the ZIP and docProps/core.xml: a fixed date instead, so a seed
+ * makes the same bytes on any day, and a run in CI can be repeated here. */
+function fixedDate(bytes: Uint8Array): Uint8Array {
+  const parts = unzipSync(bytes);
+  const core = parts['docProps/core.xml'];
+  if (core) parts['docProps/core.xml'] = strToU8(strFromU8(core).replace(/(<dcterms:(?:created|modified)\b[^>]*>)[^<]*/g, `$1${DATE.replace('.000', '')}`));
+  return zipSync(parts, { level: 6, mtime: new Date(DATE) });
+}
 
 export async function writeDocx(spec: DocxSpec): Promise<Uint8Array> {
   const children: (Paragraph | Table)[] = [];
@@ -120,7 +129,7 @@ export async function writeDocx(spec: DocxSpec): Promise<Uint8Array> {
       },
     ],
   });
-  return new Uint8Array(await Packer.toBuffer(doc));
+  return fixedDate(new Uint8Array(await Packer.toBuffer(doc)));
 }
 
 // ---------- XLSX ----------
@@ -158,7 +167,7 @@ export async function writeXlsx(spec: XlsxSpec): Promise<Uint8Array> {
     });
     for (const [ref, text] of Object.entries(s.notes ?? {})) ws.getCell(ref).note = text;
   }
-  return new Uint8Array(await wb.xlsx.writeBuffer());
+  return fixedDate(new Uint8Array(await wb.xlsx.writeBuffer()));
 }
 
 // ---------- PPTX ----------
@@ -203,7 +212,7 @@ export async function writePptx(spec: PptxSpec): Promise<Uint8Array> {
     if (s.notes) slide.addNotes(s.notes);
   }
   const out = (await pptx.write({ outputType: 'uint8array' })) as Uint8Array;
-  return new Uint8Array(out);
+  return fixedDate(new Uint8Array(out));
 }
 
 // ---------- PDF ----------
