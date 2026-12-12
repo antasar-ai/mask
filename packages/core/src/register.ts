@@ -4,7 +4,7 @@
 
 import type { Lexicon } from './lexicon.ts';
 import { isParticle } from './detect/names.ts';
-import { nameKey } from './text/normalize.ts';
+import { nameKey, own } from './text/normalize.ts';
 import type { MaskGroup, SegmentKind } from './types.ts';
 
 export type Decision = 'mask' | 'keep' | 'ask';
@@ -177,7 +177,7 @@ export class Register {
       const whole = last.trim().replace(/\s+/g, ' ');
       // Al-Masri, El-Idrissi: the particle is glued on; the phrase keeps "Herr Al-Masri" whole
       if (l && (whole.includes(' ') || whole.includes('-'))) {
-        if (parts.filter((p) => !isParticle(p)).every((p) => this.last.has(nameKey(p)))) this.phrases.set(nameKey(whole), whole);
+        if (parts.filter((p) => !isParticle(p)).every((p) => this.last.has(nameKey(p)))) this.phrases.set(nameKey(whole), own(whole));
       }
     }
     if (f && l) {
@@ -215,7 +215,8 @@ export class Register {
     if (!tok) {
       tok = {
         key,
-        text: t,
+        // copies: what is kept for the whole job must not keep the file it was cut from (own)
+        text: own(t),
         role,
         gender: role === 'first' ? (this.lex.firstGender(t) ?? 'u') : undefined,
         ambiguous: this.lex.isWord(t),
@@ -229,9 +230,9 @@ export class Register {
       };
       map.set(key, tok);
     }
-    tok.variants.add(t);
+    if (!tok.variants.has(t)) tok.variants.add(own(t));
     // show the richest spelling: Gülsoy rather than guelsoy, Müller rather than MÜLLER
-    if (richer(t, tok.text)) tok.text = t;
+    if (richer(t, tok.text)) tok.text = own(t);
     tok.confidence = Math.max(tok.confidence, confidence);
     tok.sources.add(source);
     tok.mentions++;
@@ -254,13 +255,13 @@ export class Register {
     if (this.kept.has(key)) return undefined;
     let o = this.orgs.get(key);
     if (!o) {
-      o = { key, name: clean, distinctive, legalForm, domains: new Set(), confidence: 0, sources: new Set(), mentions: 0, files: new FileTally(), contexts: [], decision: 'mask' };
-      this.orgs.set(key, o);
+      o = { key: own(key), name: own(clean), distinctive: distinctive.map(own), legalForm: legalForm && own(legalForm), domains: new Set(), confidence: 0, sources: new Set(), mentions: 0, files: new FileTally(), contexts: [], decision: 'mask' };
+      this.orgs.set(o.key, o);
     } else if (legalForm && !o.legalForm) {
-      o.name = clean;
-      o.legalForm = legalForm;
+      o.name = own(clean);
+      o.legalForm = own(legalForm);
     }
-    if (domain) o.domains.add(domain.toLowerCase());
+    if (domain && !o.domains.has(domain.toLowerCase())) o.domains.add(own(domain.toLowerCase()));
     o.confidence = Math.max(o.confidence, confidence);
     o.sources.add(source);
     o.mentions++;
@@ -275,8 +276,8 @@ export class Register {
     const key = `${type}:${type === 'phone' || type === 'iban' ? text.replace(/\D/g, '') : nameKey(text)}`;
     let e = this.literals.get(key);
     if (!e) {
-      e = { key, type, text, street, mentions: 0, files: new FileTally(), decision: 'mask' };
-      this.literals.set(key, e);
+      e = { key: own(key), type, text: own(text), street: street && own(street), mentions: 0, files: new FileTally(), decision: 'mask' };
+      this.literals.set(e.key, e);
     }
     e.mentions++;
     e.files.add(path);

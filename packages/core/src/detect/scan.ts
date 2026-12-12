@@ -4,7 +4,7 @@
 import type { Lexicon } from '../lexicon.ts';
 import type { Context, LiteralType, Register, Source } from '../register.ts';
 import { SOURCE_CONFIDENCE } from '../register.ts';
-import { isAllCaps, isCapitalized, nameKey } from '../text/normalize.ts';
+import { isAllCaps, isCapitalized, nameKey, own } from '../text/normalize.ts';
 import type { Segment, SegmentKind } from '../types.ts';
 import { cueValue, type CueType, ORG_META, PERSON_META, readField, trackerIdField } from './fields.ts';
 import { inList, PARTICLE_ALT, parsePersonName, parseUsername, PARTICLES, splitCamel, splitPeople } from './names.ts';
@@ -235,7 +235,7 @@ export class Scanner<R extends RegisterSink = Register> {
     } else if (read) {
       const cls = read.cls;
       const v = text.trim();
-      if ((cls === 'initials' || cls === 'person') && /^\p{Lu}{2,4}$/u.test(v)) this.reg.initials.add(v);
+      if ((cls === 'initials' || cls === 'person') && /^\p{Lu}{2,4}$/u.test(v)) this.reg.initials.add(own(v));
       else if (cls === 'person') this.people(text, 'field', ctxAt(0));
       else if (cls === 'first' && /^\p{L}[\p{L}\p{M}' -]{1,40}$/u.test(text.trim())) this.reg.addToken(text.trim(), 'first', 'field', 0.95, ctxAt(0));
       else if (cls === 'last' && /^\p{L}[\p{L}\p{M}' -]{1,40}$/u.test(text.trim())) this.reg.addName(undefined, text.trim(), 'field', 0.95, ctxAt(0));
@@ -547,7 +547,7 @@ export class Scanner<R extends RegisterSink = Register> {
       const key = nameKey(t);
       let c = this.candidates.get(key);
       if (!c) {
-        c = { key, text: t, mentions: 0, files: new Set(), fileCount: 0, contexts: [], lexicon };
+        c = { key, text: own(t), mentions: 0, files: new Set(), fileCount: 0, contexts: [], lexicon };
         this.candidates.set(key, c);
       }
       c.mentions++;
@@ -585,10 +585,3 @@ export function windowContext(text: string, at: number, path: string, kind: Segm
   return { text: own(w), at: off, path, kind };
 }
 
-/**
- * A copy that does not share memory with the string it was cut from: V8 keeps the whole parent alive
- * behind a slice, so a few kept contexts would otherwise hold every scanned file.
- */
-function own(s: string): string {
-  return (' ' + s).slice(1);
-}

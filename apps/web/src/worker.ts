@@ -59,8 +59,22 @@ function setup(): Promise<void> {
 
 /** The system check: both ways to run the model, the graphics card, and the space left. Nothing is downloaded. */
 async function probe(): Promise<FromWorker> {
+  await dropOldFiles();
   const [cpu, gpu, graphics, free] = await Promise.all([filesOf('q8'), filesOf('fp16'), checkGraphics(), freeSpace()]);
   return { type: 'probe', cpu, gpu, graphics, free };
+}
+
+/** Deletes model files an earlier version of the app cached and this one no longer loads, such as an older
+ * graphics-card build (616 MB): the space is the user's, and the check below counts it as free. */
+async function dropOldFiles(): Promise<void> {
+  try {
+    const cache = await caches.open('transformers-cache');
+    const dir = new URL(`${MODEL_DIR}onnx/`, self.location.href).href;
+    const used = new Set([...modelFiles('q8'), ...modelFiles('fp16')].map((f) => new URL(MODEL_DIR + f, self.location.href).href));
+    for (const r of await cache.keys()) if (r.url.startsWith(dir) && !used.has(r.url)) await cache.delete(r);
+  } catch {
+    /* no Cache API: nothing was kept */
+  }
 }
 
 /** Whether the browser has all files of one way already, how large they are, and whether this site has them. */
@@ -77,8 +91,8 @@ async function filesOf(dtype: ModelDtype): Promise<ModelFiles> {
   return { cached, bytes: sizes.reduce((a, b) => a + Math.max(b, 0), 0), missing: !cached && sizes.includes(-1) };
 }
 
-/** The largest buffer the graphics card must hold: the model's word table, 256,000 words of 768 numbers in 16 bit. */
-const LARGEST_BUFFER = 256_000 * 768 * 2;
+/** The largest buffer the graphics card must hold: the model's word table, 256,000 words of 768 numbers in 8 bit. */
+const LARGEST_BUFFER = 256_000 * 768;
 const MAKERS: Record<string, string> = { apple: 'Apple', nvidia: 'NVIDIA', amd: 'AMD', intel: 'Intel', qualcomm: 'Qualcomm', arm: 'Arm' };
 
 interface GpuAdapter {
@@ -168,9 +182,11 @@ function start(device: Device): Promise<PiiModel> {
       post({ type: 'progress', phase: 'model', done: loaded, total });
     };
     const wasmPaths = { mjs: `${RUNTIME}.mjs`, wasm: `${RUNTIME}.wasm` };
-    // threads need a cross-origin isolated page and runtime files (the app's headers make them so);
-    // four is the measured best on a 10-core laptop: eight are slower
-    const numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1)) : 1;
+    // on the processor, threads need a cross-origin isolated page and runtime files (the app's headers make them so);
+    // four is the measured best on a 10-core laptop, eight are slower. The graphics card does the work itself: one
+    // thread reads as fast (11,650 against 11,520 characters a second in Chrome) and starts no thread workers, which
+    // in some browsers never start inside this worker
+    const numThreads = device === 'gpu' || !self.crossOriginIsolated ? 1 : Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1));
     alive();
     Promise.all([runtime(), import('@antasar/mask-model')])
       .then(([wasmBinary, { PiiModel }]) =>

@@ -40,6 +40,15 @@ export function spellings(s: string): string[] {
 }
 
 /** Key for grouping: lowercase, umlauts folded, diacritics removed. */
+/**
+ * A copy that does not share memory with the string it was cut from. V8 keeps the whole parent alive
+ * behind a slice, and a regex match is a slice of its cell, the cell of its file: a word kept for the
+ * whole job would otherwise keep its file in memory.
+ */
+export function own(s: string): string {
+  return (' ' + s).slice(1);
+}
+
 /** Keys already made: the scan asks for the same few thousand words millions of times. */
 const KEYS = new Map<string, string>();
 
@@ -50,8 +59,9 @@ export function nameKey(s: string): string {
   k = /[^\x00-\x7F]/.test(s) ? stripDiacritics(foldUmlauts(s.trim())).toLowerCase().replace(/\s+/g, ' ') : s.trim().toLowerCase().replace(/\s+/g, ' ');
   if (s.length <= 64) {
     if (KEYS.size >= 100_000) KEYS.clear();
-    // a copy as the key: a word cut from a file would otherwise keep the whole file in memory
-    KEYS.set((' ' + s).slice(1), k);
+    // copies, key and value: toLowerCase and replace give back the word itself when nothing changes
+    k = own(k);
+    KEYS.set(own(s), k);
   }
   return k;
 }

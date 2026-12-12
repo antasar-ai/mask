@@ -74,7 +74,7 @@ function localAssets(): Plugin {
     configureServer: (s) => void s.middlewares.use(middleware),
     configurePreviewServer: (s) => void s.middlewares.use(middleware),
     generateBundle() {
-      // word lists and the runtime ship with the app; the model does not (309 and 616 MB)
+      // word lists and the runtime ship with the app; the model does not (309 and 420 MB)
       const data = MOUNTS['/data/']!();
       for (const name of readdirSync(data)) if (/\.(json|txt)$/.test(name)) this.emitFile({ type: 'asset', fileName: `data/${name}`, source: readFileSync(join(data, name)) });
       const ort = ortDist();
