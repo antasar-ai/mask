@@ -70,7 +70,8 @@ export interface Scan {
 const UNCHECKED: Probe = { cpu: { bytes: 0, cached: false, missing: false }, gpu: { bytes: 0, cached: false, missing: true }, graphics: { ok: false, why: 'The system check did not finish.' } };
 
 const STOPPED = 'Stopped';
-/** How it works has its own address, so it can be linked to and the browser's Back button leaves it. */
+/** How it works has its own address, so it can be linked to and the browser's Back button leaves it. The build ships
+ * a page for it (PAGES in vite.config.ts), so the address also opens it when typed, reloaded or offline. */
 const HOW = '/how-it-works';
 export const stopped = (e: unknown) => e instanceof Error && e.message === STOPPED;
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

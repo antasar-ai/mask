@@ -90,6 +90,26 @@ function localAssets(): Plugin {
   };
 }
 
+/** Addresses the app shows a screen of its own at (App.tsx): each ships as a copy of index.html, which Cloudflare
+ * serves for the address without .html, so a link to one or a reload opens the app there and not the 404 page. */
+const PAGES = ['how-it-works'];
+function pages(): Plugin {
+  return {
+    name: 'antasar-pages',
+    apply: 'build',
+    // after Vite writes index.html, and before offline() lists the files (it comes later in plugins)
+    enforce: 'post',
+    generateBundle: {
+      order: 'post',
+      handler(_, bundle) {
+        const index = bundle['index.html'];
+        if (index?.type !== 'asset') return this.error('index.html: missing from the build');
+        for (const p of PAGES) this.emitFile({ type: 'asset', fileName: `${p}.html`, source: index.source });
+      },
+    },
+  };
+}
+
 /** Files of the build that are not uploaded (.assetsignore), and the same as one test. */
 const NOT_DEPLOYED = ['assets/ort-wasm-*.wasm', '*.map'];
 const notDeployed = (f: string) => /^assets\/ort-wasm-.*\.wasm$|\.map$/.test(f);
@@ -111,7 +131,9 @@ function offline(): Plugin {
     generateBundle: {
       order: 'post',
       handler(_, bundle) {
-        const files = Object.keys(bundle).filter((f) => f !== SW && !f.startsWith('.') && f !== '_headers' && !notDeployed(f));
+        // the copies of index.html are not stored: offline, the service worker answers their addresses with the page
+        const copies = new Set(PAGES.map((p) => `${p}.html`));
+        const files = Object.keys(bundle).filter((f) => f !== SW && !f.startsWith('.') && f !== '_headers' && !notDeployed(f) && !copies.has(f));
         // the pages and what they load before anything else: their chunks, the chunks those import, and their styles
         const shell = new Set<string>(files.filter((f) => f.endsWith('.html')));
         const add = (f: string) => {
@@ -126,7 +148,7 @@ function offline(): Plugin {
         for (const f of files.sort()) hash.update(f).update(content(bundle[f]!));
         // the page itself is stored under the site's address, as it is loaded; /index.html may redirect there
         const path = (f: string) => (f === 'index.html' ? '' : f);
-        const manifest = { version: hash.digest('hex').slice(0, 16), shell: [...shell].map(path), rest: files.filter((f) => !shell.has(f)).map(path) };
+        const manifest = { version: hash.digest('hex').slice(0, 16), pages: PAGES, shell: [...shell].map(path), rest: files.filter((f) => !shell.has(f)).map(path) };
         const sw = bundle[SW];
         if (sw?.type !== 'chunk' || sw.code.split('__PRECACHE__').length !== 2) return this.error(`${SW}: expected one __PRECACHE__ to fill in`);
         sw.code = sw.code.replace('__PRECACHE__', JSON.stringify(manifest));
@@ -139,7 +161,7 @@ const content = (o: Rollup.OutputAsset | Rollup.OutputChunk) => (o.type === 'chu
 const headers = SECURITY_HEADERS;
 
 export default defineConfig({
-  plugins: [react(), localAssets(), licencesPage(version), offline()],
+  plugins: [react(), localAssets(), licencesPage(version), pages(), offline()],
   define: { __VERSION__: JSON.stringify(version) },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@huggingface/transformers', 'onnxruntime-web', '@embedpdf/engine-runtime-wasm32'] },
