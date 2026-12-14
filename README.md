@@ -68,7 +68,7 @@ pnpm install
 pnpm dev                      # http://localhost:5173
 ```
 
-The first `pnpm dev` downloads the AI model (730 MB: both the WebGPU and the WebAssembly version) from mask.antasar.com into `models/` and checks every file against the checksums in [`packages/model/src/files.ts`](packages/model/src/files.ts). Later starts use that copy and work offline. `pnpm model` downloads it without starting the server.
+The first `pnpm dev` downloads the AI model (763 MB: the WebGPU and the WebAssembly version) from mask.antasar.com into `models/` and checks every file against the checksums in [`packages/model/src/files.ts`](packages/model/src/files.ts). Later starts use that copy and work offline. `pnpm model` downloads it without starting the server.
 
 ## Deploy
 
