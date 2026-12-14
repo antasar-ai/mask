@@ -261,10 +261,10 @@ const KEY = (
       Recovery key
     </Text>
     <Bar x={66} y={64} w={64} />
-    <rect className="box" x={30} y={92} width={180} height={28} />
-    {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-      <rect key={i} className="ink" x={42 + i * 11} y={103.5} width={5} height={5} />
-    ))}
+    <rect className="well" x={30} y={92} width={180} height={28} />
+    <Text x={42} y={110.5} size={13}>
+      [[Becker]] → Müller
+    </Text>
   </Drawing>
 );
 
@@ -375,7 +375,7 @@ const SECTIONS: Section[] = [
     rows: [
       ['compare', COMPARE, 'Check a few files side by side before saving. If a name was missed, add it once to replace it in every file.'],
       ['questions', QUESTION, 'A word like “Mark” is masked only where the AI model reads it as a name. Every replacement is listed before you save, and you can keep any of them.'],
-      ['key', KEY, 'The recovery key puts real names back later, for example in an AI’s answer. Protect it with a password and keep it separate from the masked copy.'],
+      ['key', KEY, 'The recovery key puts real names back later, for example in an AI’s answer. Anyone with the file can read the real names, so keep it separate from the masked copy.'],
     ],
   },
   {

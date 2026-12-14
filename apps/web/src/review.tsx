@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, t
 import type { Entry, PreviewSegment } from '@antasar/mask-core';
 import type { Scan, Ui } from './App.tsx';
 import { Boundary } from './fallback.tsx';
-import { canPickFolder, Choice, Confirm, en, FilePicker, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, suggestPassword, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
+import { canPickFolder, Choice, Confirm, en, FilePicker, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
 import { Empty, NoPreview, Preview } from './preview.tsx';
 import type { Added, InputFile } from './protocol.ts';
 import { shown, words, type Settings } from './settings.ts';
@@ -31,14 +31,12 @@ export const copySize = (files: InputFile[], skipped: { path: string }[]) => {
 /** Why Firefox and Safari can't save this copy, and what helps. */
 export const tooBig = (bytes: number) => `${mb(bytes)} exceeds this browser’s ZIP download limit. Use Chrome or Edge to save directly to a folder, or ${IN_PARTS}.`;
 
-export type Keep = { on: boolean; password: string };
-
 type DirPicker = { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> };
 
 /** Where the copy goes and what stays out of it: kept by the app, so a cancelled save comes back to the same choices. */
 export type CopyChoice = { folder: boolean; parent?: FileSystemDirectoryHandle; dropPics: boolean };
 
-export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Settings; keep: Keep; setKeep: (k: Keep) => void; choice: CopyChoice; setChoice: Dispatch<SetStateAction<CopyChoice>>; error: ReactNode; onDecide: (key: string, d: 'mask' | 'keep') => void; onAdd: (texts: string[]) => Promise<Added[]>; onNames: () => void; onSave: (toFolder: boolean, parent: FileSystemDirectoryHandle | undefined, leaveOut: string[]) => void }) {
+export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Settings; keep: boolean; setKeep: (on: boolean) => void; choice: CopyChoice; setChoice: Dispatch<SetStateAction<CopyChoice>>; error: ReactNode; onDecide: (key: string, d: 'mask' | 'keep') => void; onAdd: (texts: string[]) => Promise<Added[]>; onNames: () => void; onSave: (toFolder: boolean, parent: FileSystemDirectoryHandle | undefined, leaveOut: string[]) => void }) {
   const { scan, files, keep } = p;
   const skipped = useMemo(() => new Set(scan.skipped.map((f) => f.path)), [scan.skipped]);
   // files with pictures inside: nobody checked them, so they can stay out of the copy
@@ -97,21 +95,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
           <Switch label="Add missed names" hint="Mask additional terms across all files." checked={more} onChange={setMore}>
             <AddName where="these files" onAdd={p.onAdd} />
           </Switch>
-          <Switch label="Create recovery key" hint="Required to restore real names in AI responses later." checked={keep.on} onChange={(on) => p.setKeep({ ...keep, on })}>
-            <label className="field">
-              <span>Password for the key</span>
-              <div className="row tight">
-                <input className="pw grow" type="text" autoComplete="off" spellCheck={false} value={keep.password} onChange={(e) => p.setKeep({ ...keep, password: e.target.value })} />
-                <button type="button" className="icon-btn" aria-label="Copy password" title="Copy" disabled={!keep.password} onClick={() => p.ui.copy(keep.password, 'Password copied')}>
-                  <Icon name="copy" />
-                </button>
-                <button type="button" className="icon-btn" aria-label="New password" title="New password" onClick={() => p.setKeep({ ...keep, password: suggestPassword() })}>
-                  <Icon name="retry" />
-                </button>
-              </div>
-              <span className="meta">{keep.password ? 'Save this password. The key can’t be unlocked without it.' : 'Unencrypted: anyone with this key file can see the real names.'}</span>
-            </label>
-          </Switch>
+          <Switch label="Create recovery key" hint="A separate .antasar file that puts the real names back into AI responses later. Anyone with it can read them." checked={keep} onChange={p.setKeep} />
         </div>
       </section>
       <section className="summary" aria-label="Summary">
@@ -125,7 +109,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
           rows={[
             ['Files', `${plural(out, 'file', 'files')} masked${gone ? `, ${en(gone)} excluded` : ''}`],
             ['Replaced', found ? plural(found, 'name or detail', 'names and details') : 'Nothing'],
-            ['Recovery key', keep.on ? <Ready>{keep.password ? 'With password' : 'Without password'}</Ready> : 'None'],
+            ['Recovery key', keep ? <Ready>Separate file</Ready> : 'None'],
             ['Saved to', where],
           ]}
         />

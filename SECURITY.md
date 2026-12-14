@@ -12,7 +12,7 @@ antasar Mask masks personal data in a folder of project files inside your browse
 ## What is stored locally
 
 - **App files and AI model.** Cache Storage holds the app's code, word lists and runtimes (about 20 MB, stored once you choose a folder) and the AI model. Neither contains any of your data. The model can be removed under Local AI, Details, or after a save.
-- **Restore file.** Maps every real value to its substitute. With a password, it is encrypted using AES-256-GCM (PBKDF2-SHA256 with 600,000 iterations, random 16-byte salt, random 12-byte IV). Without a password, it is plain JSON: treat it with the same care as the original files.
+- **Restore file.** Maps every real value to its substitute, as plain JSON with no password: anyone who has the file can read the real names. It is downloaded separately and never written into the masked copy. Treat it with the same care as the original files.
 - **Output ZIP.** Written to the browser's Origin Private File System (OPFS) while being built so large folders are not limited by RAM. It contains only masked files. It is deleted when you pick new files, save again or start over; if a tab is closed mid-session, any leftover ZIP is deleted on the next visit, one hour after creation.
 
 ## What is checked before output

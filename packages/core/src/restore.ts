@@ -1,5 +1,6 @@
-// The restore file: substitute → original pairs, optionally encrypted with a password.
-// It is downloaded separately from the masked copy and never written into the output folder.
+// The restore file (.antasar): substitute → original pairs as plain JSON. Having the file is enough to put the
+// real names back, so it holds them as plainly as the original files do. It is downloaded separately from the
+// masked copy and never written into the output folder.
 
 import type { RestoreEntry } from './mask.ts';
 import { applyEdits, type Edit } from './types.ts';
@@ -9,7 +10,8 @@ import { fromUtf8, utf8 } from './formats/encoding.ts';
 
 export interface RestoreData {
   format: 'antasar-restore';
-  version: 1;
+  /** 2: plain JSON. Version 1 files (a password envelope) are not read. */
+  version: 2;
   created: string;
   /** Seed and settings, so a later run gives the same people the same substitutes. */
   seed: string;
@@ -17,49 +19,20 @@ export interface RestoreData {
   entries: RestoreEntry[];
 }
 
-interface Envelope {
-  format: 'antasar-restore';
-  version: 1;
-  encrypted: boolean;
-  kdf?: { name: 'PBKDF2'; hash: 'SHA-256'; iterations: number; salt: string };
-  iv?: string;
-  data: string; // JSON, or base64 ciphertext
+export function writeRestoreFile(data: RestoreData): Uint8Array {
+  return utf8(JSON.stringify(data, null, 1));
 }
 
-const ITERATIONS = 600_000;
-
-export async function writeRestoreFile(data: RestoreData, password?: string): Promise<Uint8Array> {
-  const json = JSON.stringify(data);
-  let env: Envelope;
-  if (password) {
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const key = await deriveKey(password, salt, ITERATIONS);
-    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: ab(iv) }, key, ab(utf8(json))));
-    env = { format: 'antasar-restore', version: 1, encrypted: true, kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: ITERATIONS, salt: b64(salt) }, iv: b64(iv), data: b64(ct) };
-  } else {
-    env = { format: 'antasar-restore', version: 1, encrypted: false, data: json };
-  }
-  return utf8(JSON.stringify(env, null, 1));
-}
-
-export async function readRestoreFile(bytes: Uint8Array, password?: string): Promise<RestoreData> {
-  const env = JSON.parse(fromUtf8(bytes)) as Envelope;
-  if (env.format !== 'antasar-restore') throw new Error('Not a restore file');
-  if (!env.encrypted) return JSON.parse(env.data) as RestoreData;
-  if (!password) throw new Error('This restore file needs its password');
-  const key = await deriveKey(password, unb64(env.kdf!.salt), env.kdf!.iterations);
+/** Reads a restore file; anything else throws 'Not a restore file'. */
+export function readRestoreFile(bytes: Uint8Array): RestoreData {
+  let data: Partial<RestoreData> | undefined;
   try {
-    const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ab(unb64(env.iv!)) }, key, ab(unb64(env.data))));
-    return JSON.parse(fromUtf8(pt)) as RestoreData;
+    data = JSON.parse(fromUtf8(bytes)) as Partial<RestoreData>;
   } catch {
-    throw new Error('Wrong password');
+    // not JSON: not a restore file either
   }
-}
-
-async function deriveKey(password: string, salt: Uint8Array, iterations: number) {
-  const base = await crypto.subtle.importKey('raw', ab(utf8(password)), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: ab(salt), iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  if (data?.format !== 'antasar-restore' || data.version !== 2 || typeof data.seed !== 'string' || !Array.isArray(data.entries)) throw new Error('Not a restore file');
+  return data as RestoreData;
 }
 
 /** Puts real names back into text produced from masked data, e.g. an AI's answer. */
@@ -126,22 +99,4 @@ export class Restorer {
     return { text: applyEdits(text, edits), count: edits.length };
   }
 
-}
-
-/** A copy backed by a plain ArrayBuffer, as WebCrypto's types require. */
-function ab(u: Uint8Array): Uint8Array<ArrayBuffer> {
-  return new Uint8Array(u);
-}
-
-function b64(bytes: Uint8Array): string {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
-function unb64(s: string): Uint8Array {
-  const bin = atob(s);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
 }

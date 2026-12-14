@@ -11,12 +11,6 @@ const DATA = resolve(import.meta.dirname, '../../../packages/core/data');
 /** The stand-in for PiiModel.load: each test sets what it does. */
 const model = vi.hoisted(() => ({ load: (_o: { onLoad?: (p: object) => void; device: string }): Promise<unknown> => Promise.reject(new Error('no model')) }));
 vi.mock('@antasar/mask-model', () => ({ PiiModel: { load: (o: { onLoad?: (p: object) => void; device: string }) => model.load(o) } }));
-/** Counts how often a key file is opened: each time runs its password through PBKDF2. */
-const keys = vi.hoisted(() => ({ opened: 0 }));
-vi.mock('@antasar/mask-core', async (actual) => {
-  const real = await actual<typeof import('@antasar/mask-core')>();
-  return { ...real, readRestoreFile: (...a: Parameters<typeof real.readRestoreFile>) => (keys.opened++, real.readRestoreFile(...a)) };
-});
 /** How many times loading the format handlers fails before it works. */
 const handlers = vi.hoisted(() => ({ failures: 0 }));
 vi.mock('./handlers.ts', async (actual) => {
@@ -222,18 +216,18 @@ describe('job worker', () => {
     vi.unstubAllGlobals();
   });
 
-  it('a key file is opened once for the same bytes and password', async () => {
+  it('the key file alone puts the names back; any other file is not a key', async () => {
     await boot();
-    await send({ type: 'scan', files: [file('docs/one.txt', 'Herr Okonkwo schreibt an Frau Weiß.')], options: {} });
-    const w = await send({ type: 'write', out: folder().root, restore: true, restorePassword: 'K7QM-4TXR-9WPB-H3TW' });
+    // without the model only fixed shapes and own words are masked: Okonkwo is an own word
+    await send({ type: 'scan', files: [file('docs/one.txt', 'Herr Okonkwo schreibt an Frau Weiß.')], options: { customWords: ['Okonkwo'] } });
+    const w = await send({ type: 'write', out: folder().root, restore: true });
     if (w.type !== 'written') throw new Error(w.type);
-    keys.opened = 0;
-    const key = () => ({ bytes: w.restore!.slice(0), password: 'K7QM-4TXR-9WPB-H3TW' });
-    expect(await send({ type: 'key', key: key() })).toMatchObject({ state: 'ok' });
-    expect(await send({ type: 'unmask', text: 'Hallo', key: key() })).toMatchObject({ type: 'unmasked' });
-    expect(await send({ type: 'unmask', text: 'Hallo again', key: key() })).toMatchObject({ type: 'unmasked' });
-    expect(keys.opened).toBe(1);
-    expect(await send({ type: 'key', key: { ...key(), password: 'wrong' } })).toMatchObject({ state: 'wrong' });
+    const key = { bytes: w.restore!.slice(0) };
+    expect(await send({ type: 'key', key })).toMatchObject({ state: 'ok' });
+    const data = JSON.parse(new TextDecoder().decode(key.bytes)) as { entries: { original: string; substitute: string }[] };
+    const okonkwo = data.entries.find((e) => e.original === 'Okonkwo')!;
+    expect(await send({ type: 'unmask', text: `Gruß an Herrn ${okonkwo.substitute}`, key })).toMatchObject({ edits: [{ text: 'Okonkwo' }] });
+    expect(await send({ type: 'key', key: { bytes: new TextEncoder().encode('{"hello":1}').buffer } })).toMatchObject({ state: 'invalid' });
   });
 
   it('two scans at the start load the word lists once', async () => {

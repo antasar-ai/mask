@@ -5,35 +5,25 @@ import type { Edit } from '@antasar/mask-core';
 import type { Ui } from './App.tsx';
 import { applied, download, keyLine, Pict, plural, realNamesName, Result, Spinner, useReveal, type Key } from './parts.tsx';
 
-/**
- * A key file and its password. The worker checks it when chosen and again once typing pauses, so what
- * is wrong with it shows here, in one sentence, before anything else is tried.
- */
+/** A key file. The worker checks it when chosen, so what is wrong with it shows here, in one sentence, before anything else is tried. */
 export function KeySlot({ ui, value, onChange, empty }: { ui: Ui; value?: Key; onChange: (k?: Key) => void; empty: string }) {
   const latest = useRef(value);
   latest.current = value;
   useEffect(() => {
     if (!value || value.state) return;
     const k = value;
-    const t = setTimeout(
-      () =>
-        ui.call({ type: 'key', key: { bytes: k.bytes, password: k.password } }).then(
-          (r) => latest.current === k && onChange({ ...k, state: r.state, created: r.state === 'ok' ? r.created : undefined }),
-          () => undefined,
-        ),
-      k.password ? 400 : 0,
+    ui.call({ type: 'key', key: { bytes: k.bytes } }).then(
+      (r) => latest.current === k && onChange({ ...k, state: r.state, created: r.state === 'ok' ? r.created : undefined }),
+      () => undefined,
     );
-    return () => clearTimeout(t);
   }, [value]);
-  const bad = value?.state === 'invalid' || value?.state === 'wrong';
-  const needsPassword = !!value && (value.state === 'locked' || value.state === 'wrong' || (!!value.password && value.state !== 'invalid'));
   return (
     <div className="slot-box">
       <label className="slot">
         <Pict name={value?.state === 'ok' ? 'ready' : 'key'} tint={value?.state === 'ok' ? 2 : 4} />
         <span className="slot-text">
           <strong>{value?.name ?? 'No key chosen'}</strong>
-          <span className={`meta ${bad ? 'bad' : ''}`}>{value ? keyLine(value) : empty}</span>
+          <span className={`meta ${value?.state === 'invalid' ? 'bad' : ''}`}>{value ? keyLine(value) : empty}</span>
         </span>
         <span className="btn sm">{value ? 'Change' : 'Choose'}</span>
         <input
@@ -43,16 +33,10 @@ export function KeySlot({ ui, value, onChange, empty }: { ui: Ui; value?: Key; o
           onChange={async (e) => {
             const f = e.target.files?.[0];
             e.target.value = '';
-            if (f) onChange({ name: f.name, bytes: await f.arrayBuffer(), password: value?.password ?? '' });
+            if (f) onChange({ name: f.name, bytes: await f.arrayBuffer() });
           }}
         />
       </label>
-      {needsPassword && (
-        <label className="field">
-          <span className="meta">Password of the recovery key</span>
-          <input type="password" autoFocus value={value.password} onChange={(e) => onChange({ ...value, password: e.target.value, state: undefined })} />
-        </label>
-      )}
       {value && (
         <button className="link sm" onClick={() => onChange(undefined)}>
           Remove
@@ -69,7 +53,7 @@ export function Restore({ ui, session, error }: { ui: Ui; session: boolean; erro
   const [busy, setBusy] = useState<'' | 'text' | 'file'>('');
   const result = useReveal<HTMLDivElement>(out);
   const ready = key ? key.state === 'ok' : session;
-  const k = key && { bytes: key.bytes, password: key.password };
+  const k = key && { bytes: key.bytes };
   // anything changed: an old error no longer applies
   const fresh = () => ui.dispatch({ type: 'dismiss' });
   return (

@@ -249,42 +249,12 @@ function loadModel(want: Device): Promise<Loaded> {
 
 const jobFile = (f: InputFile): JobFile => ({ path: f.path, size: f.file.size, read: async () => new Uint8Array(await f.file.arrayBuffer()) });
 
-/** A password the app suggested, typed loosely: k7qm 4txr 9wpb h3tw is K7QM-4TXR-9WPB-H3TW. */
-function suggested(p?: string): string | undefined {
-  const s = p?.replace(/[\s-]+/g, '').toUpperCase();
-  return s && /^[A-Z0-9]{16}$/.test(s) ? s.match(/.{4}/g)!.join('-') : undefined;
-}
+/** Opens a key file. Anything that is not one throws 'Not a restore file', the words explain() knows. */
+const readKey = (k: KeyInput): RestoreData => readRestoreFile(new Uint8Array(k.bytes));
 
-/** The key file opened last: opening one runs its password through PBKDF2, which takes a moment each time. */
-let lastKey: { bytes: Uint8Array; password?: string; data: Promise<RestoreData> } | undefined;
-const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-function readKey(k: KeyInput): Promise<RestoreData> {
-  const bytes = new Uint8Array(k.bytes);
-  if (lastKey && lastKey.password === k.password && sameBytes(lastKey.bytes, bytes)) return lastKey.data;
-  const data = openKey(bytes, k.password);
-  const entry = { bytes, password: k.password, data };
-  lastKey = entry;
-  data.catch(() => lastKey === entry && (lastKey = undefined));
-  return data;
-}
-
-/** Opens a key file. Anything that is not one says so, in the words explain() knows. */
-async function openKey(bytes: Uint8Array, password?: string): Promise<RestoreData> {
-  try {
-    return await readRestoreFile(bytes, password || undefined);
-  } catch (e) {
-    const m = message(e);
-    const alt = suggested(password);
-    if (/Wrong password/.test(m) && alt && alt !== password) return readRestoreFile(bytes, alt);
-    if (/Wrong password|needs its password/.test(m)) throw e;
-    throw new Error('Not a restore file');
-  }
-}
-
-async function previousJob(k?: KeyInput) {
+function previousJob(k?: KeyInput) {
   if (!k) return {};
-  const data = await readKey(k);
+  const data = readKey(k);
   return { previous: data.entries, previousSeed: data.seed };
 }
 
@@ -327,7 +297,7 @@ async function scanOnce(files: InputFile[], options: Partial<JobOptions>, device
   const starting = device && loadModel(device);
   let failed: { e: unknown } | undefined;
   starting?.catch((e: unknown) => (failed = { e }));
-  const j = new MaskJob(lexicon!, registry!, { ...options, ...(await previousJob(previous)) });
+  const j = new MaskJob(lexicon!, registry!, { ...options, ...previousJob(previous) });
   const pictures: string[] = [];
   let last = 0;
   for (let i = 0; i < files.length; i++) {
@@ -436,7 +406,7 @@ class Stopped extends Error {
     super('Stopped');
   }
 }
-async function write(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, password?: string, writers?: number, leaveOut = new Set<string>()): Promise<FromWorker> {
+async function write(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers?: number, leaveOut = new Set<string>()): Promise<FromWorker> {
   // one write at a time: Cancel then Save again waits for the stopped write to end
   const before = writing.done;
   const me: typeof writing = { stopped: false, done: before };
@@ -444,11 +414,11 @@ async function write(out: FileSystemDirectoryHandle | undefined, zipName: string
   const check = () => {
     if (me.stopped) throw new Stopped();
   };
-  me.done = before.catch(() => undefined).then(() => writeOnce(out, zipName, restore, password, writers, leaveOut, check));
+  me.done = before.catch(() => undefined).then(() => writeOnce(out, zipName, restore, writers, leaveOut, check));
   return me.done as Promise<FromWorker>;
 }
 
-async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, password: string | undefined, writers: number | undefined, leaveOut: Set<string>, check: () => void): Promise<FromWorker> {
+async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers: number | undefined, leaveOut: Set<string>, check: () => void): Promise<FromWorker> {
   const j = job!;
   check();
   const sink = out ? undefined : await zipSink(zipName);
@@ -481,8 +451,8 @@ async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: st
     }
     post({ type: 'progress', phase: 'write', done: list.length, total: list.length });
     let result: { zipFile?: string; zip?: Blob } = {};
-    const restoreBytes = restore ? (await writeRestoreFile(j.restoreData(), password || undefined)).slice().buffer : undefined;
-    // a stop that came while the key was made still means nothing is saved
+    const restoreBytes = restore ? writeRestoreFile(j.restoreData()).slice().buffer : undefined;
+    // a stop that came while the last file was saved still means nothing is saved
     check();
     if (zip && sink) {
       zip.end();
@@ -650,7 +620,7 @@ async function saveTo(root: FileSystemDirectoryHandle, dirs: Map<string, Promise
 
 /** Puts real names back: from a key file, or from this tab's job. */
 async function restorer(k?: KeyInput): Promise<Restorer> {
-  if (k) return new Restorer((await readKey(k)).entries);
+  if (k) return new Restorer(readKey(k).entries);
   if (!job) throw new Error('Choose the key file first.');
   return new Restorer(job.restoreData().entries);
 }
@@ -708,7 +678,7 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
       return { reply: { type: 'preview', path: m.path, ...(await job.preview(jobFile(f))) } };
     }
     case 'write': {
-      const reply = await write(m.out, m.zip, m.restore, m.restorePassword, m.writers, new Set(m.leaveOut));
+      const reply = await write(m.out, m.zip, m.restore, m.writers, new Set(m.leaveOut));
       return { reply, transfer: reply.type === 'written' && reply.restore ? [reply.restore] : [] };
     }
     case 'stop':
@@ -725,10 +695,9 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
     }
     case 'key':
       try {
-        return { reply: { type: 'key', state: 'ok', created: (await readKey(m.key)).created } };
-      } catch (e) {
-        const s = message(e);
-        return { reply: { type: 'key', state: /needs its password/.test(s) ? 'locked' : /Wrong password/.test(s) ? 'wrong' : 'invalid' } };
+        return { reply: { type: 'key', state: 'ok', created: readKey(m.key).created } };
+      } catch {
+        return { reply: { type: 'key', state: 'invalid' } };
       }
     case 'unmask':
       return { reply: { type: 'unmasked', edits: (await restorer(m.key)).edits(m.text) } };
