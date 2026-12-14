@@ -9,7 +9,7 @@ type Bit = { icon: IconName; was: string; now: string; lead?: number };
 const ROWS: Bit[] = [
   { icon: 'user', was: 'Max Müller', now: '[[Jonas Becker]]', lead: 8 },
   { icon: 'building', was: 'Helix GmbH', now: '[[Corvana GmbH]]', lead: 48 },
-  { icon: 'mail', was: 'max.mueller@helix.de', now: '[[person4711@corvana.example]]', lead: 22 },
+  { icon: 'mail', was: 'max.mueller@helix.de', now: '[[jonas.becker@corvana.example]]', lead: 22 },
   { icon: 'phone', was: '+49 89 123456-78', now: '[[phone]]', lead: 62 },
   { icon: 'card', was: 'DE89 3704 0044 0532 0130 00', now: '[[iban]]', lead: 4 },
 ];
