@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /models/
+
+Sitemap: https://mask.antasar.com/sitemap.xml

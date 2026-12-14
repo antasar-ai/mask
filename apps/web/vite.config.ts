@@ -11,6 +11,7 @@ import { gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin, type Rollup } from 'vite';
 import { licencesPage } from './licenses.ts';
+import { HOME_TITLE, PAGES } from './pages.ts';
 import { CSP, headersFile, SECURITY_HEADERS } from './security.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -90,9 +91,21 @@ function localAssets(): Plugin {
   };
 }
 
-/** Addresses the app shows a screen of its own at (App.tsx): each ships as a copy of index.html, which Cloudflare
- * serves for the address without .html, so a link to one or a reload opens the app there and not the 404 page. */
-const PAGES = ['how-it-works'];
+const SITE = 'https://mask.antasar.com/';
+/** index.html for another address: its own title, description and address, wherever the home page's stand. */
+function headFor(html: string, page: string): string {
+  const { title, description } = PAGES[page]!;
+  const home = html.match(/<meta name="description" content="([^"]*)"/)?.[1];
+  if (!home || !html.includes(HOME_TITLE) || !html.includes(`"${SITE}"`)) throw new Error('index.html: no title, description or address to replace');
+  const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  // the structured data describes the app at its home address only
+  html = html.replace(/\s*<script type="application\/ld\+json">[\s\S]*?<\/script>/, '');
+  return html.replaceAll(HOME_TITLE, attr(title)).replaceAll(home, attr(description)).replaceAll(`"${SITE}"`, `"${SITE}${page}"`);
+}
+
+/** Addresses the app shows a screen of its own at (App.tsx, pages.ts): each ships as index.html with its own title
+ * and description, which Cloudflare serves for the address without .html, so a link to one or a reload opens the app
+ * there and not the 404 page. */
 function pages(): Plugin {
   return {
     name: 'antasar-pages',
@@ -104,7 +117,7 @@ function pages(): Plugin {
       handler(_, bundle) {
         const index = bundle['index.html'];
         if (index?.type !== 'asset') return this.error('index.html: missing from the build');
-        for (const p of PAGES) this.emitFile({ type: 'asset', fileName: `${p}.html`, source: index.source });
+        for (const p of Object.keys(PAGES)) this.emitFile({ type: 'asset', fileName: `${p}.html`, source: headFor(String(index.source), p) });
       },
     },
   };
@@ -132,7 +145,7 @@ function offline(): Plugin {
       order: 'post',
       handler(_, bundle) {
         // the copies of index.html are not stored: offline, the service worker answers their addresses with the page
-        const copies = new Set(PAGES.map((p) => `${p}.html`));
+        const copies = new Set(Object.keys(PAGES).map((p) => `${p}.html`));
         const files = Object.keys(bundle).filter((f) => f !== SW && !f.startsWith('.') && f !== '_headers' && !notDeployed(f) && !copies.has(f));
         // the pages and what they load before anything else: their chunks, the chunks those import, and their styles
         const shell = new Set<string>(files.filter((f) => f.endsWith('.html')));
@@ -148,7 +161,7 @@ function offline(): Plugin {
         for (const f of files.sort()) hash.update(f).update(content(bundle[f]!));
         // the page itself is stored under the site's address, as it is loaded; /index.html may redirect there
         const path = (f: string) => (f === 'index.html' ? '' : f);
-        const manifest = { version: hash.digest('hex').slice(0, 16), pages: PAGES, shell: [...shell].map(path), rest: files.filter((f) => !shell.has(f)).map(path) };
+        const manifest = { version: hash.digest('hex').slice(0, 16), pages: Object.keys(PAGES), shell: [...shell].map(path), rest: files.filter((f) => !shell.has(f)).map(path) };
         const sw = bundle[SW];
         if (sw?.type !== 'chunk' || sw.code.split('__PRECACHE__').length !== 2) return this.error(`${SW}: expected one __PRECACHE__ to fill in`);
         sw.code = sw.code.replace('__PRECACHE__', JSON.stringify(manifest));
