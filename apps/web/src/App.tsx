@@ -524,11 +524,11 @@ export function App() {
             <li>Text inside embedded images (such as screenshots inside a Word document) is not scanned, though photo metadata is stripped.</li>
             <li>Saving directly to a folder requires Chrome or Edge. Firefox and Safari download a ZIP instead.</li>
           </ul>
-          <strong>Open source</strong>
+          <strong>Source code</strong>
           <ul className="plain">
             <li>Built on the bardsai EU PII model, Transformers.js, ONNX Runtime, PDFium, pdf-lib and React.</li>
             <li>
-              <a href={SOURCE} target="_blank" rel="noreferrer">Source code</a> (Apache-2.0) ·{' '}
+              <a href={SOURCE} target="_blank" rel="noreferrer">Source code</a> (FSL-1.1-ALv2) ·{' '}
               <a href={LICENCES} target="_blank" rel="noreferrer">Licences and notices</a>
             </li>
           </ul>

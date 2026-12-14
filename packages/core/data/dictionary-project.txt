@@ -1,5 +1,5 @@
 # Words of IT projects and office files that news corpora lack: meeting minutes, Jira and Azure DevOps
-# fields, German project vocabulary, font and file-type names. Hand-curated, Apache-2.0.
+# fields, German project vocabulary, font and file-type names. Hand-curated, FSL-1.1-ALv2.
 # A word here is not taken as a name unless a name list or the AI model says otherwise.
 abnahmen
 abnahmeprotokoll
