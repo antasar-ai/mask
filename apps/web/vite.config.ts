@@ -3,16 +3,17 @@
 // route in production).
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, type Plugin, type Rollup } from 'vite';
+import { licencesPage } from './licenses.ts';
 import { CSP, headersFile, SECURITY_HEADERS } from './security.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-const edition = process.env.MASK_EDITION === 'enterprise' ? 'enterprise' : 'standard';
 // the version in reports: package version and commit, so a run can be traced to its source
 const commit = (() => {
   try {
@@ -82,21 +83,72 @@ function localAssets(): Plugin {
       this.emitFile({ type: 'asset', fileName: `ort/${RUNTIME}.wasm.gz`, source: gzipped(join(ort, `${RUNTIME}.wasm`)) });
       // Cloudflare static assets stop at 25 MiB: the model comes from R2 (worker/index.ts). Vite's own copy of the
       // runtime is never loaded, as the app passes the runtime itself.
-      this.emitFile({ type: 'asset', fileName: '.assetsignore', source: 'assets/ort-wasm-*.wasm\n*.map\n' });
+      this.emitFile({ type: 'asset', fileName: '.assetsignore', source: `${NOT_DEPLOYED.join('\n')}\n` });
       // the Worker runs for the model only (wrangler.jsonc): every other file gets its headers from here
       this.emitFile({ type: 'asset', fileName: '_headers', source: headersFile() });
     },
   };
 }
 
+/** Files of the build that are not uploaded (.assetsignore), and the same as one test. */
+const NOT_DEPLOYED = ['assets/ort-wasm-*.wasm', '*.map'];
+const notDeployed = (f: string) => /^assets\/ort-wasm-.*\.wasm$|\.map$/.test(f);
+
+/**
+ * The service worker (src/sw.ts) as /sw.js, with the list of the app's files written in: the files the pages load
+ * first (their HTML, scripts and styles) and every other file the site serves. Its version is a hash of all their
+ * contents, so any change to the build makes a new service worker, which stores the new files.
+ */
+function offline(): Plugin {
+  const SW = 'sw.js';
+  return {
+    name: 'antasar-offline',
+    apply: 'build',
+    enforce: 'post',
+    buildStart() {
+      this.emitFile({ type: 'chunk', id: resolve(import.meta.dirname, 'src/sw.ts'), fileName: SW });
+    },
+    generateBundle: {
+      order: 'post',
+      handler(_, bundle) {
+        const files = Object.keys(bundle).filter((f) => f !== SW && !f.startsWith('.') && f !== '_headers' && !notDeployed(f));
+        // the pages and what they load before anything else: their chunks, the chunks those import, and their styles
+        const shell = new Set<string>(files.filter((f) => f.endsWith('.html')));
+        const add = (f: string) => {
+          const c = bundle[f];
+          if (shell.has(f) || c?.type !== 'chunk') return;
+          shell.add(f);
+          for (const css of c.viteMetadata?.importedCss ?? []) shell.add(css);
+          c.imports.forEach(add);
+        };
+        for (const c of Object.values(bundle)) if (c.type === 'chunk' && c.isEntry && c.fileName !== SW) add(c.fileName);
+        const hash = createHash('sha256');
+        for (const f of files.sort()) hash.update(f).update(content(bundle[f]!));
+        // the page itself is stored under the site's address, as it is loaded; /index.html may redirect there
+        const path = (f: string) => (f === 'index.html' ? '' : f);
+        const manifest = { version: hash.digest('hex').slice(0, 16), shell: [...shell].map(path), rest: files.filter((f) => !shell.has(f)).map(path) };
+        const sw = bundle[SW];
+        if (sw?.type !== 'chunk' || sw.code.split('__PRECACHE__').length !== 2) return this.error(`${SW}: expected one __PRECACHE__ to fill in`);
+        sw.code = sw.code.replace('__PRECACHE__', JSON.stringify(manifest));
+      },
+    },
+  };
+}
+const content = (o: Rollup.OutputAsset | Rollup.OutputChunk) => (o.type === 'chunk' ? o.code : o.source);
+
 const headers = SECURITY_HEADERS;
 
 export default defineConfig({
-  plugins: [react(), localAssets()],
-  define: { __EDITION__: JSON.stringify(edition), __VERSION__: JSON.stringify(version) },
+  plugins: [react(), localAssets(), licencesPage(version), offline()],
+  define: { __VERSION__: JSON.stringify(version) },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@huggingface/transformers', 'onnxruntime-web', '@embedpdf/engine-runtime-wasm32'] },
   server: { headers: { ...headers, 'Content-Security-Policy': CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'") }, port: 5173 },
   preview: { headers, port: 4173 },
-  build: { target: 'es2022', sourcemap: true },
+  build: {
+    target: 'es2022',
+    sourcemap: true,
+    // the app, and the page for addresses the site does not have (Cloudflare serves 404.html for those)
+    rolldownOptions: { input: { index: resolve(import.meta.dirname, 'index.html'), notfound: resolve(import.meta.dirname, '404.html') } },
+  },
 });

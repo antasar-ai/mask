@@ -12,9 +12,9 @@ const ROOT = resolve(import.meta.dirname, '..');
 const CORPUS = join(ROOT, 'fixtures-out/e2e-s7');
 const WORK = join(ROOT, 'fixtures-out/e2e-run');
 const MODEL = join(ROOT, 'models/bardsai/eu-pii-anonimization-multilang-v3/onnx/model_quantized.onnx');
-const SETUP = 'Set up your masked copy';
-const CHECK = 'Check the result';
-const DONE = 'Your masked copy is ready';
+const SETUP = 'Configure masking';
+const CHECK = 'Review before saving';
+const DONE = 'Masked copy saved';
 
 /** Tick a card or a switch the way a person does, by its words: the box itself is drawn and takes no clicks. */
 async function tick(page: Page, role: 'checkbox' | 'switch', name: string, on = true) {
@@ -49,10 +49,10 @@ async function setUp(page: Page, input: string, { url = '/?ai=off', hide }: { ur
   await page.getByTestId('folder-input').setInputFiles(input);
   await expect(page.getByRole('heading', { name: SETUP })).toBeVisible();
   // everything the leak checker counts: personal data is on already, companies and addresses are a choice
-  await tick(page, 'checkbox', 'Company names');
+  await tick(page, 'checkbox', 'Companies');
   await tick(page, 'checkbox', 'Street addresses');
   if (hide) {
-    await tick(page, 'checkbox', 'Hide certain words');
+    await tick(page, 'checkbox', 'Custom words to mask');
     await page.getByLabel('Words to hide').fill(hide.join(', '));
     await expect(page.getByRole('button', { name: `Remove ${hide[0]}` })).toBeVisible();
   }
@@ -65,8 +65,9 @@ async function mask(page: Page) {
 
 /** On the check: the copy goes into one ZIP (Chromium could pick a folder), with a recovery key locked by this password, or none. */
 async function asZip(page: Page, password: string | null) {
-  if (await page.getByRole('switch', { name: 'Save into a folder' }).count()) await tick(page, 'switch', 'Save into a folder', false);
-  if (password === null) await tick(page, 'switch', 'Create a recovery key', false);
+  await page.getByText('One ZIP file', { exact: true }).click();
+  await expect(page.getByRole('radio', { name: /^One ZIP file/ })).toBeChecked();
+  if (password === null) await tick(page, 'switch', 'Create recovery key', false);
   else await page.getByLabel('Password for the key').fill(password);
 }
 
@@ -123,7 +124,7 @@ test('mask a folder, check the copy, restore the real names', async ({ page, bas
   expect(readFileSync(restore, 'utf8')).not.toContain(truth.codenames[0]!);
 
   const reportDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Change log/ }).click();
+  await page.getByRole('button', { name: /^Audit report/ }).click();
   const csv = readFileSync((await (await reportDownload).path())!, 'utf8');
   expect(csv.split('\n').length).toBeGreaterThan(20);
 
@@ -168,7 +169,7 @@ test('mask a folder, check the copy, restore the real names', async ({ page, bas
   await page.getByLabel('Recovery key', { exact: true }).setInputFiles(restore);
   // the key is locked: a password field appears, and the key line says when the copy was made
   await page.getByLabel('Password of the recovery key').fill('correct horse battery');
-  await expect(page.getByText(/^Made on .*Ready\.$/)).toBeVisible();
+  await expect(page.getByText(/^Created .*Ready\.$/)).toBeVisible();
   await page.getByLabel('Text with replacements').fill(pairs.map((p) => p.after).join('\n'));
   await page.getByRole('button', { name: 'Restore names' }).click();
   const restored = page.locator('.result .result-text');
@@ -211,7 +212,7 @@ test('every step has a way back: cancel masking, change the setup, start over an
   await expect(setup).toBeVisible();
 
   await page.getByRole('button', { name: 'Antasar, start over' }).click();
-  await expect(page.getByRole('heading', { name: /^Remove personal data/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Anonymize project files/ })).toBeVisible();
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(setup).toBeVisible();
 });
@@ -253,7 +254,7 @@ test('a cancelled save leaves nothing behind; saving again gives one ZIP, which 
   expect(await zips()).toBe(1);
 
   // the recovery key is not downloaded yet: Start over asks first
-  await page.getByRole('button', { name: 'Mask more files' }).click();
+  await page.getByRole('button', { name: 'Mask another folder' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Start over' }).click();
   await expect.poll(zips).toBe(0);
 });
@@ -266,8 +267,8 @@ test('on a phone the list of replacements fits the screen, and every name shows 
   await setUp(page, input);
   await mask(page);
 
-  await page.getByRole('button', { name: 'Details' }).click();
-  const names = page.getByRole('dialog', { name: 'What gets replaced' });
+  await page.getByRole('button', { name: 'View all replacements' }).click();
+  const names = page.getByRole('dialog', { name: 'All replacements' });
   await expect(names.locator('tbody tr').first()).toBeVisible();
   await expect(names.locator('tbody tr').first()).toContainText('[[');
   // the switch that keeps a name fits on the screen, beside the name
@@ -339,14 +340,14 @@ test('the set up checks this computer before any model downloads', async ({ page
   await page.getByTestId('folder-input').setInputFiles(CORPUS);
   await expect(page.getByText('Checking this computer')).toBeHidden();
   // a fresh browser has no model yet: the card offers it, with its size, and downloads nothing on its own
-  await expect(page.getByText('Find more names with the AI model')).toBeVisible();
+  await expect(page.getByText('Download local AI model')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Details' }).first().click();
   const details = page.getByRole('dialog', { name: 'AI model' });
-  await expect(details).toContainText(/Downloads once, \d+ MB/);
+  await expect(details).toContainText(/One-time download \(\d+ MB\)/);
   // without a usable graphics card (headless Chromium has none) the processor runs it, and there is no choice to make
-  const cpu = details.getByRole('radio', { name: 'Processor' });
-  if (await cpu.count()) await details.getByText('Processor', { exact: true }).click();
+  const cpu = details.getByRole('radio', { name: 'CPU' });
+  if (await cpu.count()) await details.getByText('CPU', { exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('region', { name: 'Summary' })).toContainText(/Downloads first, \d+ MB/);
   expect(fetched).toEqual([]);
@@ -362,7 +363,7 @@ test('the AI model loads, runs on this computer and finds a name in a sentence',
   await page.getByRole('button', { name: 'Mask text' }).click();
   const result = page.locator('.result .result-text');
   await expect(result).toBeVisible({ timeout: 240_000 });
-  await expect(page.getByText(/AI model did not run/)).toBeHidden();
+  await expect(page.getByText(/Local AI didn’t run/)).toBeHidden();
   await expect(result).not.toContainText('Okonkwo');
 });
 

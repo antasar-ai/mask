@@ -1267,15 +1267,33 @@ label.node {
 .model-fold > .reveal > div > .sect {
   padding-top: 56px;
 }
+/* ready: a quiet green box with air above it, half way between the files and What to remove */
+.model-fold > .reveal > div > .model-line {
+  margin-top: 40px;
+}
 .model-line {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--mute);
+  padding: 12px 16px;
+  background: #eef7f1;
+  color: #17683a;
   font-size: 13px;
 }
 .model-line > .link {
+  margin-left: auto;
+  color: inherit;
   font-size: 13px;
+  text-decoration-color: rgb(23 104 58 / 0.3);
+}
+@media (prefers-color-scheme: dark) {
+  .model-line {
+    background: rgb(23 104 58 / 0.22);
+    color: #9fdcb4;
+  }
+  .model-line > .link {
+    text-decoration-color: rgb(159 220 180 / 0.35);
+  }
 }
 .ok-dot {
   display: grid;
@@ -1531,31 +1549,94 @@ label.node {
 
 /* ---- review ------------------------------------------------------------------------------------------------- */
 
-.numbers ul {
+.numbers {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px 32px;
+  padding: 28px 28px 20px;
+  background: var(--fog-1);
+}
+.numbers-total {
+  display: flex;
+  flex-direction: column;
+}
+.numbers-total .hero {
+  font: 400 64px/68px var(--font-display);
+  letter-spacing: -0.03em;
+}
+.numbers-total > span:not(.meta) {
+  margin-top: 4px;
+  font-size: 17px;
+}
+.numbers-split {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.pie {
+  flex: none;
+  width: 112px;
+  height: 112px;
+}
+.pie :is(path, circle) {
+  stroke: var(--fog-1);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
-.numbers li {
+.legend li {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
-  background: var(--fog-1);
+  align-items: baseline;
+  gap: 8px;
 }
-.numbers li .pg {
-  background: var(--paper);
-  color: var(--ink-2);
+.legend strong {
+  min-width: 3ch;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
-.numbers li strong {
-  display: block;
-  font: 400 24px/28px var(--font-display);
-  letter-spacing: -0.02em;
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--slot);
 }
-.numbers > .row {
-  margin-top: 12px;
+/* six hues that stay apart for colour-blind eyes, in this order, then grey (dataviz validator, both modes) */
+[data-slot='0'] { --slot: #257de0; }
+[data-slot='1'] { --slot: #f47230; }
+[data-slot='2'] { --slot: #00b894; }
+[data-slot='3'] { --slot: #f2a600; }
+[data-slot='4'] { --slot: #ee7fac; }
+[data-slot='5'] { --slot: #008a17; }
+[data-slot='6'] { --slot: #8e9399; }
+@media (prefers-color-scheme: dark) {
+  [data-slot='0'] { --slot: #338ced; }
+  [data-slot='1'] { --slot: #e76624; }
+  [data-slot='2'] { --slot: #00a888; }
+  [data-slot='3'] { --slot: #d28e05; }
+  [data-slot='4'] { --slot: #e24d8b; }
+  [data-slot='5'] { --slot: #0aac23; }
+}
+.pie [data-slot] {
+  fill: var(--slot);
+}
+/* Details: there for who wants it, quieter than everything around it */
+.link.quiet {
+  color: var(--mute);
+  font-size: 13px;
+}
+.numbers-more {
+  grid-column: 1 / -1;
+  justify-self: end;
 }
 
 /* what could not be checked: one row per kind, plain to see */
@@ -1596,6 +1677,7 @@ label.node {
   min-width: 0;
 }
 .viewer-body {
+  position: relative;
   padding: 4px 16px 16px;
 }
 .viewer-body.cut {
@@ -1608,16 +1690,86 @@ label.node {
   margin: 0 auto;
   padding: 4px 0 14px;
 }
-.peek {
-  gap: 6px;
+/* the slider of the home page on the file itself: Original left of the line, Masked right of it */
+.viewer-tags {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 16px 8px;
+  color: var(--mute);
+  font-size: 13px;
+}
+.viewer-body.split {
+  --bw: 0px;
+}
+/* a change holds its original and its stand-in on top of each other, as wide as the wider one, so the page lays out
+   the same on both sides; --l and --w (where it sits) come from Check, and the line cuts it where it crosses it */
+.pair {
+  --l: 100000px;
+  --w: 0px;
+  display: inline-grid;
+  max-width: 100%;
+}
+.pair > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.split .pair > mark {
+  clip-path: inset(0 max(0px, calc(var(--w) + var(--l) - var(--sx) * var(--bw))) 0 0);
+}
+.split .pair > :last-child {
+  clip-path: inset(0 0 0 max(0px, calc(var(--sx) * var(--bw) - var(--l))));
+}
+.split-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--sx) * 100%);
+  z-index: 1;
+  width: 24px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.split-handle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--ink);
+}
+.split-handle::after {
+  content: '';
+  position: absolute;
+  top: min(50%, 160px);
+  left: 50%;
+  width: 24px;
+  height: 24px;
   background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  transform: translate(-50%, -50%);
 }
-.peek.on {
-  background: var(--ink-2);
-  color: var(--paper);
+.split-handle:has(input:focus-visible)::after {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
-.renamed {
-  margin-bottom: 8px;
+/* Into a folder: one plain button under its line, no box in the box */
+.choice-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.paths.few {
+  margin-top: 8px;
+}
+.paths.few li {
+  padding: 2px 0;
+}
+.paths.few + .link {
+  margin-top: 6px;
 }
 .picker {
   position: relative;
@@ -1921,8 +2073,81 @@ mark.point {
 
 /* ---- done, restore, paste ----------------------------------------------------------------------------------- */
 
-.where,
-.keycard {
+/* the job done: the result in a box on top, then the recovery key and what comes next as plain rows */
+.page > .done-hero {
+  margin-top: 24px;
+}
+.done > .sect {
+  margin-top: 48px;
+}
+.done-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 32px 28px 28px;
+  background: var(--fog-1);
+}
+.done-hero > h1 {
+  margin-top: 4px;
+}
+.done-hero > .lead {
+  margin-top: -6px;
+}
+.done-check {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #17683a;
+  color: #fff;
+  animation: pop 0.5s 0.15s var(--ease-out) both;
+}
+.done-check > .icon {
+  stroke-width: 2.5;
+}
+.done-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 40px;
+  margin: 8px 0 4px;
+}
+.done-stats > div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.done-stats dd {
+  margin: 0;
+  font: 400 32px/36px var(--font-display);
+  letter-spacing: -0.02em;
+}
+.done-stats dt {
+  color: var(--mute);
+  font-size: 13px;
+  line-height: 20px;
+}
+.done-where {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  align-self: stretch;
+  margin-top: 8px;
+  padding: 14px 16px;
+  background: var(--paper);
+}
+.done-where strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+@media (prefers-color-scheme: dark) {
+  .done-check {
+    background: #3f9e66;
+    color: #0f1a13;
+  }
+}
+/* the outlined card of the setup's AI model, for the recovery key and the model to clean up */
+.card {
   display: flex;
   align-items: center;
   gap: 16px;
@@ -1930,9 +2155,37 @@ mark.point {
   background: var(--paper);
   box-shadow: inset 0 0 0 1px var(--fog-3);
 }
-:is(.where, .keycard) strong {
+.card > .grow {
+  min-width: 0;
+}
+.card strong,
+.steps strong {
   font-weight: 500;
 }
+.steps {
+  padding: 0;
+  list-style: none;
+}
+.steps > li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 64px;
+  padding: 12px 0;
+  border-top: 1px solid var(--fog);
+}
+.steps > li:last-child {
+  border-bottom: 1px solid var(--fog);
+}
+/* text first; where it no longer fits beside the button, the button moves under it */
+.steps > li > .grow {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.done-foot {
+  margin-top: 32px;
+}
+
 .pw-line {
   display: flex;
   align-items: center;
@@ -1950,31 +2203,6 @@ mark.point {
 .secret .icon-btn {
   width: 30px;
   height: 30px;
-}
-.next {
-  padding: 0;
-  list-style: none;
-  counter-reset: next;
-}
-.next li {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  padding: 16px 0;
-  border-top: 1px solid var(--fog);
-  counter-increment: next;
-}
-.next li::before {
-  content: counter(next);
-  font: 400 15px/24px var(--font-sans);
-  width: 20px;
-  color: var(--mist);
-}
-.next li:last-child {
-  border-bottom: 1px solid var(--fog);
-}
-.foot {
-  margin-top: 16px;
 }
 
 .slot-box {
@@ -2097,8 +2325,17 @@ button.slot {
   .grid.names td:first-child .meta {
     display: block;
   }
-  .numbers ul {
+  .numbers {
     grid-template-columns: 1fr;
+    padding: 20px 20px 16px;
+  }
+  .numbers-total .hero {
+    font-size: 52px;
+    line-height: 56px;
+  }
+  .pie {
+    width: 88px;
+    height: 88px;
   }
   .top {
     padding: 0 16px;
@@ -2146,9 +2383,78 @@ button.slot {
   .slide-frame {
     padding: 16px;
   }
-  .next li {
+  .done-hero {
+    padding: 24px 20px 20px;
+  }
+  .done-stats {
+    gap: 8px 28px;
+  }
+  .done-stats dd {
+    font-size: 26px;
+    line-height: 30px;
+  }
+  .steps > li,
+  .card {
     flex-wrap: wrap;
   }
+  .card > .grow {
+    flex: 1 1 200px;
+  }
+  .done-foot {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+}
+
+/* ---- edge cases: offline, a folder being read, the model left behind, pages without the app --------------------- */
+
+/* in the header while the network is off: the proof that nothing needs it */
+.offline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  background: var(--fog);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 22px;
+  cursor: help;
+}
+.offline > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mist);
+}
+.drop[aria-busy='true'] {
+  gap: 12px;
+}
+.drop[aria-busy='true'] > .spin {
+  width: 20px;
+  height: 20px;
+  color: var(--mute);
+}
+a.btn,
+a.brand {
+  text-decoration: none;
+}
+.lone {
+  padding-top: 48px;
+}
+.lone-list {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--ink-2);
+}
+.lone-list > li + li {
+  margin-top: 4px;
+}
+.trace {
+  font: 12px/18px var(--font-mono);
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -7,7 +7,6 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:enterprise": "MASK_EDITION=enterprise vite build --outDir dist-enterprise",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json"
   },

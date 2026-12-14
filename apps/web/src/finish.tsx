@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { FileResult } from '@antasar/mask-core';
 import type { Ui } from './App.tsx';
 import { Pictures } from './review.tsx';
-import { download, explain, Icon, LeftOut, Note, Pict, plural, REASON, Secret, today } from './parts.tsx';
+import { download, en, explain, Icon, LeftOut, mb, Note, Pict, plural, REASON, Secret, today } from './parts.tsx';
 import type { Device, Summary } from './protocol.ts';
 import { GROUPS, marks, prompt, words, type Settings } from './settings.ts';
 
@@ -26,7 +26,11 @@ export type Saved = {
 
 const keyName = () => `recovery-key-${today()}.antasar`;
 
-export function Done({ ui, saved, pictures, error, onKeySaved, onAgain }: { ui: Ui; saved: Saved; pictures: Set<string>; error: ReactNode; onKeySaved: () => void; onAgain: () => void }) {
+/**
+ * The masked copy saved: where it is, the recovery key, next steps, what was left out, and the report. Last, quietly:
+ * the AI model stays in the browser for next time, and can be removed here when there is no next time.
+ */
+export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, onKeySaved, onAgain }: { ui: Ui; saved: Saved; pictures: Set<string>; error: ReactNode; storedModel: number; onRemoveModel: () => void; onKeySaved: () => void; onAgain: () => void }) {
   const written = saved.files.filter((f) => f.status === 'written');
   const skipped = saved.files.filter((f) => f.status === 'skipped');
   const refused = saved.planned - written.length;
@@ -36,102 +40,141 @@ export function Done({ ui, saved, pictures, error, onKeySaved, onAgain }: { ui: 
     download(new Blob([saved.restore!], { type: 'application/octet-stream' }), keyName());
     onKeySaved();
   };
+  const saveHeld = (path: string) => ui.call({ type: 'held', path }).then((r) => (download(new Blob([r.bytes]), r.name), ui.toast(`${r.name} downloaded`)), ui.fail);
+  const leftOut = <LeftOut list={skipped} title={refused > 0 ? 'Details' : `${plural(skipped.length, 'file', 'files')} left out`} onSave={saveHeld} />;
+  const stats: [number, string][] = [
+    [written.length, written.length === 1 ? 'file masked' : 'files masked'],
+    [saved.summary.replacements, saved.summary.replacements === 1 ? 'replacement' : 'replacements'],
+    ...(skipped.length ? ([[skipped.length, 'left out']] as [number, string][]) : []),
+  ];
   return (
-    <div className="page">
-      <h1 tabIndex={-1}>Your masked copy is ready</h1>
-      {error}
-      <div className="where">
-        <Pict name={saved.zip ? 'zip' : 'folder'} tint={saved.zip ? 5 : 1} />
-        <div className="grow">
-          <strong>{saved.where}</strong>
-          <span className="meta block">
-            {plural(written.length, 'file', 'files')} masked and checked{skipped.length ? `, ${plural(skipped.length, 'file', 'files')} left out` : ''}.{saved.zip ? ' Unzip it before you share it.' : ''}
-          </span>
+    <div className="page done">
+      <section className="done-hero" aria-labelledby="done-title">
+        <span className="done-check" aria-hidden="true">
+          <Icon name="check" size={24} />
+        </span>
+        <h1 id="done-title" tabIndex={-1}>
+          Masked copy saved
+        </h1>
+        <p className="lead">Every file in the copy was reopened and checked.</p>
+        <dl className="done-stats">
+          {stats.map(([n, label]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd className="num">{en(n)}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="done-where">
+          <Pict name={saved.zip ? 'zip' : 'folder'} tint={5} />
+          <div className="grow">
+            <strong>{saved.where}</strong>
+            <span className="meta block">{saved.zip ? 'Unzip it before you share it.' : 'Your originals are untouched.'}</span>
+          </div>
         </div>
-      </div>
-      {refused > 0 && <Note tone="watch">{plural(refused, 'file', 'files')} failed the final check and {refused === 1 ? 'is' : 'are'} left out. See below.</Note>}
+      </section>
+      {error}
+      {/* failing the final check is news since the review: the one warning. Files left out before stay one line */}
+      {refused > 0 ? (
+        <Note tone="watch">
+          {plural(refused, 'file', 'files')} failed the final check and {refused === 1 ? 'was' : 'were'} left out.
+          {leftOut}
+        </Note>
+      ) : (
+        leftOut
+      )}
+      {noted.length > 0 && (
+        <details className="fold">
+          <summary>
+            <Icon name="info" size={14} />
+            <span>{plural(noted.length, 'file', 'files')} with a note</span>
+            <Icon name="chevron" size={14} className="caret" />
+          </summary>
+          <ul className="paths">
+            {noted.slice(0, 100).map((f) => (
+              <li key={f.path}>
+                {f.outPath ?? f.path}: {f.issues.filter((i) => i.level === 'warn').map((i) => i.message).join('; ').slice(0, 200)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {saved.restore && (
-        <section className={`keycard ${saved.keySaved ? 'ok' : ''}`}>
+        <div className="card">
           <Pict name={saved.keySaved ? 'ready' : 'key'} tint={saved.keySaved ? 2 : 4} />
           <div className="grow">
-            <strong>{saved.keySaved ? 'Recovery key downloaded' : 'Download your recovery key'}</strong>
-            <span className="meta block">{saved.keySaved ? `${keyName()}. Keep it apart from the copy.` : 'Only this tab has it. Without it, the real names can’t come back.'}</span>
+            <strong>{saved.keySaved ? 'Recovery key downloaded' : 'Recovery key'}</strong>
+            <span className="meta block">Puts the real names back later. Keep it apart from the copy.</span>
             {saved.password ? (
               <div className="pw-line">
                 <span className="meta">Password</span>
                 <Secret value={saved.password} onCopy={() => ui.copy(saved.password!, 'Password copied')} />
               </div>
             ) : (
-              <span className="meta block">No password: anyone with the key can read the real names.</span>
+              <span className="meta block">No password: anyone with the file can restore names.</span>
             )}
           </div>
-          <button className={`btn ${saved.keySaved ? 'sm' : 'pri'}`} onClick={saveKey}>
+          <button className={saved.keySaved ? 'btn sm' : 'btn pri sm'} onClick={saveKey}>
+            {!saved.keySaved && <Icon name="download" size={14} />}
             {saved.keySaved ? 'Download again' : 'Download'}
           </button>
-        </section>
+        </div>
       )}
       <section className="sect">
-        <h2>Next steps</h2>
-        <ol className="next">
+        <h2>What’s next</h2>
+        <ol className="steps">
           <li>
             <div className="grow">
-              Open the copy and look through a few files.
-              <span className="meta block">Word may ask you to enable editing. That is fine.</span>
-              {pics.length > 0 && <Pictures list={pics}>Pictures inside {plural(pics.length, 'file', 'files')} were not checked. Look at those too.</Pictures>}
+              <strong>Spot-check a few files</strong>
+              <span className="meta block">Word may ask to enable editing. That’s normal.</span>
+              {pics.length > 0 && <Pictures list={pics}>Pictures in {plural(pics.length, 'file', 'files')} weren’t checked</Pictures>}
             </div>
           </li>
           <li>
-            <span className="grow">Share the copy with the AI. Paste this sentence into the chat so it keeps the replacements.</span>
-            <button className="btn sm" onClick={() => ui.copy(prompt(marks(saved.run.settings)), 'Sentence copied')}>
+            <div className="grow">
+              <strong>Share with your AI</strong>
+              <span className="meta block">Add this prompt so the AI keeps the replacements as written.</span>
+            </div>
+            <button className="btn" onClick={() => ui.copy(prompt(marks(saved.run.settings)), 'Prompt copied')}>
               <Icon name="copy" size={14} />
-              Copy sentence
+              Copy AI prompt
             </button>
           </li>
           <li>
-            <span className="grow">When the AI answers, restore the real names.</span>
-            <button className="btn sm" onClick={() => ui.dispatch({ type: 'restore' })}>
+            <div className="grow">
+              <strong>Put the real names back</strong>
+              <span className="meta block">Paste the AI’s answer, or drop in a file it wrote.</span>
+            </div>
+            <button className="btn" onClick={() => ui.dispatch({ type: 'restore' })}>
               Restore names
             </button>
           </li>
         </ol>
       </section>
-      {(skipped.length > 0 || noted.length > 0) && (
-        <div className="stack">
-          <LeftOut
-            list={skipped}
-            onSave={(path) =>
-              ui
-                .call({ type: 'held', path })
-                .then((r) => (download(new Blob([r.bytes]), r.name), ui.toast(`${r.name} downloaded`)), ui.fail)
-            }
-          />
-          {noted.length > 0 && (
-            <details className="fold">
-              <summary>
-                <Icon name="warn" size={14} />
-                <span>{plural(noted.length, 'file was', 'files were')} copied with a note</span>
-                <Icon name="chevron" size={14} className="caret" />
-              </summary>
-              <ul className="paths">
-                {noted.slice(0, 100).map((f) => (
-                  <li key={f.path}>
-                    {f.outPath ?? f.path}: {f.issues.filter((i) => i.level === 'warn').map((i) => i.message).join('; ').slice(0, 200)}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </div>
+      {storedModel > 0 && (
+        <section className="sect">
+          <h2>Cleanup</h2>
+          <div className="card">
+            <Pict name="ai" tint={3} />
+            <div className="grow">
+              <strong>AI model</strong>
+              <span className="meta block">{mb(storedModel)} in this browser, kept for next time.</span>
+            </div>
+            <button className="btn sm" onClick={onRemoveModel}>
+              Remove
+            </button>
+          </div>
+        </section>
       )}
-      <div className="row between foot">
-        <button className="link" onClick={() => saveReport(saved)}>
+      <footer className="row between done-foot">
+        <button className="link sm" onClick={() => saveReport(saved)}>
           <Icon name="download" size={14} />
-          Change log (CSV, no real names)
+          Audit report (CSV, no real names)
         </button>
-        <button className="btn" onClick={onAgain}>
-          Mask more files
+        <button className="link sm" onClick={onAgain}>
+          Mask another folder
         </button>
-      </div>
+      </footer>
     </div>
   );
 }
@@ -147,26 +190,26 @@ function saveReport(saved: Saved) {
   const groups = GROUPS.filter(([g]) => st.groups[g]).map(([, label]) => label.charAt(0).toLowerCase() + label.slice(1));
   const skipped = saved.files.filter((f) => f.status === 'skipped').length;
   const rows = [
-    row('Antasar Mask: change log'),
+    row('Antasar Mask: audit report'),
     row('Created', new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC'),
     row('Version', __VERSION__),
-    row('Detection', model ? `AI model (bardsai EU PII v3, ${device === 'gpu' ? 'fp16, on the graphics card of this computer' : 'int8, on this computer'}), word lists and patterns` : 'Word lists and patterns only, without the AI model'),
+    row('Detection', model ? `Local AI model (bardsai EU PII v3, ${device === 'gpu' ? 'fp16, on GPU' : 'int8, on CPU'}), word lists, and patterns` : 'Word lists and patterns only (without local AI)'),
     row('Masked', groups.join(', ')),
-    row('Replacements', `${st.style === 'realistic' ? 'realistic names' : 'placeholders'}${st.markStandIns ? ', marked [[ ]]' : ''}`),
-    row('Own words to hide', `${st.hideOn ? words(st.hide).length : 0} words`),
-    row('Words left unchanged', `${st.keepOn ? words(st.keep).length : 0} words`),
-    row('More questions', st.careful ? 'yes' : 'no'),
-    row('Answers in the check', `${a.mask} masked, ${a.keep} kept, ${a.added} added`),
-    row('Files', `${saved.files.length} read, ${saved.summary.written} masked and checked, ${skipped} left out`),
+    row('Replacements', `${st.style === 'realistic' ? 'realistic names' : 'placeholders'}${st.markStandIns ? ', bracketed [[ ]]' : ''}`),
+    row('Custom words masked', `${st.hideOn ? words(st.hide).length : 0} words`),
+    row('Words kept unchanged', `${st.keepOn ? words(st.keep).length : 0} words`),
+    row('Review uncertain matches', st.careful ? 'yes' : 'no'),
+    row('Review decisions', `${a.mask} masked, ${a.keep} kept, ${a.added} added`),
+    row('Files', `${saved.files.length} read, ${saved.summary.written} masked and verified, ${skipped} excluded`),
     row('Replacements', saved.summary.replacements),
-    row('Not checked', 'What pictures inside documents show (their photo details are removed); scanned PDF pages are left out'),
+    row('Not scanned', 'Text inside embedded images (photo metadata is stripped); scanned PDFs are excluded'),
     '',
     // masked file names only: an original name can hold a person's name
     row('File (masked name)', 'Status', 'Reason or note', 'Replacements'),
   ];
   for (const f of [...saved.files].sort((a, b) => (a.outPath ?? a.path).localeCompare(b.outPath ?? b.path))) {
     const note = f.status === 'skipped' ? (REASON[f.reason ?? 'error']?.[1] ?? explain(f.reason ?? 'error').text) : f.issues.filter((i) => i.level === 'warn').map((i) => i.message).join('; ');
-    rows.push(row(f.outPath, f.status === 'written' ? 'masked and checked' : 'left out', note, f.replacements));
+    rows.push(row(f.outPath, f.status === 'written' ? 'masked and verified' : 'excluded', note, f.replacements));
   }
-  download(new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv' }), `change-log-${today()}.csv`);
+  download(new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv' }), `audit-report-${today()}.csv`);
 }

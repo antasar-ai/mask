@@ -80,14 +80,18 @@ async function dropOldFiles(): Promise<void> {
 /** Whether the browser has all files of one way already, how large they are, and whether this site has them. */
 async function filesOf(dtype: ModelDtype): Promise<ModelFiles> {
   const list = modelFiles(dtype);
-  let cached = false;
+  let stored: (Response | undefined)[] = [];
   try {
     const cache = await caches.open('transformers-cache');
-    cached = (await Promise.all(list.map((f) => cache.match(MODEL_DIR + f)))).every(Boolean);
+    stored = await Promise.all(list.map((f) => cache.match(MODEL_DIR + f)));
   } catch {
     /* no Cache API: the model downloads each time */
   }
-  const sizes = await Promise.all(list.map((f) => fetch(MODEL_DIR + f, { method: 'HEAD' }).then((r) => (r.ok ? Number(r.headers.get('content-length')) || 0 : -1), () => -1)));
+  const cached = stored.length === list.length && stored.every(Boolean);
+  // a stored file is sized from its own copy, which works with the network off. Asked of the site: -1 when the site
+  // answers it has no such file, 0 (size unknown) when there is no answer, so being offline never reads as missing
+  const head = (f: string) => fetch(MODEL_DIR + f, { method: 'HEAD', signal: AbortSignal.timeout(10_000) }).then((r) => (r.ok ? Number(r.headers.get('content-length')) || 0 : -1), () => 0);
+  const sizes = await Promise.all(list.map((f, i) => Number(stored[i]?.headers.get('content-length')) || head(f)));
   return { cached, bytes: sizes.reduce((a, b) => a + Math.max(b, 0), 0), missing: !cached && sizes.includes(-1) };
 }
 
@@ -103,12 +107,16 @@ interface GpuAdapter {
   requestDevice(d?: { requiredFeatures?: string[]; requiredLimits?: Record<string, number> }): Promise<{ destroy(): void }>;
 }
 
+/** The promise's answer, or a failure after ms: some graphics drivers never answer. */
+const within = <T>(ms: number, p: Promise<T>, why: string) => Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(why)), ms))]);
+
 /** Whether the model can run on the graphics card: WebGPU, 16-bit numbers, buffers large enough, and a device that starts. */
 async function checkGraphics(): Promise<Probe['graphics']> {
   const gpu = (navigator as unknown as { gpu?: { requestAdapter(o?: object): Promise<GpuAdapter | null> } }).gpu;
   if (!gpu) return { ok: false, why: 'This browser does not let web pages use the graphics card. Chrome and Edge do.' };
+  const late = 'The graphics card did not answer in time.';
   try {
-    const a = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+    const a = await within(5_000, gpu.requestAdapter({ powerPreference: 'high-performance' }), late);
     if (!a) return { ok: false, why: 'The browser found no graphics card it can use.' };
     // a software stand-in computes on the processor, slower than the processor's own way
     if (a.info?.isFallbackAdapter || a.isFallbackAdapter) return { ok: false, why: 'The browser offers only a software stand-in for the graphics card.' };
@@ -116,8 +124,10 @@ async function checkGraphics(): Promise<Probe['graphics']> {
     const name = a.info?.description || MAKERS[vendor] || (vendor ? vendor[0]!.toUpperCase() + vendor.slice(1) : undefined);
     if (!a.features.has('shader-f16')) return { ok: false, name, why: 'The graphics card cannot compute with 16-bit numbers.' };
     if (a.limits.maxBufferSize < LARGEST_BUFFER || a.limits.maxStorageBufferBindingSize < LARGEST_BUFFER) return { ok: false, name, why: 'The graphics card cannot hold the model in one piece.' };
-    const device = await a.requestDevice({ requiredFeatures: ['shader-f16'], requiredLimits: { maxBufferSize: LARGEST_BUFFER, maxStorageBufferBindingSize: LARGEST_BUFFER } });
-    device.destroy();
+    const asked = a.requestDevice({ requiredFeatures: ['shader-f16'], requiredLimits: { maxBufferSize: LARGEST_BUFFER, maxStorageBufferBindingSize: LARGEST_BUFFER } });
+    // a device that arrives after the check gave up is closed all the same
+    asked.then((d) => d.destroy(), () => undefined);
+    await within(5_000, asked, late);
     return { ok: true, name };
   } catch (e) {
     return { ok: false, why: message(e) };

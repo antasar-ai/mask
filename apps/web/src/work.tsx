@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode } from 'react';
 import type { Progress } from './App.tsx';
-import { Bar, Confirm, en, Icon, mb, plural, Problem, Spinner, useTimeLeft } from './parts.tsx';
+import { Bar, canWake, Confirm, en, Icon, IN_PARTS, mb, plural, Problem, Spinner, Toggle, useTimeLeft, useWakeLock } from './parts.tsx';
 import type { Device } from './protocol.ts';
 
 type Task = { label: string; state: 'wait' | 'run' | 'ok'; detail?: string; bar?: { done: number; total: number }; now?: string };
@@ -26,25 +26,35 @@ function Tasks({ list, stopped }: { list: Task[]; stopped: boolean }) {
 /** What Cancel asks before it stops the work. */
 type Stop = { title: string; text: string; button: string };
 
+/** Keep the screen on is offered from this many files on, or when the work will take long: a short job needs no switch. */
+const MANY = 10;
+
+/** The switch for keeping the screen on: shared by both work screens, so a choice made while masking holds while saving. */
+type Awake = { files: number; awake: boolean; onAwake: (on: boolean) => void };
+
 /**
  * Title, the time left in large type, every step from the files to saving (the ones behind ticked, the one ahead
- * open), and Cancel, which asks first; after an error, the error and its ways out instead of Cancel.
+ * open), and Cancel, which asks first; after an error, the error and its ways out instead of Cancel. For large
+ * jobs, a switch that keeps the screen on, so the computer does not sleep halfway.
  */
-function Working({ title, left, error, tasks, actions, stop, onCancel }: { title: string; left: { text: string; long: boolean }; error?: string; tasks: Task[]; actions: ReactNode; stop: Stop; onCancel: () => void }) {
+function Working({ title, left, error, tasks, actions, stop, files, awake, onAwake, onCancel }: Awake & { title: string; left: { text: string; long: boolean }; error?: string; tasks: Task[]; actions: ReactNode; stop: Stop; onCancel: () => void }) {
   const [asking, setAsking] = useState(false);
+  const offer = canWake && (files > MANY || left.long);
+  useWakeLock(offer && awake && !error);
   return (
     <div className="page">
       <h1 tabIndex={-1}>{title}</h1>
       {!error && <p className={`left ${left.text ? '' : 'mute'}`}>{left.text ? left.text.replace(/^a/, 'A') : 'Estimating…'}</p>}
-      {!error && left.long && <p className="meta">Keep this tab open and your computer awake. A reload starts over.</p>}
+      {!error && left.long && <p className="meta">Keep this tab open{offer && awake ? '' : ' and your device awake'}. Reloading starts over. Tip for folders this large: {IN_PARTS}.</p>}
       <Tasks list={tasks} stopped={!!error} />
       {error ? (
         <Problem message={error} actions={actions} />
       ) : (
-        <div className="row">
+        <div className="row between">
           <button className="btn" onClick={() => setAsking(true)}>
             Cancel
           </button>
+          {offer && <Toggle label="Keep screen on" checked={awake} onChange={onAwake} />}
         </div>
       )}
       {asking && <Confirm title={stop.title} text={stop.text} yes={stop.button} no="Keep going" onYes={onCancel} onClose={() => setAsking(false)} />}
@@ -55,10 +65,10 @@ function Working({ title, left, error, tasks, actions, stop, onCancel }: { title
 /** The steps before the work on this screen: always done here. */
 const before = (files?: number): Task[] => [
   { label: 'Files selected', state: 'ok', detail: files ? plural(files, 'file', 'files') : undefined },
-  { label: 'Setup done', state: 'ok' },
+  { label: 'Configured', state: 'ok' },
 ];
 
-export function Scanning(p: { files: number; progress: Progress; model: boolean; device?: Device; cached: boolean; error?: string; onCancel: () => void; onRetry: () => void; onBack: () => void }) {
+export function Scanning(p: Awake & { progress: Progress; model: boolean; device?: Device; cached: boolean; error?: string; onCancel: () => void; onRetry: () => void; onBack: () => void }) {
   const { model: dl, prepare, read, detect } = p.progress;
   const readDone = !!read && read.done >= read.total;
   const modelDone = !!prepare || !!detect;
@@ -72,7 +82,7 @@ export function Scanning(p: { files: number; progress: Progress; model: boolean;
   const tasks = before(p.files);
   if (p.model)
     tasks.push({
-      label: p.cached ? 'Start the AI model' : 'Download the AI model',
+      label: p.cached ? 'Start local AI' : 'Download local AI',
       state: modelDone ? 'ok' : 'run',
       // the download ends before the model is ready: a full bar that keeps spinning would look stuck
       detail: modelDone || p.cached || !dl ? undefined : dl.done < dl.total ? `${mb(dl.done)} of ${mb(dl.total)}` : 'Starting',
@@ -80,15 +90,18 @@ export function Scanning(p: { files: number; progress: Progress; model: boolean;
     });
   tasks.push({ label: `Read ${plural(p.files, 'file', 'files')}`, state: readDone ? 'ok' : 'run', detail: read && !readDone ? `${Math.floor((100 * read.done) / read.total)} %` : undefined, bar: read && !readDone ? read : undefined, now: !readDone ? read?.detail : undefined });
   const finding = p.model && !!detect?.total;
-  tasks.push({ label: 'Find personal data', state: readDone && (!p.model || modelDone) ? 'run' : 'wait', detail: finding ? `${high.current} %` : undefined, bar: finding ? { done: high.current, total: 100 } : undefined });
-  tasks.push({ label: 'Check and save the copy', state: 'wait' });
+  tasks.push({ label: 'Detect personal data', state: readDone && (!p.model || modelDone) ? 'run' : 'wait', detail: finding ? `${high.current} %` : undefined, bar: finding ? { done: high.current, total: 100 } : undefined });
+  tasks.push({ label: 'Review and save', state: 'wait' });
   return (
     <Working
       title={p.error ? 'Masking stopped' : `Masking ${plural(p.files, 'file', 'files')}`}
       left={left}
       error={p.error}
       tasks={tasks}
-      stop={{ title: 'Stop masking?', text: 'What it found so far is lost. Your files stay as they are.', button: 'Stop masking' }}
+      files={p.files}
+      awake={p.awake}
+      onAwake={p.onAwake}
+      stop={{ title: 'Stop masking?', text: 'Scan progress will be lost. Original files are untouched.', button: 'Stop masking' }}
       onCancel={p.onCancel}
       actions={
         <>
@@ -104,7 +117,7 @@ export function Scanning(p: { files: number; progress: Progress; model: boolean;
   );
 }
 
-export function Saving(p: { progress: Progress; error?: string; folder: boolean; zipOk: boolean; onCancel: () => void; onRetry: () => void; onBack: () => void; onZip: () => void }) {
+export function Saving(p: Awake & { progress: Progress; error?: string; folder: boolean; zipOk: boolean; onCancel: () => void; onRetry: () => void; onBack: () => void; onZip: () => void }) {
   const w = p.progress.write;
   const left = useTimeLeft(w ? 'write' : undefined, w?.done ?? 0, w?.total ?? 0);
   const done = !!w && w.done >= w.total;
@@ -113,13 +126,16 @@ export function Saving(p: { progress: Progress; error?: string; folder: boolean;
       title={p.error ? 'Saving stopped' : 'Saving the masked copy'}
       left={left}
       error={p.error}
+      files={w?.total ?? p.files}
+      awake={p.awake}
+      onAwake={p.onAwake}
       tasks={[
         ...before(),
-        { label: 'Personal data found', state: 'ok' },
-        { label: 'Result checked', state: 'ok' },
-        { label: 'Save and check every file', state: done ? 'ok' : 'run', detail: w ? `${en(w.done)} of ${en(w.total)}` : undefined, bar: { done: w?.done ?? 0, total: w?.total ?? 1 }, now: done ? undefined : w?.detail },
+        { label: 'Personal data detected', state: 'ok' },
+        { label: 'Reviewed', state: 'ok' },
+        { label: 'Write and verify files', state: done ? 'ok' : 'run', detail: w ? `${en(w.done)} of ${en(w.total)}` : undefined, bar: { done: w?.done ?? 0, total: w?.total ?? 1 }, now: done ? undefined : w?.detail },
       ]}
-      stop={{ title: 'Stop saving?', text: 'Nothing is saved. Your files stay as they are, and you can save again.', button: 'Stop saving' }}
+      stop={{ title: 'Stop saving?', text: 'Partial output will be discarded. You can save again from the review screen.', button: 'Stop saving' }}
       onCancel={p.onCancel}
       actions={
         <>

@@ -5,7 +5,8 @@ import { flushSync } from 'react-dom';
 import type { Entry, FileResult, Question } from '@antasar/mask-core';
 import { Done, type Saved } from './finish.tsx';
 import { next, type Flow, type FlowEvent } from './flow.ts';
-import { canPickFolder, Confirm, distinctFiles, download, isSystemFile, Mark, mb, Modal, Problem, suggestPassword, today, useFreeSpace, useToast, Wordmark, zipFits, type Key } from './parts.tsx';
+import { warmOffline } from './offline.ts';
+import { canPickFolder, Confirm, distinctFiles, download, IN_PARTS, isSystemFile, Mark, mb, Modal, Problem, suggestPassword, today, useFreeSpace, useOnline, useToast, Wordmark, zipFits, type Key } from './parts.tsx';
 import { picked } from './tree.tsx';
 import type { Added, Device, FromWorker, InputFile, Overview, Phase, Probe, Reply, Summary, ToWorker } from './protocol.ts';
 import { Restore } from './restore.tsx';
@@ -16,6 +17,9 @@ import { Paste } from './start.tsx';
 import { Saving, Scanning } from './work.tsx';
 
 declare const __VERSION__: string;
+const SOURCE = 'https://github.com/antasar-ai/mask';
+/** written by the build (licenses.ts): notices and every licence text the app ships */
+const LICENCES = `${import.meta.env.BASE_URL}licenses.txt`;
 
 /** Runs a change of screen as a view transition where the browser has them: the old screen fades into the new,
  * and the drop zone grows into the list of files. */
@@ -60,6 +64,10 @@ export interface Scan {
   version: number;
 }
 
+/** When the system check gets no answer: the processor, sizes unknown. Masking can start, and a model the browser
+ * has stored is still found when it loads. */
+const UNCHECKED: Probe = { cpu: { bytes: 0, cached: false, missing: false }, gpu: { bytes: 0, cached: false, missing: true }, graphics: { ok: false, why: 'The system check did not finish.' } };
+
 const STOPPED = 'Stopped';
 export const stopped = (e: unknown) => e instanceof Error && e.message === STOPPED;
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -68,6 +76,12 @@ export function App() {
   const [flow, send] = useReducer(next, { step: 'home' } as Flow);
   const dispatch = (e: FlowEvent) => (MOVES.has(e.type) ? transition(() => send(e)) : send(e));
   const { step } = flow;
+  /** The step as of the last render, for the worker's handlers, which outlive renders. */
+  const stepNow = useRef(step);
+  stepNow.current = step;
+  const online = useOnline();
+  /** Keep the screen on during long work; the switch on the work screens turns it off. */
+  const [awake, setAwake] = useState(true);
   const [all, setFiles] = useState<InputFile[]>([]);
   /** Files the user unticked in the set up: they stay out of the scan and the copy. */
   const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());
@@ -121,7 +135,10 @@ export function App() {
     setModel({ state: 'idle' });
     pending.current.clear();
     const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    /** Whether this worker ever answered: one that never did failed to load. */
+    let started = false;
     w.onmessage = (e: MessageEvent<FromWorker>) => {
+      started = true;
       const m = e.data;
       const p = m.id !== undefined && pending.current.get(m.id);
       if (p) {
@@ -133,11 +150,26 @@ export function App() {
     };
     w.onerror = (e) => {
       e.preventDefault();
-      dispatch(e.message ? { type: 'fail', message: e.message } : { type: 'crash', message: 'The page could not start. Reload it.' });
+      if (e.message) return dispatch({ type: 'fail', message: e.message });
+      // never answered: its code did not load (a new version of the site, or the connection dropped); a reload fetches it
+      if (!started) return dispatch({ type: 'crash', message: 'The page could not start. Reload it.' });
+      // stopped mid-way, most likely out of memory: a fresh worker takes over, so trying again works
+      const working = stepNow.current === 'scan' || stepNow.current === 'saving';
+      boot();
+      dispatch({ type: 'crash', message: working ? `The browser stopped the masking, most likely for lack of memory. Close other tabs and try again, or ${IN_PARTS}.` : 'The background process stopped. Try again.' });
     };
     worker.current = w;
-    // the computer does not change when the worker is replaced: one system check is enough
-    if (!probed.current) call({ type: 'probe' }).then((p) => ((probed.current = true), setProbe(p)), () => undefined);
+    // the computer does not change when the worker is replaced: one system check is enough. Without an answer in
+    // time, masking starts all the same: a check that hangs must not hold the Start button
+    if (!probed.current) {
+      const late = setTimeout(() => setProbe((p) => p ?? UNCHECKED), 20_000);
+      call({ type: 'probe' })
+        .then(
+          (p) => ((probed.current = true), setProbe(p)),
+          (e) => stopped(e) || setProbe((p) => p ?? UNCHECKED),
+        )
+        .finally(() => clearTimeout(late));
+    }
   };
   useEffect(() => {
     boot();
@@ -162,13 +194,18 @@ export function App() {
     addEventListener('drop', stay);
     return () => (removeEventListener('dragover', stay), removeEventListener('drop', stay));
   }, []);
-  const unsaved = ['review', 'saving'].includes(step) || (step === 'done' && !!saved?.restore && !saved.keySaved);
+  // a scan can run for hours: closing the tab by mistake would lose it
+  const unsaved = ['scan', 'review', 'saving'].includes(step) || (step === 'done' && !!saved?.restore && !saved.keySaved);
   useEffect(() => {
     if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     addEventListener('beforeunload', warn);
     return () => removeEventListener('beforeunload', warn);
   }, [unsaved]);
+
+  // past the home page the user means to mask: the app's remaining files go into the browser, for working offline
+  const begun = step !== 'home';
+  useEffect(() => void (begun && warmOffline()), [begun]);
 
   // ---- files and scan ------------------------------------------------------------------------------------------
   const device = runOn(settings, probe);
@@ -211,13 +248,17 @@ export function App() {
     );
   };
 
-  /** Deletes the stored AI model to free space; the worker that held it starts fresh and the check runs again. */
-  const removeModel = async () => {
+  /** Deletes the stored AI model to free space; the worker that held it starts fresh and the check runs again.
+   * After a save the worker stays: it holds the names for Restore while the tab is open, and the model goes with the tab. */
+  const removeModel = async (restart = true) => {
     await caches.delete('transformers-cache').catch(() => false);
-    probed.current = false;
-    boot();
+    if (restart) {
+      probed.current = false;
+      boot();
+    } else setProbe((p) => p && { ...p, cpu: { ...p.cpu, cached: false }, gpu: { ...p.gpu, cached: false } });
     showToast('AI model removed');
   };
+  const storedModel = probe ? (probe.cpu.cached ? probe.cpu.bytes : 0) + (probe.gpu.cached ? probe.gpu.bytes : 0) : 0;
 
   const startScan = async (basic = !useModel) => {
     showToast('');
@@ -383,10 +424,10 @@ export function App() {
   let screen: ReactNode = null;
   if (step === 'home' || step === 'setup' || step === 'paste')
     screen = <Setup ui={ui} home={step !== 'setup'} paste={step === 'paste' ? <Paste ui={ui} settings={settings} probe={probe} progress={progress} /> : undefined} files={all} unpicked={unpicked} ruled={ruled} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} model={model} progress={progress} previous={previous} setPrevious={setPrevious} error={error} onFiles={choose} onClear={clear} onModel={fetchModel} onRemoveModel={() => void removeModel()} onScan={() => (dispatch({ type: 'scan' }), void startScan())} />;
-  else if (step === 'scan') screen = <Scanning files={picked(all, unpicked, ruled).length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} onCancel={cancel} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
+  else if (step === 'scan') screen = <Scanning files={picked(all, unpicked, ruled).length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} awake={awake} onAwake={setAwake} onCancel={cancel} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
   else if (step === 'review' && scan) screen = <Review ui={ui} files={files} scan={scan} settings={settings} keep={keep} setKeep={setKeep} choice={choice} setChoice={setChoice} error={error} onDecide={decide} onAdd={addNames} onNames={showNames} onSave={save} />;
-  else if (step === 'saving') screen = <Saving progress={progress} error={flow.error} folder={!!dest.current} zipOk={!scan || zipFits(copySize(files, scan.skipped), free)} onCancel={cancel} onRetry={() => (dispatch({ type: 'retry' }), void write())} onBack={() => dispatch({ type: 'back' })} onZip={zipInstead} />;
-  else if (step === 'done' && saved) screen = <Done ui={ui} saved={saved} pictures={scan?.pictures ?? new Set()} error={error} onKeySaved={() => setSaved({ ...saved, keySaved: true })} onAgain={() => startOver()} />;
+  else if (step === 'saving') screen = <Saving files={files.length} progress={progress} error={flow.error} folder={!!dest.current} zipOk={!scan || zipFits(copySize(files, scan.skipped), free)} awake={awake} onAwake={setAwake} onCancel={cancel} onRetry={() => (dispatch({ type: 'retry' }), void write())} onBack={() => dispatch({ type: 'back' })} onZip={zipInstead} />;
+  else if (step === 'done' && saved) screen = <Done ui={ui} saved={saved} pictures={scan?.pictures ?? new Set()} error={error} storedModel={storedModel} onRemoveModel={() => void removeModel(false)} onKeySaved={() => setSaved({ ...saved, keySaved: true })} onAgain={() => startOver()} />;
   else if (step === 'restore') screen = <Restore ui={ui} session={!!scan || !!saved} error={error} />;
 
   const busy = step === 'scan' || step === 'saving';
@@ -397,13 +438,19 @@ export function App() {
           <Wordmark />
         </button>
         <nav className="row">
+          {!online && (
+            <span className="offline" role="status" title="No internet connection. Everything here runs on this device, so masking keeps working.">
+              <i aria-hidden="true" />
+              Offline
+            </span>
+          )}
           {!busy && step !== 'restore' && (
             <button className="link" onClick={() => dispatch({ type: 'restore' })}>
               Restore
             </button>
           )}
           <button className="link" onClick={() => setAbout(true)}>
-            About
+            How it works
           </button>
         </nav>
       </header>
@@ -412,23 +459,46 @@ export function App() {
         <Mark />
         <nav>
           <a href="https://antasar.com">antasar.com</a>
+          <a href={SOURCE}>Source code</a>
+          <a href={LICENCES}>Licences</a>
           <a href="https://antasar.com/legal">Imprint</a>
         </nav>
       </footer>
 
       {about && (
-        <Modal title="Your files stay on this computer" onClose={() => setAbout(false)}>
+        <Modal title="How Antasar Mask works" wide onClose={() => setAbout(false)}>
+          <strong>Privacy on your device</strong>
           <ul className="plain">
-            <li>Your files are read in this browser. No server receives them.</li>
-            <li>The page can connect to this site only.</li>
-            <li>The AI model downloads from this site once{device && probe?.[device].bytes ? ` (${mb(probe[device].bytes)})` : ''} and runs on this computer.</li>
-            <li>After that, it works offline.</li>
+            <li>Files are processed directly in your browser and never leave your device.</li>
+            <li>This page is locked down so it can only talk to itself, never to outside servers.</li>
+            <li>The AI model downloads once{device && probe?.[device].bytes ? ` (${mb(probe[device].bytes)})` : ''} and runs locally on your hardware.</li>
+            <li>After that first load, it works with the internet off. Try it: turn off Wi-Fi, then mask a folder.</li>
+          </ul>
+          <strong>What it handles</strong>
+          <ul className="plain">
+            <li>Word, Excel, PowerPoint, PDF, Outlook (.msg/.eml), CSV, Jira and Azure DevOps JSON, Markdown, XML, HTML, and ZIP archives.</li>
+            <li>Consistent replacements across every file in a folder, plus an optional local recovery key to restore real names in AI answers.</li>
+          </ul>
+          <strong>Limitations</strong>
+          <ul className="plain">
+            <li>Files over 512 MB, password-protected files, and macro-enabled Office files are excluded.</li>
+            <li>Scanned PDFs (page images without selectable text), standalone images, audio, and video are excluded.</li>
+            <li>Text inside embedded images (such as screenshots inside a Word document) is not scanned, though photo metadata is stripped.</li>
+            <li>Saving directly to a folder requires Chrome or Edge. Firefox and Safari download a ZIP instead.</li>
+          </ul>
+          <strong>Open source</strong>
+          <ul className="plain">
+            <li>Built on the bardsai EU PII model, Transformers.js, ONNX Runtime, PDFium, pdf-lib and React.</li>
+            <li>
+              <a href={SOURCE} target="_blank" rel="noreferrer">Source code</a> (Apache-2.0) ·{' '}
+              <a href={LICENCES} target="_blank" rel="noreferrer">Licences and notices</a>
+            </li>
           </ul>
           <p className="meta">Antasar Mask {__VERSION__}</p>
         </Modal>
       )}
       {copyBox && <CopyBox text={copyBox} onClose={() => setCopyBox('')} />}
-      {askOver && <Confirm title="Start over?" text="The recovery key is not downloaded yet. Without it, the real names can’t come back." yes="Start over" no="Go back" onYes={() => startOver(true)} onClose={() => setAskOver(false)} />}
+      {askOver && <Confirm title="Start over?" text="You haven’t downloaded the recovery key yet. Without it, real names can’t be restored." yes="Start over" no="Go back" onYes={() => startOver(true)} onClose={() => setAskOver(false)} />}
       <div className={`toast ${toast ? 'on' : ''}`} role="status">
         {toast?.text}
         {toast?.action && (
@@ -445,7 +515,7 @@ export function App() {
 function CopyBox({ text, onClose }: { text: string; onClose: () => void }) {
   return (
     <Modal title="Copy this text" onClose={onClose}>
-      <p className="meta">The browser blocked copying. Press Ctrl+C, or ⌘C on a Mac.</p>
+      <p className="meta">Clipboard access blocked. Copy manually with Ctrl+C (⌘C on Mac).</p>
       <textarea readOnly autoFocus value={text} rows={6} onFocus={(e) => e.target.select()} />
     </Modal>
   );

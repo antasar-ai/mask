@@ -1,46 +1,37 @@
 # Security
 
-antasar Mask masks personal data in a folder of project files, in the browser. This page says what it guarantees, what it
-does not, and how to report a problem.
+antasar Mask masks personal data in a folder of project files inside your browser. This page explains what it guarantees, what it does not, and how to report a problem.
 
 ## Your files stay on your computer
 
-- Files are read and written inside the browser tab. The page sends nothing about them anywhere: its
-  Content-Security-Policy allows network requests to its own site only (`connect-src 'self'`), and the only requests it
-  makes are for its own code, word lists and the AI model.
-- The AI model (309 MB) is downloaded once from the same site and kept in the browser's cache. It runs on the processor
-  through WebAssembly; no data goes to an AI service.
-- The page is cross-origin isolated (COOP `same-origin`, COEP `require-corp`) and may not be framed
-  (`frame-ancestors 'none'`). The headers are set in `apps/web/security.ts`, the same in development, preview and on
-  Cloudflare.
+- **No uploads.** Files are read and written inside the browser tab. The page's Content-Security-Policy restricts network requests to its own origin (`connect-src 'self'`), and it only fetches its own code, word lists and AI model.
+- **Local AI model.** The model is downloaded once from the same origin and cached in the browser. It runs on WebGPU (420 MB) where available and falls back to WebAssembly (309 MB). No data is sent to an AI service.
+- **Works offline.** Once the page and model are cached, you can disconnect from the network and still mask folders, and reload the page. A service worker ([`apps/web/src/sw.ts`](apps/web/src/sw.ts)) keeps the app's own files for this; it handles only the app's code, word lists and runtimes, never your files or the model.
+- **Isolated execution.** The page is cross-origin isolated (COOP `same-origin`, COEP `require-corp`) and cannot be framed (`frame-ancestors 'none'`). These headers are defined in [`apps/web/security.ts`](apps/web/security.ts) and applied in development, preview and production.
 
-## What is stored
+## What is stored locally
 
-- The restore file holds every real value next to its stand-in. With a password it is encrypted with AES-256-GCM; the
-  key comes from the password through PBKDF2-SHA256 with 600,000 iterations, a random 16-byte salt and a random 12-byte
-  IV. Without a password it is plain JSON: treat it like the original files.
-- The ZIP of masked files is written to the browser's private file storage (OPFS) while it is built, so its size is not
-  limited by memory. It holds only masked files. It stays there while the download reads it, and is deleted when you
-  choose new files, save again or start over. A ZIP left by a closed tab is deleted on the next visit, an hour after it
-  was made.
+- **App files and AI model.** Cache Storage holds the app's code, word lists and runtimes (about 20 MB, stored once you choose a folder) and the AI model. Neither contains any of your data. The model can be removed under Local AI, Details, or after a save.
+- **Restore file.** Maps every real value to its substitute. With a password, it is encrypted using AES-256-GCM (PBKDF2-SHA256 with 600,000 iterations, random 16-byte salt, random 12-byte IV). Without a password, it is plain JSON: treat it with the same care as the original files.
+- **Output ZIP.** Written to the browser's Origin Private File System (OPFS) while being built so large folders are not limited by RAM. It contains only masked files. It is deleted when you pick new files, save again or start over; if a tab is closed mid-session, any leftover ZIP is deleted on the next visit, one hour after creation.
 
-## What is checked
+## What is checked before output
 
-Every written file is checked three ways before you get it: the format opens and is well formed, masking it again changes
-nothing, and a raw search of its bytes, of the names of files inside it and of its path finds none of the real values. A
-part the raw search cannot open fails the check. In a PDF the raw search reads what is stored as plain text (document
-properties, bookmarks, form fields); the page text is compressed and is checked by reading the written PDF again. A file
-that fails a check is left out and listed with the reason.
+Every Office file part must match an explicit rule (rewrite, drop or recurse); any unknown part fails the file. Before any masked file is included in the output ZIP, it is reopened and verified three ways:
+
+1. **Valid format.** The written file opens and parses cleanly.
+2. **Idempotent masking.** Running the mask pass a second time changes nothing.
+3. **No raw leaks.** A raw search of the file's bytes, inner file names and path finds none of the original values. Any part the raw search cannot open fails the check. In PDFs, the raw search inspects plain-text structures (document properties, bookmarks, form fields), while compressed page text is verified by re-reading the written PDF.
+
+Any file that fails a check is left out of the ZIP and listed with the reason.
 
 ## What it cannot promise
 
-- Names the model and the rules do not recognise stay in the output. The check after the scan shows sample files side by
-  side; read them before you share the output.
-- Images, scanned PDFs, video and files over the size limit are left out, not masked.
-- Masking replaces names, companies, addresses, phone numbers, e-mail addresses and IDs. It does not remove what the
-  content itself reveals: a unique role, a project code name, a date that identifies someone.
+- **Missed names.** Names that neither the model nor the rules recognise stay in the output. Review the side-by-side sample files shown after scanning before sharing the output.
+- **Unsupported files.** Standalone images, scanned PDFs, audio, video, encrypted files, macro-enabled Office files and files over the size limit are skipped, not masked.
+- **Image contents.** Embedded images inside documents have their metadata (EXIF, XMP, PNG text) stripped, but what appears in the image itself is not inspected.
+- **Indirect identification.** Masking replaces names, companies, addresses, phone numbers, email addresses and IDs. It cannot remove facts that identify someone from context, such as a unique role, a project codename or a specific date.
 
 ## Reporting a problem
 
-Send a description and, if you can, a small file that shows it, with made-up data only, to the maintainers of this
-repository. Do not attach real personal data.
+Send a description and, if possible, a small reproduction file containing **made-up data only** to the maintainers of this repository. Never attach real personal data.

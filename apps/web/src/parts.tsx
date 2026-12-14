@@ -1,6 +1,6 @@
 // Small building blocks of the screens: icons, controls, notes, the folder summary, the file picker and choosing files.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Edit, FileResult } from '@antasar/mask-core';
 import { isMedia } from '@antasar/mask-core/media';
 import type { InputFile } from './protocol.ts';
@@ -386,14 +386,24 @@ export function StandIn({ text, group }: { text: string; group?: string }) {
   );
 }
 
-/** Text with its edits: the originals marked (before) or the stand-ins shown (after). */
+/** Inside the preview's slider: each edit holds the original and its stand-in on top of each other, as wide as the
+ * wider one, so the page lays out the same on both sides and the slider shows one or the other (see Check). */
+export const Split = createContext(false);
+
+/** Text with its edits: the originals marked (before) or the stand-ins shown (after), or both under the slider. */
 export function Marked({ text, edits, mode }: { text: string; edits: Edit[]; mode: 'before' | 'after' }) {
+  const split = useContext(Split);
   const out: ReactNode[] = [];
   let at = 0;
   edits.forEach((e, i) => {
     out.push(text.slice(at, e.start));
     out.push(
-      mode === 'before' ? (
+      split ? (
+        <span key={i} className="pair">
+          <mark data-g={e.group}>{text.slice(e.start, e.end)}</mark>
+          <StandIn text={e.text} group={e.group} />
+        </span>
+      ) : mode === 'before' ? (
         <mark key={i} data-g={e.group}>
           {text.slice(e.start, e.end)}
         </mark>
@@ -594,6 +604,52 @@ export function useFreeSpace(): number | undefined {
   return free;
 }
 
+/** Whether the browser can keep the screen on (Screen Wake Lock: Chrome, Edge, Safari, Firefox). */
+export const canWake = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+
+/** Keeps the screen on, so the computer does not go to sleep, while `on`. The browser lets go when the tab is
+ * hidden; it is taken again when the tab is back. A refusal (battery saver) changes nothing. */
+export function useWakeLock(on: boolean) {
+  useEffect(() => {
+    if (!on || !canWake) return;
+    let lock: WakeLockSentinel | undefined;
+    let asking = false;
+    let done = false;
+    const take = () => {
+      if (lock || asking || document.visibilityState !== 'visible') return;
+      asking = true;
+      navigator.wakeLock.request('screen').then(
+        (l) => {
+          asking = false;
+          if (done) return void l.release();
+          lock = l;
+          l.addEventListener('release', () => lock === l && (lock = undefined));
+        },
+        () => void (asking = false),
+      );
+    };
+    take();
+    document.addEventListener('visibilitychange', take);
+    return () => {
+      done = true;
+      document.removeEventListener('visibilitychange', take);
+      void lock?.release();
+    };
+  }, [on]);
+}
+
+/** Whether the browser has a network connection; it changes when Wi-Fi is turned off or on. */
+export function useOnline(): boolean {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(navigator.onLine);
+    addEventListener('online', on);
+    addEventListener('offline', on);
+    return () => (removeEventListener('online', on), removeEventListener('offline', on));
+  }, []);
+  return online;
+}
+
 /** Rows of a summary: what will happen, as a checkout lists it. */
 /** A summary: what each choice comes to, shown as the result (chips, an example, a tick), not as a list of settings. */
 export const Recap = ({ rows }: { rows: [string, ReactNode][] }) => (
@@ -681,13 +737,18 @@ export function explain(raw: string): { text: string; raw?: string } {
   const say = (text: string) => ({ text, raw: raw === text ? undefined : raw });
   if (/quota|no space|not enough space|disk.*full/i.test(raw)) return say('The browser has no space left to store this. Free some disk space, then try again.');
   if (/NotAllowedError|permission|not allowed|SecurityError/i.test(raw)) return say('The browser was not allowed to use that folder. Pick another folder, or download a ZIP instead.');
-  if (/Failed to fetch|NetworkError|network|load failed|ERR_/i.test(raw)) return say('The download stopped. Check your connection, then try again.');
+  if (/Failed to fetch|NetworkError|network|load failed|ERR_|Importing a module script failed/i.test(raw)) return say('The download stopped. Check your connection, then try again.');
   if (/Wrong password/i.test(raw)) return say('That password is wrong. Check for typos and try again.');
   if (/needs its password/i.test(raw)) return say('This recovery key is locked. Type its password.');
   if (/Not a restore file/i.test(raw)) return say('Not a recovery key. Those end in .antasar.');
-  if (/out of memory|allocation failed|Array buffer allocation/i.test(raw)) return say('The browser ran out of memory. Close other tabs, or mask fewer files at a time.');
+  if (/out of memory|allocation failed|Array buffer allocation|could not allocate/i.test(raw)) return say(`The browser ran out of memory. Close other tabs, or ${IN_PARTS}.`);
+  // a slip in the app's own code: the plain words first, the browser's underneath for a bug report
+  if (/is not (a function|defined|iterable)|Cannot read propert|undefined|null\b|Unexpected token|Maximum call stack|^(TypeError|RangeError|ReferenceError|SyntaxError)/i.test(raw)) return say('Something went wrong in this step. Try again, or reload the page if it keeps happening. Your original files are untouched.');
   return { text: raw };
 }
+
+/** The way through for a folder too large for one go, in the middle of a sentence. */
+export const IN_PARTS = 'mask the folder in parts and reuse the first part’s recovery key, so names stay the same';
 
 export function Problem({ message, actions, onClose }: { message: string; actions?: ReactNode; onClose?: () => void }) {
   const e = explain(message);
@@ -719,23 +780,23 @@ export function Secret({ value, onCopy }: { value: string; onCopy: () => void })
 
 /** Why a file is left out, as a short group name and as one line for its preview. */
 export const REASON: Record<string, [string, string]> = {
-  image: ['Pictures', 'What a picture shows cannot be checked, so it is left out.'],
-  video: ['Audio and video', 'Audio and video are left out.'],
-  unsupported: ['Types the app cannot read', 'The app cannot read this type of file, so it is left out.'],
-  'too-large': ['Larger than 512 MB', 'It is larger than 512 MB, so it is left out.'],
-  encrypted: ['Locked with a password', 'It is locked with a password, so it is left out.'],
-  macros: ['Office files with macros', 'Office files with macros are left out.'],
-  scanned: ['Scanned pages', 'Its text is a picture of a page, which the app cannot read, so it is left out.'],
-  'zip-password': ['ZIP files with a password', 'A ZIP file with a password is left out.'],
-  corrupt: ['Damaged files', 'The file is damaged, so it is left out.'],
-  unsafe: ['Could not be masked safely', 'It could not be masked safely, so it is left out.'],
-  error: ['Could not be read', 'It could not be read, so it is left out.'],
+  image: ['Images', 'Image files aren’t scanned. Excluded.'],
+  video: ['Audio & video', 'Media files aren’t scanned. Excluded.'],
+  unsupported: ['Unsupported format', 'Unsupported file format. Excluded.'],
+  'too-large': ['Over 512 MB', 'Exceeds 512 MB limit. Excluded.'],
+  encrypted: ['Password-protected', 'Password-protected file. Excluded.'],
+  macros: ['Macro-enabled Office files', 'Macro-enabled files aren’t supported. Excluded.'],
+  scanned: ['Scanned PDFs', 'Scanned PDF (no selectable text). Excluded.'],
+  'zip-password': ['Password-protected ZIPs', 'Password-protected ZIP. Excluded.'],
+  corrupt: ['Corrupted files', 'File is corrupted. Excluded.'],
+  unsafe: ['Failed verification', 'Failed post-mask leak check. Excluded.'],
+  error: ['Unreadable files', 'Couldn’t read file. Excluded.'],
 };
 
 /** The files left out, grouped by why, behind one line that says how many. A file that failed a check says what
  * failed: that can name a real value, so it is shown here, on this computer, and never in the list of changes.
  * With onSave, such a file can be saved anyway: the user reads what the check found and decides. */
-export function LeftOut({ list, onSave }: { list: FileResult[]; onSave?: (path: string) => void }) {
+export function LeftOut({ list, title, onSave }: { list: FileResult[]; title?: string; onSave?: (path: string) => void }) {
   if (!list.length) return null;
   const by = new Map<string, FileResult[]>();
   for (const f of list) by.set(f.reason ?? 'error', [...(by.get(f.reason ?? 'error') ?? []), f]);
@@ -743,7 +804,7 @@ export function LeftOut({ list, onSave }: { list: FileResult[]; onSave?: (path: 
     <details className="fold">
       <summary>
         <Icon name="ban" size={14} />
-        <span>{plural(list.length, 'file', 'files')} left out</span>
+        <span>{title ?? `${plural(list.length, 'file', 'files')} excluded`}</span>
         <Icon name="chevron" size={14} className="caret" />
       </summary>
       <div className="fold-body">
@@ -850,7 +911,7 @@ export function FilePicker({ files, value, onPick, skipped, pictures }: { files:
                     <FileIcon path={f} />
                     <span className="clip grow">{baseName(f)}</span>
                     {pictures.has(f) && <Icon name="image" size={14} />}
-                    {skipped.has(f) && <span className="meta">left out</span>}
+                    {skipped.has(f) && <span className="meta">excluded</span>}
                   </button>
                 </div>
               );
@@ -871,7 +932,7 @@ export function FilePicker({ files, value, onPick, skipped, pictures }: { files:
  * which asks "let this site view files?" instead of the input's "upload 18,000 files to this site?".
  * Other browsers use the input (webkitdirectory works in Chrome, Edge, Firefox and Safari).
  */
-export function PickButton({ folder, primary, label, onFiles }: { folder?: boolean; primary?: boolean; label: string; onFiles: (f: Promise<InputFile[]>) => void }) {
+export function PickButton({ folder, primary, label, onFiles, onCount }: { folder?: boolean; primary?: boolean; label: string; onFiles: (f: Promise<InputFile[]>) => void; onCount?: Count }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (folder) ref.current?.setAttribute('webkitdirectory', '');
@@ -885,7 +946,7 @@ export function PickButton({ folder, primary, label, onFiles }: { folder?: boole
     } catch {
       return; // cancelled
     }
-    onFiles(filesFromHandle(dir));
+    onFiles(filesFromHandle(dir, onCount));
   };
   return (
     <>
@@ -908,12 +969,24 @@ export function PickButton({ folder, primary, label, onFiles }: { folder?: boole
   );
 }
 
+/** Told how many files a folder being listed has so far: a large folder or a network drive takes a while. */
+export type Count = (n: number) => void;
+
+/** Calls count with the files found so far, a few times a second. */
+const counter = (out: unknown[], count?: Count) => {
+  let last = 0;
+  return () => {
+    if (count && Date.now() - last > 100) (last = Date.now()), count(out.length);
+  };
+};
+
 /** Every file below a folder chosen with the File System Access API, paths starting with the folder's name. */
-async function filesFromHandle(dir: FileSystemDirectoryHandle): Promise<InputFile[]> {
+async function filesFromHandle(dir: FileSystemDirectoryHandle, count?: Count): Promise<InputFile[]> {
   const out: InputFile[] = [];
+  const tell = counter(out, count);
   const walk = async (d: FileSystemDirectoryHandle, path: string): Promise<void> => {
     for await (const h of (d as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
-      if (h.kind === 'file') out.push({ path: path + h.name, file: await (h as FileSystemFileHandle).getFile() });
+      if (h.kind === 'file') out.push({ path: path + h.name, file: await (h as FileSystemFileHandle).getFile() }), tell();
       else await walk(h as FileSystemDirectoryHandle, `${path}${h.name}/`);
     }
   };
@@ -944,12 +1017,14 @@ export function distinctFiles(files: InputFile[]): InputFile[] {
 }
 
 /** Files and folders dropped on the page, with their paths. */
-export async function filesFromDrop(dt: DataTransfer): Promise<InputFile[]> {
+export async function filesFromDrop(dt: DataTransfer, count?: Count): Promise<InputFile[]> {
   const out: InputFile[] = [];
+  const tell = counter(out, count);
   const walk = async (entry: FileSystemEntry, path: string): Promise<void> => {
     if (entry.isFile) {
       const file = await new Promise<File>((res, rej) => (entry as FileSystemFileEntry).file(res, rej));
       out.push({ path: path + entry.name, file });
+      tell();
     } else if (entry.isDirectory) {
       const reader = (entry as FileSystemDirectoryEntry).createReader();
       for (;;) {
@@ -1011,9 +1086,9 @@ export type Key = { name: string; bytes: ArrayBuffer; password: string; state?: 
 
 /** One line on a key file, as the slot shows it under its name. */
 export function keyLine(k: Key): string {
-  if (k.state === 'ok') return `Made on ${new Date(k.created!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}. Ready.`;
-  if (k.state === 'locked') return 'Locked. Type its password.';
-  if (k.state === 'wrong') return 'Wrong password. Check for typos.';
-  if (k.state === 'invalid') return 'Not a recovery key. Those end in .antasar.';
+  if (k.state === 'ok') return `Created ${new Date(k.created!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}. Ready.`;
+  if (k.state === 'locked') return 'Password required.';
+  if (k.state === 'wrong') return 'Incorrect password.';
+  if (k.state === 'invalid') return 'Invalid file. Select a .antasar recovery key.';
   return 'Checking';
 }

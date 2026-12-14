@@ -75,16 +75,16 @@ export function Restore({ ui, session, error }: { ui: Ui; session: boolean; erro
   return (
     <div className="page">
       <h1 tabIndex={-1}>Restore real names</h1>
-      <p className="lead">Paste the AI’s answer. The real names come back, on this computer.</p>
+      <p className="lead">Swap replacements back to real names locally, in text or files.</p>
       {error}
       <section className="sect">
         <h2>
-          1. Recovery key. <span>Saved with your masked copy.</span>
+          1. Recovery key. <span>Select the .antasar key saved when you masked the files.</span>
         </h2>
-        <KeySlot ui={ui} value={key} onChange={(v) => (fresh(), setKey(v), setOut(null))} empty={session ? 'Not needed: you masked the files in this tab.' : 'A file ending in .antasar'} />
+        <KeySlot ui={ui} value={key} onChange={(v) => (fresh(), setKey(v), setOut(null))} empty={session ? 'Using this tab’s active key.' : 'Select your .antasar recovery key'} />
       </section>
       <section className={`sect ${ready ? '' : 'off'}`} aria-disabled={!ready}>
-        <h2>2. The AI’s answer</h2>
+        <h2>2. AI response</h2>
         <label className={`slot ${ready ? '' : 'off'}`}>
           {busy === 'file' ? (
             <span className="pg" data-tint={1}>
@@ -95,7 +95,7 @@ export function Restore({ ui, session, error }: { ui: Ui; session: boolean; erro
           )}
           <span className="slot-text">
             <strong>Choose a file</strong>
-            <span className="meta">Word, Excel, PowerPoint, text or email. You get a copy with the real names.</span>
+            <span className="meta">Word, Excel, PowerPoint, text, or email. Downloads a restored copy.</span>
           </span>
           <span className="btn sm">Choose</span>
           <input
@@ -122,7 +122,7 @@ export function Restore({ ui, session, error }: { ui: Ui; session: boolean; erro
           />
         </label>
         <div className="composer">
-          <textarea aria-label="Text with replacements" placeholder="Or paste the text here" disabled={!ready} value={text} onChange={(e) => (fresh(), setText(e.target.value), setOut(null))} />
+          <textarea aria-label="Text with replacements" placeholder="Or paste the AI response here" disabled={!ready} value={text} onChange={(e) => (fresh(), setText(e.target.value), setOut(null))} />
           <div className="composer-bar">
             <span className="meta" role="status">
               {!ready ? 'Choose the recovery key first.' : out ? (out.edits.length ? `${plural(out.edits.length, 'name', 'names')} restored.` : 'No replacements in this text.') : ''}
@@ -145,7 +145,7 @@ export function Restore({ ui, session, error }: { ui: Ui; session: boolean; erro
       </section>
       {out && (
         <div ref={result}>
-          <Result title="With the real names" text={out.text} edits={out.edits} onCopy={() => ui.copy(applied(out.text, out.edits))} />
+          <Result title="Restored text" text={out.text} edits={out.edits} onCopy={() => ui.copy(applied(out.text, out.edits))} />
         </div>
       )}
     </div>

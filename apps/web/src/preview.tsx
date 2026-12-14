@@ -39,7 +39,7 @@ export function Preview({ path, segments, mode, more }: { path: string; segments
       {hidden.length > 0 && (
         <details className="fold off-page">
           <summary>
-            <span>{plural(hidden.length, 'more change', 'more changes')} in document properties, comments and links</span>
+            <span>{plural(hidden.length, 'change', 'changes')} in metadata, comments &amp; links</span>
             <Icon name="chevron" size={14} className="caret" />
           </summary>
           <div className="fold-body">

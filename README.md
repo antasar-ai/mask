@@ -1,106 +1,82 @@
 # antasar Mask
 
-Masks names, companies, contact details and IDs in a folder of project files, in the browser. The output
-is a copy with the same folders and formats in which every real name has a consistent, realistic substitute,
-plus an optional restore file that puts the real names back into text written from the copy (an AI's answer,
-for example). Files never leave the computer: the page talks only to the site it was loaded from.
+Mask names, companies, contact details and IDs in a folder of project files, right in your browser, before sharing them with an AI.
 
-Concept and decisions: [docs/CONCEPT.md](docs/CONCEPT.md). What it guarantees and what not: [SECURITY.md](SECURITY.md).
+You get a copy with the same folder structure and file formats, where every real name has a consistent, realistic substitute, plus an optional restore file to put the real names back into an AI's answer.
 
-## What it reads
+Try it at [mask.antasar.com](https://mask.antasar.com) (no account, works offline once loaded). Security guarantees and limits: [SECURITY.md](SECURITY.md).
 
-| Format | Handler | Notes |
-|---|---|---|
-| Word, Excel, PowerPoint (.docx .xlsx .pptx) | `packages/core/src/formats/{docx,xlsx,pptx}.ts` | Every part has a rule: rewrite, drop or recurse; a part without a rule fails the file. Macro files are skipped. |
-| Outlook .msg, .eml | `packages/core/src/formats/msg/`, `eml.ts` | Headers, bodies (plain, HTML, RTF), attachments through the other handlers. Transport headers are dropped. |
-| PDF | `packages/pdf` (MuPDF, AGPL) | Text, metadata, annotations, form fields, bookmarks, embedded files. Left out of the enterprise build. |
-| CSV, JSON (Jira, Azure DevOps), XML, HTML, Markdown, text, ICS/VCF, ZIP | `packages/core/src/formats/` | Jira account IDs, `[~user]` mentions, DevOps identities and @mentions become `[id]` or the person's substitute. |
+## What the output looks like
 
-Not copied, and listed with the reason: pictures, audio and video; PDFs with a scanned page or an OCR layer
-over a page image (the image would still show the names); encrypted files; Office files with macros; system
-files (.DS_Store, Thumbs.db). Pictures inside documents are copied without their photo details (EXIF, XMP,
-PNG text: author, camera, place); what they show is not checked, and the done screen says so. SVG pictures
-are text and are masked.
+| Original | Masked |
+|---|---|
+| `Max Müller` | `[[Jonas Becker]]` |
+| `Helix GmbH` | `[[Corvana GmbH]]` |
+| `max.mueller@helix.de` | `[[person4711@corvana.example]]` |
+| `+49 89 123456-78` | `[[phone]]` |
+| `DE89 3704 0044 0532 0130 00` | `[[iban]]` |
 
-## How it decides
+Brackets mark every replacement so an AI knows what was masked and restore is exact. Removed numbers (`[[phone]]`, `[[iban]]`) do not come back on restore. Substitutes use a fresh random seed per job, so nobody can use the hosted tool to look up who a substitute stands for.
 
-1. **Scan:** patterns (email, phone, IBAN, IDs), table columns and mail headers that hold people, word lists of
-   first names and surnames, and candidates: capitalised words that are in no dictionary.
-2. **Classify:** the [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3)
-   (ModernBERT, int8, 309 MB, Apache 2.0) reads each file whole, up to 20 million characters of distinct text, then
-   every candidate in a few of its contexts. It runs on the graphics card (WebGPU, fp16, 420 MB) where the set up's
-   system check finds one usable, and on the processor (WebAssembly, int8) everywhere else: about 11,000 and
-   1,000 characters a second on a laptop. When the card fails or computes wrongly, the processor takes over.
-3. **Decide:** the model decides what is a name and a company; word lists only parse names, propose them and pick
-   substitutes. A name in running text is masked on the model's word, on a list or not ("Best," closing a mail is
-   no surname, "Kunde Brandt Logistik GmbH" is the company Brandt Logistik). Fixed formats (emails, phones, IBANs,
-   IDs), mail headers, person columns, author fields and a title before a name need no model. Once someone is
-   known, their surname is replaced wherever it reads as a name, also where it is a word ("Freund ist
-   informiert"): the model misses such a name on its own. Unsure names that occur often become questions (at most
-   20). With the AI model switched off, the app masks only known names that are no ordinary words, plus the
-   patterns, and says so.
-4. **Write:** every match of the register is replaced, in every file. Each written file is opened again: its own
-   check, a second masking pass that must change nothing, and a raw search of all its parts, the names of the files
-   inside it and its path. A part the raw search cannot open fails the check.
+## How it works
 
-Everything replaced in running text and table cells is marked, so an AI knows what was replaced, and putting it
-back is exact: names `[[Jonas Becker]]` (a genitive stays outside: `[[Becker]]s`), companies, streets, email
-addresses `[[person4711@maldorin.example]]`, host names `[[altrion-it.de]]`, initials `[[TK]]`, and removed details
-`[[phone]]`, `[[iban]]`, `[[id]]`. Rounded amounts are the real figure and stay unmarked, as do file names, mail
-headers, links and PDF text. The done screen has a short prompt to copy for the AI; restore removes the marks
-(`[[phone]]` goes back to `[phone]`: the number itself never comes back), and also finds stand-ins an AI wrote
-without them.
+1. **Scan.** Pattern rules (email, phone, IBAN, IDs), person columns, mail headers and name lists propose candidates.
+2. **Classify.** The [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3) (ModernBERT, Apache-2.0) reads each file and decides what is a person or company. It runs on WebGPU (fp16, 420 MB) where available and falls back to WebAssembly (int8, 309 MB). The model downloads once and is cached.
+3. **Ask.** Frequent names the model is unsure about become quick review questions (at most 20).
+4. **Write and verify.** Every match is replaced consistently across all files. Each written file is reopened and checked three ways: valid format, idempotent second pass, and a raw byte/path search for any leaked original value. Files that fail are left out and listed.
 
-Substitutes are drawn with a random seed per job, so the public tool cannot be used to confirm who a substitute
-stands for. A follow-up job that is given the earlier restore file reuses its seed and substitutes, placeholders
-(Person_004) included.
+Each run also writes a CSV report with the version, settings, review answers and per-file outcomes under their masked names. It contains no real names and no substitutes.
 
-The report (CSV) states the version and commit, whether the AI model ran, the settings, the answers given in the
-review, and each file's outcome under its masked name. It holds no real name and no substitute.
+## Nothing leaves your browser
 
-## Run it
+Files are read and written inside the browser tab. You can check every claim yourself:
+
+| Claim | How to check |
+|---|---|
+| Only talks to its own site | `curl -sI https://mask.antasar.com \| grep -i content-security` shows `connect-src 'self'`. Headers live in [`apps/web/security.ts`](apps/web/security.ts). |
+| Loads only app code, word lists and model | Open DevTools → Network during a run: requests go to `/assets/`, `/data/` and `/models/` only. |
+| Works offline | After the page and model load, disconnect from the network and run a folder. |
+| AI model runs locally | [`packages/model/src/pii-model.ts`](packages/model/src/pii-model.ts) sets `allowRemoteModels = false`. Runs on WebGPU or WebAssembly; no AI API is called. |
+| No server-side processing | The only server code is [`apps/web/worker/index.ts`](apps/web/worker/index.ts), which serves model files from storage and sees no user data. |
+| No tracking | No analytics, cookies or accounts. The browser stores only the cached app/model (Cache Storage) and the ZIP being built (Origin Private File System). |
+| Deployed build matches a commit | The footer and CSV report show the version and commit hash, e.g. `0.1.0+a96265d`. |
+
+You can also [run it yourself](#run-locally) and host the static build on your own server.
+
+## Supported formats
+
+- **Office:** Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`)
+- **Email:** Outlook (`.msg`), `.eml` (transport headers are dropped; attachments are masked too)
+- **PDF:** text, metadata, bookmarks, forms and attachments (via PDFium and pdf-lib)
+- **Data & text:** CSV, JSON (including Jira and Azure DevOps exports), XML, HTML, Markdown, plain text, ICS, VCF, ZIP
+
+**Skipped (and listed with the reason):** standalone images, audio and video, scanned PDFs, encrypted files, macro-enabled Office files, and system files. Embedded images inside documents keep their pixels unchecked, with photo metadata (EXIF, XMP, PNG text) stripped.
+
+## Run locally
+
+Requires Node 24 and pnpm.
 
 ```bash
 pnpm install
-scripts/get-model.sh          # 309 MB into models/ (git-ignored); --gpu adds the graphics card's 420 MB
+scripts/get-model.sh          # downloads 309 MB CPU model into models/; add --gpu for the 420 MB WebGPU version
 pnpm dev                      # http://localhost:5173
+pnpm build                    # static output in apps/web/dist
 ```
 
-## Checks
+To self-host, serve `apps/web/dist` with the headers from [`apps/web/security.ts`](apps/web/security.ts) and the model files under `/models/`. The cross-origin isolation headers (COOP/COEP) are required.
+
+## Tests
 
 ```bash
 pnpm test                     # unit tests
-pnpm bench --no-model         # generated project folder, masked and checked by an independent leak checker
-                              # (--max-leaks 0 --min-keep 1 fails on any leak or lost keep term, as CI does)
-pnpm bench --seed 7           # the same with the model (Node, CPU)
-pnpm e2e                      # the app in headless Chromium: folder in, ZIP out, leak check, names back
-node probes/model-eval.ts     # model and rules on labelled German and English sentences
-node probes/precision.ts      # the other error: words replaced or asked about that are not names
+pnpm bench --no-model         # masks a generated project folder and runs an independent leak checker
+pnpm e2e                      # full app in headless Chromium: folder in, ZIP out, leak check, restore
+node probes/model-eval.ts     # model and rules against labelled German and English sentences
+node probes/precision.ts      # checks for false positives (non-names replaced or asked about)
 ```
 
-`tools/fixtures` generates realistic project folders (Jira and DevOps exports, status reports, mails, contracts,
-slides, budgets) with every planted value recorded, and checks masked output against that record in every
-part of every file.
-
-## Hosting
-
-A static site at mask.antasar.com. On Cloudflare (`apps/web/wrangler.jsonc`): the built app as static assets, the
-model (over the 25 MiB asset limit) in R2, served by `apps/web/worker/index.ts`. The Worker runs for `/models/*`
-only; every other file gets the same security headers (CSP `connect-src 'self'`, cross-origin isolation, HSTS)
-from the `_headers` file the build writes from `apps/web/security.ts`. No workers.dev address, no preview links.
-Upload the model with `apps/web/scripts/upload-large.sh`, then `pnpm build` and `npx wrangler deploy` in `apps/web`.
-`npx wrangler dev --local` after `scripts/upload-large.sh --local` runs the same Worker on this computer.
-
-## PDF engine
-
-MuPDF (AGPL) stays: it removes text from content streams, which redaction needs, and passes the leak checker on
-generated and real PDFs. Checked alternatives: PDFium through EmbedPDF (MIT/Apache) claims redaction but removal
-from content streams is unverified; pdf.js with pdf-lib cannot remove text; open-redact-pdf is early. Apryse and
-Nutrient would work but are commercial. A permissive second engine can join behind a flag once it passes the same
-leak check. The enterprise build leaves PDF out, which keeps that build free of AGPL code.
+CI runs type checks, unit tests, the leak benchmark across six generated folders plus one 8× larger (any leak fails CI), and the browser e2e test. [`tools/fixtures`](tools/fixtures) generates the synthetic project folders (Jira/DevOps exports, status reports, emails, contracts, slides and budgets) with every planted value recorded.
 
 ## Licences
 
-Code: Apache-2.0, except `packages/pdf` (AGPL-3.0, because of MuPDF). Model: Apache-2.0. Word lists and their
-sources: [packages/core/data/SOURCES.md](packages/core/data/SOURCES.md); the surname list comes from Wiktionary
-(CC BY-SA 4.0) and needs a decision before the repository is made public.
+Code is licensed under [Apache-2.0](LICENSE). The AI model, libraries and word lists keep their own licences (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and [packages/core/data/SOURCES.md](packages/core/data/SOURCES.md)). Three word lists derived from Wiktionary are CC BY-SA 4.0. The build bundles every shipped licence into `licenses.txt`, linked from the app's footer.
