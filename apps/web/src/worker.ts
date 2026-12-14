@@ -14,14 +14,13 @@ import {
   type JobFile,
   type JobOptions,
   type LexiconFiles,
-  type NerModel,
   type RestoreData,
 } from '@antasar/mask-core';
 import { Zip, ZipPassThrough } from 'fflate';
 import { loadHandlers } from './handlers.ts';
 import { modelFiles, type ModelDtype } from '@antasar/mask-model/files';
 import type { PiiModel } from '@antasar/mask-model';
-import type { Added, Device, FromWorker, FromWriter, InputFile, KeyInput, ModelFiles, ModelUse, Probe, ToWorker, ToWriter, WriterStats } from './protocol.ts';
+import { NO_AI, type Added, type Device, type FromWorker, type FromWriter, type InputFile, type KeyInput, type ModelFiles, type ModelUse, type Probe, type ToWorker, type ToWriter, type WriterStats } from './protocol.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 const post = (m: FromWorker, transfer: Transferable[] = []) => self.postMessage(m, transfer);
@@ -322,14 +321,18 @@ function scan(files: InputFile[], options: Partial<JobOptions>, device: Device |
 
 async function scanOnce(files: InputFile[], options: Partial<JobOptions>, device: Device | undefined, previous?: KeyInput): Promise<Scanned> {
   await setup();
-  // the model loads while the files are read
+  // the model loads while the files are read. It decides every name and company: when it cannot download, start or
+  // run, the scan ends there (NO_AI), as soon as that is known
+  const noAi = (e: unknown) => new Error(NO_AI + message(e));
   const starting = device && loadModel(device);
-  starting?.catch(() => undefined);
+  let failed: { e: unknown } | undefined;
+  starting?.catch((e: unknown) => (failed = { e }));
   const j = new MaskJob(lexicon!, registry!, { ...options, ...(await previousJob(previous)) });
   const pictures: string[] = [];
   let last = 0;
   for (let i = 0; i < files.length; i++) {
     const f = files[i]!;
+    if (failed) throw noAi(failed.e);
     if (Date.now() - last > 100) (last = Date.now()), post({ type: 'progress', phase: 'read', done: i, total: files.length, detail: f.path });
     let bytes: Uint8Array | undefined;
     try {
@@ -341,28 +344,14 @@ async function scanOnce(files: InputFile[], options: Partial<JobOptions>, device
     }
   }
   post({ type: 'progress', phase: 'read', done: files.length, total: files.length });
-  // the model failing to load or to run is not the end of the scan: emails, phones, IBANs, IDs and own words are still masked
-  let ner: NerModel | undefined;
-  let modelError: string | undefined;
-  let loaded: Loaded | undefined;
-  try {
-    loaded = await starting;
-    ner = loaded?.ner;
-  } catch (e) {
-    modelError = message(e);
-  }
+  const loaded = await starting?.catch((e: unknown) => Promise.reject(noAi(e)));
+  const ner = loaded?.ner;
   const detect = (done: number, total: number) => post({ type: 'progress', phase: 'detect', done, total });
-  try {
-    await j.classify(ner, detect);
-  } catch (e) {
-    if (!ner) throw e;
-    (modelError = message(e)), (ner = undefined);
-    await j.classify(undefined, detect);
-  }
+  await j.classify(ner, detect).catch((e: unknown) => Promise.reject(ner ? noAi(e) : e));
   // the check and the save work on the scan that finished last
   job = j;
   inputs = new Map(files.map((f) => [f.path, f]));
-  return { usedModel: !!ner, modelError, device: ner ? loaded?.device : undefined, gpuError: loaded?.gpuError, pictures, job: j };
+  return { usedModel: !!ner, device: loaded?.device, gpuError: loaded?.gpuError, pictures, job: j };
 }
 
 /**

@@ -2400,6 +2400,44 @@ a.brand {
 .lone {
   padding-top: 48px;
 }
+/* a page that can't go on: the page stays in view, faded, and the message rises over its lower half */
+dialog.blocked {
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+  min-height: 50vh;
+  max-height: 85vh;
+  margin: 0;
+  padding: 40px 24px 32px;
+  overflow: auto;
+  box-shadow: 0 -1px 0 var(--fog-3);
+}
+dialog.blocked[open] {
+  display: block;
+  animation: sheet 0.45s var(--ease-out);
+}
+dialog.blocked::backdrop {
+  background: linear-gradient(to bottom, transparent 15%, color-mix(in srgb, var(--paper) 85%, transparent) 50%);
+  animation: fade-in 0.45s var(--ease-out);
+}
+.blocked-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: var(--col);
+  margin: 0 auto;
+}
+@keyframes sheet {
+  from {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
 .lone-list {
   margin: 0;
   padding-left: 20px;

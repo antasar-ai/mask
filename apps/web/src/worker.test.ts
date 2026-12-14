@@ -128,8 +128,9 @@ describe('job worker', () => {
     model.load = () => new Promise((resolve) => (late = resolve));
     const scanned = send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: {}, device: 'cpu' });
     await vi.advanceTimersByTimeAsync(90_000);
+    // masking does not go on without the model: the scan ends, and says why
     const r = await scanned;
-    expect(r.type === 'scanned' && r.modelError).toMatch(/did not start/);
+    expect(r.type === 'error' && r.message).toMatch(/^Local AI could not run\. .*did not start/);
     posts = [];
     late({ dispose, detect: async () => [[]] });
     await vi.advanceTimersByTimeAsync(10);
@@ -153,7 +154,14 @@ describe('job worker', () => {
     await boot();
     model.load = async (o) => Promise.reject(new Error(o.device === 'webgpu' ? 'The card has no memory left.' : 'model_quantized.onnx: 404'));
     const r = await send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: {}, device: 'gpu' });
-    expect(r.type === 'scanned' && r.modelError).toMatch(/no memory left[\s\S]*404/);
+    expect(r.type === 'error' && r.message).toMatch(/^Local AI could not run\. [\s\S]*no memory left[\s\S]*404/);
+  });
+
+  it('a model that fails while it reads ends the scan too', async () => {
+    await boot();
+    model.load = async () => ({ dispose: async () => undefined, detect: async () => Promise.reject(new Error('Array buffer allocation failed')) });
+    const r = await send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: {}, device: 'cpu' });
+    expect(r.type === 'error' && r.message).toBe('Local AI could not run. Array buffer allocation failed');
   });
 
   it('a set up that failed halfway is done again on the next scan', async () => {

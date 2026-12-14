@@ -73,12 +73,6 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
     <div className="page">
       <h1 tabIndex={-1}>{scan.overview.length ? 'Review before saving' : 'No personal data found'}</h1>
       {p.error}
-      {!scan.usedModel && (
-        <Note tone="watch">
-          Local AI couldn’t start, so names in prose may be missed. Spot-check a few files below.
-          {scan.modelError && <span className="meta block">{explain(scan.modelError).text}</span>}
-        </Note>
-      )}
       {scan.usedModel && scan.gpuError && <Note tone="watch">Switched from GPU to CPU. Same accuracy, slower speed.</Note>}
       <Numbers scan={scan} files={files.length - scan.skipped.length} onDetails={scan.overview.length ? showNames : undefined} />
       <NotChecked skipped={scan.skipped} pics={pics} drop={dropPics} setDrop={setDropPics} />

@@ -9,13 +9,14 @@ import { next, TRANSITIONS, type Flow, type FlowEvent } from './flow.ts';
 import { warmOffline } from './offline.ts';
 import { canPickFolder, Confirm, distinctFiles, download, IN_PARTS, isSystemFile, Mark, mb, Modal, Problem, suggestPassword, today, useFreeSpace, useOnline, useToast, Wordmark, zipFits, type Key } from './parts.tsx';
 import { picked } from './tree.tsx';
-import type { Added, Device, FromWorker, InputFile, Overview, Phase, Probe, Reply, Summary, ToWorker } from './protocol.ts';
+import { NO_AI, type Added, type Device, type FromWorker, type InputFile, type Overview, type Phase, type Probe, type Reply, type Summary, type ToWorker } from './protocol.ts';
 import { Restore } from './restore.tsx';
 import { copySize, Review, type CopyChoice, type Keep } from './review.tsx';
 import { DEFAULTS, jobOptions, runOn, skipRule, words, type Settings } from './settings.ts';
 import { Setup, type ModelState } from './setup.tsx';
 import { Saving, Scanning } from './work.tsx';
 import { HOME_TITLE, PAGES } from '../pages.ts';
+import { NoAi } from './fallback.tsx';
 
 declare const __VERSION__: string;
 const SOURCE = 'https://github.com/antasar-ai/mask';
@@ -51,7 +52,6 @@ export interface Scan {
   skipped: FileResult[];
   pictures: Set<string>;
   usedModel: boolean;
-  modelError?: string;
   /** Where the model ran, and why not on the graphics card when the processor took over. */
   device?: Device;
   gpuError?: string;
@@ -458,8 +458,10 @@ export function App() {
   // ---- screens -------------------------------------------------------------------------------------------------
   const error = flow.error ? <Problem message={flow.error} onClose={() => dispatch({ type: 'dismiss' })} /> : null;
   let screen: ReactNode = null;
-  if (step === 'home' || step === 'setup')
-    screen = <Setup ui={ui} home={step === 'home'} files={all} unpicked={unpicked} ruled={ruled} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} model={model} progress={progress} previous={previous} setPrevious={setPrevious} error={error} onFiles={choose} onClear={clear} onModel={fetchModel} onRemoveModel={() => void removeModel()} onScan={() => (dispatch({ type: 'scan' }), void startScan())} />;
+  const setup = (home: boolean, error: ReactNode) => <Setup ui={ui} home={home} files={all} unpicked={unpicked} ruled={ruled} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} model={model} progress={progress} previous={previous} setPrevious={setPrevious} error={error} onFiles={choose} onClear={clear} onModel={fetchModel} onRemoveModel={() => void removeModel()} onScan={() => (dispatch({ type: 'scan' }), void startScan())} />;
+  if (step === 'home' || step === 'setup') screen = setup(step === 'home', error);
+  // the set up the scan started from stays behind the message
+  else if (step === 'scan' && flow.error?.startsWith(NO_AI)) screen = <NoAi error={flow.error.slice(NO_AI.length)} behind={setup(false, null)} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
   else if (step === 'scan') screen = <Scanning files={picked(all, unpicked, ruled).length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} awake={awake} onAwake={setAwake} onCancel={cancel} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
   else if (step === 'review' && scan) screen = <Review ui={ui} files={files} scan={scan} settings={settings} keep={keep} setKeep={setKeep} choice={choice} setChoice={setChoice} error={error} onDecide={decide} onAdd={addNames} onNames={showNames} onSave={save} />;
   else if (step === 'saving') screen = <Saving files={files.length} progress={progress} error={flow.error} folder={!!dest.current} zipOk={!scan || zipFits(copySize(files, scan.skipped), free)} awake={awake} onAwake={setAwake} onCancel={cancel} onRetry={() => (dispatch({ type: 'retry' }), void write())} onBack={() => dispatch({ type: 'back' })} onZip={zipInstead} />;

@@ -32,7 +32,9 @@ export type Probe = { cpu: ModelFiles; gpu: ModelFiles; graphics: { ok: boolean;
 
 /** Whether a scan used the model, and where; when it could not load or run, why; when the graphics card failed and
  * the processor took over, why the card failed. */
-export type ModelUse = { usedModel: boolean; modelError?: string; device?: Device; gpuError?: string };
+export type ModelUse = { usedModel: boolean; device?: Device; gpuError?: string };
+/** How a scan's error starts when the AI model could not download, start or run: the app shows NoAi for it. */
+export const NO_AI = 'Local AI could not run. ';
 
 export type ToWorker = { id?: number } & (
   | { type: 'probe' }
