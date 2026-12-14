@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { Edit } from '@antasar/mask-core';
 import type { Progress, Ui } from './App.tsx';
 import { AddName, changed } from './review.tsx';
-import { applied, Bar, Icon, mb, Note, Result, Spinner, useReveal, type IconName } from './parts.tsx';
+import { applied, Bar, explain, Icon, mb, Note, Result, Spinner, useReveal, type IconName } from './parts.tsx';
 import type { FromWorker, Probe } from './protocol.ts';
 import { jobOptions, prompt, runOn, type Settings } from './settings.ts';
 
@@ -55,7 +55,7 @@ export function Explain() {
   return (
     <section className="sect explain">
       <h2>
-        What it does. <span>Swaps personal data for made-up data.</span>
+        Remove personal information. <span>Keep full context with realistic replacements you can restore later.</span>
       </h2>
       <div className={`compare ${x === null ? 'auto' : ''}`} style={x === null ? undefined : ({ '--x': `${x}%` } as React.CSSProperties)}>
         <div className="compare-body">
@@ -71,23 +71,26 @@ export function Explain() {
 
 /** Why it is safe to use, as the home mockup lists it. */
 const BENEFITS: [IconName, string, string][] = [
-  ['laptop', 'Runs on your computer', 'Your files never leave this device.'],
-  ['gift', 'Completely free', 'No account, no charge.'],
-  ['shield', 'Removes about 98% of personal data', 'Names, contacts, IDs, bank details and passwords.'],
-  ['files', 'More than 10 file formats', 'Word, Excel, PowerPoint, PDF, Outlook mails, CSV and more.'],
-  ['code', 'Open source', 'The code is public. Anyone can check it.'],
+  ['laptop', '100% on your device', 'Works in your browser with zero data uploads, even offline.'],
+  ['gift', 'Completely free', 'Free to use with no account, no limits, and no tracking.'],
+  ['sparkle', 'Latest on-device AI', 'Runs modern local PII models and pattern rules to catch names in context.'],
+  ['shield', 'Leading ~98% PII removal', 'Top-tier detection for names, companies, contacts, IBANs, IDs, and passwords.'],
+  ['files', 'Works for most file types', 'Word, Excel, PowerPoint, PDF, Outlook, CSV, Jira, and ZIP.'],
+  ['folder', 'Fast on large folders', 'Process entire project folders in one go, accelerated on your GPU.'],
+  ['key', 'Restore real names anytime', 'Optional local recovery key puts real names back into AI answers.'],
+  ['code', 'Open source', 'Public source code your IT and security team can inspect.'],
 ];
 
 export function Benefits() {
   return (
     <section className="sect">
       <h2>
-        How we protect your data. <span>Nothing leaves your computer.</span>
+        Private by architecture. <span>Nothing ever leaves your device, with zero uploads or tracking.</span>
       </h2>
       <ul className="benefits">
-        {BENEFITS.map(([icon, title, text], i) => (
+        {BENEFITS.map(([icon, title, text]) => (
           <li key={title}>
-            <span className="pict" data-tint={i + 1}>
+            <span className="pict" data-tint={5}>
               <Icon name={icon} size={20} />
             </span>
             <span>
@@ -137,9 +140,9 @@ export function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Set
   return (
     <section id="files" className="paste" aria-label="Text">
       <div className="composer">
-        <textarea autoFocus aria-label="Text to mask" placeholder="Paste an email, notes or a table" value={text} onChange={(e) => (setText(e.target.value), setOut(null))} />
+        <textarea autoFocus aria-label="Text to mask" placeholder="Paste an email, meeting notes, or table" value={text} onChange={(e) => (setText(e.target.value), setOut(null))} />
         <div className="composer-bar">
-          <span className="meta">{loading ? `Downloading the AI model: ${mb(dl.done)} of ${mb(dl.total)}` : device && probe && !probe[device].cached ? `The AI model downloads first (${mb(probe[device].bytes)}).` : ''}</span>
+          <span className="meta">{loading ? `Downloading the AI model: ${mb(dl.done)} of ${mb(dl.total)}` : device && probe && !probe[device].cached ? `First run downloads the local AI model (${mb(probe[device].bytes)}).` : ''}</span>
           <button className="btn pri" disabled={!text.trim() || !!busy} onClick={() => mask(names)}>
             {busy === 'mask' && <Spinner />}
             Mask text
@@ -149,17 +152,22 @@ export function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Set
       </div>
       {out && (
         <>
-          {!out.usedModel && <Note tone="watch">The AI model did not run, so names inside sentences can be missed. Read the result before you share it.</Note>}
+          {!out.usedModel && (
+            <Note tone="watch">
+              Local AI didn’t run, so names in prose may be missed. Spot-check before sharing.
+              {out.modelError && <span className="meta block">{explain(out.modelError).text}</span>}
+            </Note>
+          )}
           <div ref={result}>
-            <Result title={masked ? changed(out.overview) : 'Nothing to mask found'} text={out.text} edits={out.edits} mode={mode} onMode={setMode} onCopy={() => ui.copy(applied(out.text, out.edits))}>
+            <Result title={masked ? changed(out.overview) : 'No personal data found'} text={out.text} edits={out.edits} mode={mode} onMode={setMode} onCopy={() => ui.copy(applied(out.text, out.edits))}>
               <footer className="result-foot">
                 <AddName where="this text" disabled={!!busy} onAdd={async (t) => (await mask([...names, ...t]))?.added.slice(names.length) ?? []} />
                 {masked && (
                   <div className="row between">
-                    <span className="meta">Paste this sentence into the AI chat too, so it keeps the replacements.</span>
-                    <button className="btn sm" onClick={() => ui.copy(prompt(out.edits.some((e) => e.text.startsWith('[['))), 'Sentence copied')}>
+                    <span className="meta">Include this prompt in your AI chat so replacements stay restorable.</span>
+                    <button className="btn sm" onClick={() => ui.copy(prompt(out.edits.some((e) => e.text.startsWith('[['))), 'Prompt copied')}>
                       <Icon name="copy" size={14} />
-                      Copy sentence
+                      Copy AI prompt
                     </button>
                   </div>
                 )}
@@ -168,9 +176,9 @@ export function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Set
           </div>
           {masked && (
             <div className="composer">
-              <textarea aria-label="AI answer" placeholder="Paste the AI’s answer to restore the real names" value={answer} onChange={(e) => (setAnswer(e.target.value), setBack(null))} />
+              <textarea aria-label="AI response" placeholder="Paste the AI response to restore real names" value={answer} onChange={(e) => (setAnswer(e.target.value), setBack(null))} />
               <div className="composer-bar">
-                <span className="meta">Works while this tab stays open.</span>
+                <span className="meta">Active while this tab stays open.</span>
                 <button
                   className="btn pri"
                   disabled={!answer.trim() || !!busy}
@@ -188,7 +196,7 @@ export function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Set
           )}
           {back && (
             <div ref={restored}>
-              <Result title={back.edits.length ? 'With the real names' : 'No replacements in this answer'} text={back.text} edits={back.edits} onCopy={() => ui.copy(applied(back.text, back.edits))} />
+              <Result title={back.edits.length ? 'Restored text' : 'No masked names found in this response'} text={back.text} edits={back.edits} onCopy={() => ui.copy(applied(back.text, back.edits))} />
             </div>
           )}
         </>

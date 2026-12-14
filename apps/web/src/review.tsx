@@ -1,11 +1,12 @@
 // After the scan, one page: what was found, what could not be checked, a look at any file before and after, the
-// words the app is not sure about, more options (names, where the copy goes, the recovery key), and a summary.
+// words the app is not sure about, where the copy goes, more options (names, the recovery key), and a summary.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type MouseEvent, type PointerEvent, type ReactNode, type SetStateAction } from 'react';
 import type { Entry, PreviewSegment, Question } from '@antasar/mask-core';
 import type { Scan, Ui } from './App.tsx';
-import { baseName, canPickFolder, Confirm, en, FilePicker, Icon, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, StandIn, suggestPassword, Switch, today, Toggle, useFreeSpace, zipFits, type PictName } from './parts.tsx';
-import { NoPreview, Preview } from './preview.tsx';
+import { Boundary } from './fallback.tsx';
+import { canPickFolder, Choice, Confirm, en, explain, FilePicker, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, suggestPassword, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
+import { Empty, NoPreview, Preview } from './preview.tsx';
 import type { Added, InputFile, Overview } from './protocol.ts';
 import { shown, words, type Settings } from './settings.ts';
 
@@ -31,7 +32,7 @@ export const copySize = (files: InputFile[], skipped: { path: string }[]) => {
 };
 
 /** Why Firefox and Safari can't save this copy, and what helps. */
-export const tooBig = (bytes: number) => `${mb(bytes)} is too big for one download in this browser. Open it in Chrome or Edge to save into a folder, or choose fewer files.`;
+export const tooBig = (bytes: number) => `${mb(bytes)} exceeds this browser’s ZIP download limit. Use Chrome or Edge to save directly to a folder, or ${IN_PARTS}.`;
 
 export type Keep = { on: boolean; password: string };
 
@@ -70,36 +71,44 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
   const open = scan.questions.filter((q) => !scan.answers[q.key]).length;
   const found = scan.overview.reduce((n, r) => n + r.count, 0);
   const gone = scan.skipped.length + leaveOut.length;
-  const where = toFolder ? (parent ? `${parent.name} › masked-${today()}` : `New folder, masked-${today()}`) : 'ZIP file to download';
+  // no folder chosen above: the save button asks for one
+  const where = toFolder ? (parent ? `${parent.name} › masked-${today()}` : 'New folder') : 'ZIP file';
   return (
     <div className="page">
-      <h1 tabIndex={-1}>{scan.overview.length ? 'Check the result' : 'Nothing to mask found'}</h1>
+      <h1 tabIndex={-1}>{scan.overview.length ? 'Review before saving' : 'No personal data found'}</h1>
       {p.error}
-      {!scan.usedModel && <Note tone="watch">The AI model could not start, so names inside sentences can be missed. Look through a few files below.</Note>}
-      {scan.usedModel && scan.gpuError && <Note tone="watch">The graphics card failed, so the processor ran the AI model. Same result, but slower.</Note>}
+      {!scan.usedModel && (
+        <Note tone="watch">
+          Local AI couldn’t start, so names in prose may be missed. Spot-check a few files below.
+          {scan.modelError && <span className="meta block">{explain(scan.modelError).text}</span>}
+        </Note>
+      )}
+      {scan.usedModel && scan.gpuError && <Note tone="watch">Switched from GPU to CPU. Same accuracy, slower speed.</Note>}
       <Numbers scan={scan} files={files.length - scan.skipped.length} onDetails={scan.overview.length ? showNames : undefined} />
       <NotChecked skipped={scan.skipped} pics={pics} drop={dropPics} setDrop={setDropPics} />
       <Check {...p} version={names ? opened.current : scan.version} />
       {scan.questions.length > 0 && <Questions scan={scan} onAnswer={p.onDecide} />}
       <section className="sect">
+        <h2>Where to save</h2>
+        <div className="choices" role="radiogroup" aria-label="Where to save">
+          <Choice type="radio" name="save-to" pict={['zip', 4]} title="One ZIP file" text={zipOk ? undefined : `${mb(bytes)} is too big for one download.`} checked={!toFolder} disabled={!zipOk} onChange={() => choose({ folder: false })} />
+          <Choice type="radio" name="save-to" pict={['folder', 1]} title="Into a folder" text={!canPickFolder ? 'Needs Chrome or Edge.' : parent ? `${parent.name} › masked-${today()}` : undefined} checked={toFolder} disabled={!canPickFolder} onChange={() => choose({ folder: true })}>
+            <div className="choice-act">
+              <button type="button" className="btn sm" onClick={() => void pick()}>
+                <Icon name="folder" size={14} />
+                {parent ? 'Change folder' : 'Choose folder'}
+              </button>
+            </div>
+          </Choice>
+        </div>
+      </section>
+      <section className="sect">
         <h2>More options</h2>
         <div className="switches">
-          <Switch label="Mask more names" hint="Names the app missed. Each is masked in every file." checked={more} onChange={setMore}>
+          <Switch label="Add missed names" hint="Mask additional terms across all files." checked={more} onChange={setMore}>
             <AddName where="these files" onAdd={p.onAdd} />
           </Switch>
-          {canPickFolder && (
-            <Switch label="Save into a folder" hint={zipOk ? `A new folder, masked-${today()}, goes inside the folder you choose. Off: one ZIP file to download.` : `${mb(bytes)} is too big for one ZIP download, so it goes into a folder.`} checked={toFolder} disabled={!zipOk} onChange={(on) => choose({ folder: on })}>
-              <button type="button" className="slot" onClick={() => void pick()}>
-                <Pict name="folder" tint={1} />
-                <span className="slot-text">
-                  <strong>{parent ? parent.name : 'Choose a folder'}</strong>
-                  <span className="meta">{parent ? `masked-${today()} goes inside it` : 'Or choose it when you save'}</span>
-                </span>
-                <span className="btn sm">{parent ? 'Change' : 'Choose'}</span>
-              </button>
-            </Switch>
-          )}
-          <Switch label="Create a recovery key" hint="It brings the real names back into an AI answer. Without it, they can’t come back." checked={keep.on} onChange={(on) => p.setKeep({ ...keep, on })}>
+          <Switch label="Create recovery key" hint="Required to restore real names in AI responses later." checked={keep.on} onChange={(on) => p.setKeep({ ...keep, on })}>
             <label className="field">
               <span>Password for the key</span>
               <div className="row tight">
@@ -111,7 +120,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
                   <Icon name="retry" />
                 </button>
               </div>
-              <span className="meta">{keep.password ? 'Write it down. Without it, the key can’t be opened.' : 'Without a password, anyone with the key can read the real names.'}</span>
+              <span className="meta">{keep.password ? 'Save this password. The key can’t be unlocked without it.' : 'Unencrypted: anyone with this key file can see the real names.'}</span>
             </label>
           </Switch>
         </div>
@@ -125,18 +134,18 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
         </div>
         <Recap
           rows={[
-            ['Files', `${plural(out, 'file', 'files')} masked${gone ? `, ${en(gone)} left out` : ''}`],
+            ['Files', `${plural(out, 'file', 'files')} masked${gone ? `, ${en(gone)} excluded` : ''}`],
             ['Replaced', found ? plural(found, 'name or detail', 'names and details') : 'Nothing'],
             ...(scan.questions.length ? ([['Questions', open ? `${en(open)} open, masked if skipped` : <Ready>All answered</Ready>]] as [string, ReactNode][]) : []),
-            ['Saved to', where],
             ['Recovery key', keep.on ? <Ready>{keep.password ? 'With password' : 'Without password'}</Ready> : 'None'],
+            ['Saved to', where],
           ]}
         />
         {stuck && <Note tone="risk">{tooBig(bytes)}</Note>}
         <button className="btn pri big" disabled={!out || stuck} onClick={() => p.onSave(toFolder, parent, leaveOut)}>
           Save masked copy
         </button>
-        <p className="meta">Your original files stay as they are.</p>
+        <p className="meta">Original files are never modified.</p>
       </section>
       {names && <Names entries={scan.entries} settings={p.settings} onDecide={p.onDecide} onClose={() => setNames(false)} />}
       {leaving && <Confirm title="Change the setup?" text="Masking runs again. Your answers and added names on this page are lost." yes="Change setup" no="Stay here" onYes={() => p.ui.dispatch({ type: 'back' })} onClose={() => setLeaving(false)} />}
@@ -144,36 +153,65 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
   );
 }
 
-/** Pictograms for the kinds of data found. */
-const KIND_PICT: Record<string, PictName> = { people: 'person', emails: 'mail', phones: 'phone', companies: 'company', addresses: 'address', ids: 'bank', words: 'words' };
-
 function Numbers({ scan, files, onDetails }: { scan: Scan; files: number; onDetails?: () => void }) {
+  const total = scan.overview.reduce((n, r) => n + r.count, 0);
+  if (!total) return <p className="meta">In {plural(files, 'file', 'files')}.</p>;
   return (
     <section className="numbers" aria-label="Found">
-      {scan.overview.length > 0 && (
-        <ul>
-          {scan.overview.map((r) => (
+      <div className="numbers-total">
+        <strong className="hero num">{en(total)}</strong>
+        <span>{total === 1 ? 'personal detail to replace' : 'personal details to replace'}</span>
+        <span className="meta">In {plural(files, 'file', 'files')}</span>
+      </div>
+      <div className="numbers-split">
+        <Pie parts={scan.overview.map((r, i) => ({ key: r.kind, label: `${en(r.count)} ${kindName(r.kind, r.count)}`, value: r.count, slot: i }))} />
+        <ul className="legend">
+          {scan.overview.map((r, i) => (
             <li key={r.kind}>
-              <Pict name={KIND_PICT[r.kind] ?? 'person'} tint={0} />
-              <span>
-                <strong className="num">{en(r.count)}</strong>
-                <span className="meta block">{kindName(r.kind, r.count)}</span>
-              </span>
+              <i className="swatch" data-slot={slot(i)} aria-hidden="true" />
+              <strong className="num">{en(r.count)}</strong>
+              <span className="meta">{kindName(r.kind, r.count)}</span>
             </li>
           ))}
         </ul>
-      )}
-      <div className="row between">
-        <span className="meta">
-          In {plural(files, 'file', 'files')}. {scan.overview.length ? 'Each gets a replacement.' : ''}
-        </span>
-        {onDetails && (
-          <button className="link sm" onClick={onDetails}>
-            Details
-          </button>
-        )}
       </div>
+      {onDetails && (
+        <button className="link sm quiet numbers-more" onClick={onDetails}>
+          View all replacements
+        </button>
+      )}
     </section>
+  );
+}
+
+/** The slice colour for the n-th kind found: six hues that stay apart for colour-blind eyes, next to each other and
+ * round the circle, then grey. Checked with the dataviz palette validator on the light and the dark panel. */
+const slot = (i: number) => Math.min(i, 6);
+
+/** How the kinds found split the whole: one slice each, a hairline of the panel between them. */
+function Pie({ parts }: { parts: { key: string; label: string; value: number; slot: number }[] }) {
+  const total = parts.reduce((n, p) => n + p.value, 0);
+  const r = 48;
+  const at = (share: number) => {
+    const a = 2 * Math.PI * share - Math.PI / 2;
+    return `${(r + r * Math.cos(a)).toFixed(2)} ${(r + r * Math.sin(a)).toFixed(2)}`;
+  };
+  let done = 0;
+  return (
+    <svg className="pie" viewBox={`-1 -1 ${2 * r + 2} ${2 * r + 2}`} role="img" aria-label={parts.map((p) => p.label).join(', ')}>
+      {parts.map((p) => {
+        const from = done / total;
+        done += p.value;
+        const to = done / total;
+        const title = <title>{p.label}</title>;
+        if (parts.length === 1) return <circle key={p.key} cx={r} cy={r} r={r} data-slot={slot(p.slot)}>{title}</circle>;
+        return (
+          <path key={p.key} d={`M${r} ${r}L${at(from)}A${r} ${r} 0 ${to - from > 0.5 ? 1 : 0} 1 ${at(to)}Z`} data-slot={slot(p.slot)}>
+            {title}
+          </path>
+        );
+      })}
+    </svg>
   );
 }
 
@@ -183,28 +221,28 @@ function NotChecked({ skipped, pics, drop, setDrop }: { skipped: Scan['skipped']
   return (
     <section className="sect">
       <h2>
-        Not checked. <span>Check these before you share.</span>
+        {skipped.length > 0 && pics.length > 0 ? (
+          <>
+            Not scanned. <span>Excluded files and embedded images need a quick look.</span>
+          </>
+        ) : skipped.length > 0 ? (
+          <>
+            Excluded files. <span>Unsupported or skipped files stay out of the masked copy.</span>
+          </>
+        ) : (
+          <>
+            Unscanned images. <span>Text inside images is not masked. Check before sharing.</span>
+          </>
+        )}
       </h2>
       <div className="unchecked">
         {skipped.length > 0 && (
           <div className="unchecked-row">
             <Pict name="off" tint={0} />
             <div className="grow">
-              <strong>{plural(skipped.length, 'file', 'files')} left out</strong>
-              <span className="meta block">{skipped.length === 1 ? (REASON[skipped[0]!.reason ?? '']?.[1] ?? 'It could not be read, so it is left out.') : 'They are not in the copy. The list says why.'}</span>
-              <details className="fold">
-                <summary>
-                  <span>Show the files</span>
-                  <Icon name="chevron" size={14} className="caret" />
-                </summary>
-                <ul className="paths">
-                  {skipped.slice(0, 50).map((f) => (
-                    <li key={f.path}>
-                      {f.path} <span className="meta">{REASON[f.reason ?? '']?.[0] ?? ''}</span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
+              <strong>{plural(skipped.length, 'file', 'files')} excluded</strong>
+              <span className="meta block">{skipped.length === 1 ? (REASON[skipped[0]!.reason ?? '']?.[1] ?? 'Couldn’t read file. Excluded.') : 'Not included in the masked copy.'}</span>
+              <FewFiles list={skipped.map((f) => ({ path: f.path, why: REASON[f.reason ?? '']?.[0] }))} />
             </div>
           </div>
         )}
@@ -212,21 +250,36 @@ function NotChecked({ skipped, pics, drop, setDrop }: { skipped: Scan['skipped']
           <div className="unchecked-row">
             <Pict name="picture" tint={0} />
             <div className="grow">
-              <strong>Pictures inside {plural(pics.length, 'file', 'files')}</strong>
-              <span className="meta block">Nobody checked what they show, such as a scanned ID.</span>
-              <details className="fold">
-                <summary>
-                  <span>Show the files</span>
-                  <Icon name="chevron" size={14} className="caret" />
-                </summary>
-                <Paths list={pics} />
-              </details>
-              <Toggle label="Leave these files out of the copy" checked={drop} onChange={setDrop} />
+              <strong>Embedded images in {plural(pics.length, 'file', 'files')}</strong>
+              <span className="meta block">Image contents aren’t scanned (e.g. screenshots or scanned IDs).</span>
+              <FewFiles list={pics.map((path) => ({ path }))} />
+              <Toggle label="Exclude these files" checked={drop} onChange={setDrop} />
             </div>
           </div>
         )}
       </div>
     </section>
+  );
+}
+
+/** The first five files on view, the rest on request. */
+function FewFiles({ list }: { list: { path: string; why?: string }[] }) {
+  const [all, setAll] = useState(false);
+  return (
+    <>
+      <ul className="paths few">
+        {(all ? list : list.slice(0, 5)).map((f) => (
+          <li key={f.path}>
+            {f.path} {f.why && <span className="meta">{f.why}</span>}
+          </li>
+        ))}
+      </ul>
+      {list.length > 5 && (
+        <button type="button" className="link sm quiet" onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${en(list.length)}`}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -245,7 +298,8 @@ function Check({ ui, files, scan, settings, version }: Parameters<typeof Review>
   const skipped = useMemo(() => new Set(scan.skipped.map((f) => f.path)), [scan.skipped]);
   const [path, setPath] = useState(() => firstPreview(files.filter((f) => !skipped.has(f.path))) || paths[0]!);
   const [doc, setDoc] = useState<Doc | null>(null);
-  const [mode, setMode] = useState<'before' | 'after'>('after');
+  // where the slider stands, from 0 (all masked) to 1 (all original)
+  const [x, setX] = useState(0.5);
   // a long file shows its start; the rest opens on request
   const [whole, setWhole] = useState(false);
   const [long, setLong] = useState(false);
@@ -258,8 +312,35 @@ function Check({ ui, files, scan, settings, version }: Parameters<typeof Review>
     ui.call({ type: 'preview', path }).then((d) => live && setDoc(d), (e) => live && ui.fail(e));
     return () => void (live = false);
   }, [path, version]);
-  useLayoutEffect(() => setLong(!!body.current && body.current.scrollHeight > 400), [doc, mode]);
-  const before = mode === 'before';
+  useLayoutEffect(() => setLong(!!body.current && body.current.scrollHeight > 400), [doc]);
+  // only a file with changes gets the slider
+  const split = !!doc && doc.path === path && !skipped.has(path) && doc.segments.some((s) => s.edits.length > 0);
+  // each change knows where it sits, so the slider shows its original left of the line and its stand-in right of it
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || !split) return;
+    const measure = () => {
+      const b = el.getBoundingClientRect();
+      el.style.setProperty('--bw', `${b.width}px`);
+      for (const p of el.querySelectorAll<HTMLElement>('.pair')) {
+        const r = p.getBoundingClientRect();
+        p.style.setProperty('--l', `${r.left - b.left}px`);
+        p.style.setProperty('--w', `${r.width}px`);
+      }
+    };
+    measure();
+    const size = new ResizeObserver(measure);
+    size.observe(el);
+    // a sheet tab, a fold opened, a table scrolled sideways: the changes move
+    const change = new MutationObserver(measure);
+    change.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
+    el.addEventListener('scroll', measure, true);
+    return () => (size.disconnect(), change.disconnect(), el.removeEventListener('scroll', measure, true));
+  }, [doc, split]);
+  const drag = (e: PointerEvent<HTMLElement>) => {
+    const b = body.current!.getBoundingClientRect();
+    setX(Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)));
+  };
   return (
     <section className="sect">
       <h2>Preview</h2>
@@ -269,26 +350,38 @@ function Check({ ui, files, scan, settings, version }: Parameters<typeof Review>
           <button className="icon-btn" aria-label="Random file" title="Random file" onClick={() => setPath(paths[Math.floor(Math.random() * paths.length)]!)}>
             <Icon name="shuffle" />
           </button>
-          <button type="button" className={`btn sm peek ${before ? 'on' : ''}`} aria-pressed={before} onClick={() => setMode(before ? 'after' : 'before')}>
-            <Icon name="eye" size={14} />
-            Show original
-          </button>
         </div>
-        <div ref={body} className={`viewer-body ${long && !whole ? 'cut' : ''}`}>
-          {doc && doc.outPath !== doc.path && <p className="meta renamed">Saved as {baseName(doc.outPath)}</p>}
+        {/* the slider of the home page, on the file itself: the original left of the line, the masked copy right */}
+        {split && (
+          <div className="viewer-tags" aria-hidden="true">
+            <span>Original</span>
+            <span>Masked</span>
+          </div>
+        )}
+        <div ref={body} className={`viewer-body ${long && !whole ? 'cut' : ''} ${split ? 'split' : ''}`} style={split ? ({ '--sx': x } as React.CSSProperties) : undefined}>
           {skipped.has(path) ? (
             <NoPreview reason={scan.skipped.find((f) => f.path === path)?.reason} />
           ) : doc ? (
-            <Preview key={doc.path} path={doc.path} segments={doc.segments} mode={mode} more={doc.more} />
+            // a file the preview cannot draw stays one file: the page, the scan and the copy go on
+            <Boundary key={`${doc.path} ${version}`} fallback={() => <Empty icon="warn" line="This file’s preview can’t be shown. Its masked copy isn’t affected." />}>
+              <Split.Provider value={split}>
+                <Preview key={doc.path} path={doc.path} segments={doc.segments} mode="after" more={doc.more} />
+              </Split.Provider>
+            </Boundary>
           ) : (
             <div className="empty">
               <Spinner />
             </div>
           )}
+          {split && (
+            <div className="split-handle" onPointerDown={(e) => (e.currentTarget.setPointerCapture(e.pointerId), drag(e))} onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && drag(e)}>
+              <input type="range" className="sr-only" min={0} max={100} value={Math.round(x * 100)} aria-label="Slide between the original and the masked file" onChange={(e) => setX(+e.target.value / 100)} />
+            </div>
+          )}
         </div>
         {long && (
           <button type="button" className="link sm viewer-more" onClick={() => setWhole(!whole)}>
-            {whole ? 'Show less' : 'Show the whole file'}
+            {whole ? 'Show less' : 'Show full file'}
           </button>
         )}
       </div>
@@ -312,7 +405,7 @@ function Questions({ scan, onAnswer }: { scan: Scan; onAnswer: (key: string, d: 
   return (
     <section className="sect">
       <h2>
-        {plural(list.length, 'question', 'questions')}. <span>Skipped ones are masked.</span>
+        Confirm {plural(list.length, 'uncertain match', 'uncertain matches')}. <span>Decide what to mask or keep. Skipped items are masked.</span>
       </h2>
       {at < list.length ? (
         <>
@@ -326,7 +419,7 @@ function Questions({ scan, onAnswer }: { scan: Scan; onAnswer: (key: string, d: 
               {at + 1} of {list.length}
             </span>
             <button className="link sm" onClick={() => setAt(list.length)}>
-              Skip the rest
+              Mask remaining
             </button>
           </div>
         </>
@@ -351,7 +444,7 @@ function Ask({ q, out, onAnswer }: { q: Question; out: string; onAnswer: (d: 'ma
   const answer = (e: MouseEvent, d: 'mask' | 'keep') => e.detail <= 1 && Date.now() - shownAt.current > 400 && onAnswer(d);
   return (
     <div className={`ask ${out ? `out-${out}` : ''}`}>
-      <p className="ask-q">{q.kind === 'org' ? 'Is this a company?' : 'Is this a person’s name?'}</p>
+      <p className="ask-q">{q.kind === 'org' ? 'Mask as company?' : 'Mask as person?'}</p>
       <span className="term">{q.text}</span>
       {q.contexts.slice(0, 2).map((c, i) => (
         <blockquote key={i}>
@@ -365,10 +458,10 @@ function Ask({ q, out, onAnswer }: { q: Question; out: string; onAnswer: (d: 'ma
       </span>
       <div className="row">
         <button className="btn pri" autoFocus onClick={(e) => answer(e, 'mask')}>
-          Yes, mask it
+          Mask
         </button>
         <button className="btn" onClick={(e) => answer(e, 'keep')}>
-          No, keep it
+          Keep
         </button>
       </div>
     </div>
@@ -442,8 +535,8 @@ function Names({ entries, settings, onDecide, onClose }: { entries: Entry[] | nu
   const rows = (entries ?? []).filter((e) => !f || e.text.toLowerCase().includes(f) || e.substitute.toLowerCase().includes(f));
   const kind = { first: 'first name', last: 'surname', org: 'company' };
   return (
-    <Modal title="What gets replaced" wide onClose={onClose}>
-      <p className="meta">{entries ? `${plural(entries.length, 'name', 'names')}. Keep one, and it stays in every file.` : 'Loading the names'}</p>
+    <Modal title="All replacements" wide onClose={onClose}>
+      <p className="meta">{entries ? `${plural(entries.length, 'entry', 'entries')}. Toggle off to keep a term unchanged everywhere.` : 'Loading replacements'}</p>
       <label className="search">
         <Icon name="search" size={14} />
         <input type="search" aria-label="Find a name" placeholder="Find a name" value={filter} onChange={(e) => setFilter(e.target.value)} />
@@ -452,9 +545,9 @@ function Names({ entries, settings, onDecide, onClose }: { entries: Entry[] | nu
         <table>
           <thead>
             <tr>
-              <th>In your files</th>
-              <th>Becomes</th>
-              <th className="num">Times</th>
+              <th>Original</th>
+              <th>Replacement</th>
+              <th className="num">Mentions</th>
               <th />
             </tr>
           </thead>

@@ -1,9 +1,9 @@
 // Home and set up, one page: the files on top (a drop zone, then the chosen files), what the app does below it until
 // there is something to set up, then the AI model, the choices and a summary to start from.
 
-import { useState, type DragEvent, type ReactNode } from 'react';
+import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { Progress, Ui } from './App.tsx';
-import { about, Bar, canPickFolder, Choice, Cycle, en, Example, explain, filesFromDrop, Icon, mb, Modal, Note, PickButton, Pict, plural, Ready, Recap, Reveal, Spinner, Switch, Tags, useCycle, useFreeSpace, WordChips, zipFits, type IconName, type Key } from './parts.tsx';
+import { about, Bar, canPickFolder, Choice, Cycle, en, Example, explain, filesFromDrop, Icon, mb, Modal, Note, PickButton, Pict, plural, Ready, Recap, Reveal, Spinner, Switch, Tags, useCycle, useFreeSpace, useOnline, WordChips, zipFits, type IconName, type Key } from './parts.tsx';
 import type { MaskGroup } from '@antasar/mask-core';
 import type { Device, InputFile, Probe } from './protocol.ts';
 import { KeySlot } from './restore.tsx';
@@ -57,7 +57,7 @@ export function Setup(p: SetupProps) {
   const [details, setDetails] = useState(false);
   return (
     <div className="page">
-      <h1 tabIndex={-1}>{p.home ? 'Remove personal data from files before you share them' : 'Set up your masked copy'}</h1>
+      <h1 tabIndex={-1}>{p.home ? 'Anonymize project files on your device' : 'Configure masking'}</h1>
       {p.error}
       {p.paste ?? <FilesBox {...p} />}
       {p.home ? (
@@ -95,35 +95,56 @@ export function Setup(p: SetupProps) {
 
 function FilesBox({ files, unpicked, ruled, setUnpicked, onFiles, onClear }: SetupProps) {
   const [over, setOver] = useState(false);
+  // a folder being listed: how many files so far. Shown only when listing takes a moment, so a quick pick does not flash
+  const [listing, setListing] = useState<number>();
+  const run = useRef(0);
+  const take = (f: Promise<InputFile[]>) => {
+    const me = ++run.current;
+    const slow = setTimeout(() => run.current === me && setListing((n) => n ?? 0), 200);
+    const end = () => (clearTimeout(slow), run.current === me && setListing(undefined));
+    f.then(end, end);
+    onFiles(f);
+  };
+  const count = (n: number) => setListing(n);
   const drop = {
     onDragOver: (e: DragEvent) => (e.preventDefault(), setOver(true)),
     onDragLeave: () => setOver(false),
-    onDrop: (e: DragEvent) => (e.preventDefault(), setOver(false), onFiles(filesFromDrop(e.dataTransfer))),
+    onDrop: (e: DragEvent) => (e.preventDefault(), setOver(false), take(filesFromDrop(e.dataTransfer, count))),
   };
+  if (listing !== undefined)
+    return (
+      <div id="files" className="drop" aria-busy="true">
+        <Spinner />
+        <div className="drop-text" role="status">
+          <strong>Reading folder</strong>
+          <span className="meta block">{listing ? `${plural(listing, 'file', 'files')} found so far` : 'Listing files'}</span>
+        </div>
+      </div>
+    );
   if (!files.length)
     return (
       <div id="files" className={`drop ${over ? 'over' : ''}`} {...drop}>
         <div className="drop-text">
-          <strong>Drop a folder or files here</strong>
-          <span className="meta block">Word, Excel, PowerPoint, PDF, Outlook, CSV and more</span>
+          <strong>Select your files or folder</strong>
+          <span className="meta block">Word, Excel, PowerPoint, PDF, Outlook (.msg/.eml), CSV, Jira JSON</span>
         </div>
         <div className="row center">
-          <PickButton folder primary label="Choose folder" onFiles={onFiles} />
-          <PickButton label="Choose files" onFiles={onFiles} />
+          <PickButton folder primary label="Choose folder" onFiles={take} onCount={count} />
+          <PickButton label="Choose files" onFiles={take} />
         </div>
       </div>
     );
   const c = counts(files, unpicked, ruled);
-  const out = [c.cannot && `${en(c.cannot)} can’t be masked`, c.rule && `${en(c.rule)} left out by your rule`].filter(Boolean).join(', ');
+  const out = [c.cannot && `${en(c.cannot)} unsupported`, c.rule && `${en(c.rule)} excluded by rules`].filter(Boolean).join(', ');
   return (
     <section id="files" className={`files ${over ? 'over' : ''}`} aria-label="Files" {...drop}>
       <header className="row between">
         <div>
           <strong className="files-n">{plural(c.read, 'file', 'files')} selected</strong>
-          {out && <span className="meta block">{out}. They stay out of the copy.</span>}
+          {out && <span className="meta block">{out}. Not copied.</span>}
         </div>
         <button className="link sm" onClick={onClear}>
-          Choose other files
+          Change files
         </button>
       </header>
       <FileTree files={files} unpicked={unpicked} ruled={ruled} onChange={setUnpicked} />
@@ -131,8 +152,12 @@ function FilesBox({ files, unpicked, ruled, setUnpicked, onFiles, onClear }: Set
   );
 }
 
+/** Memory the browser reports (Chromium only, in GB, rounded down to 0.25 … 8). */
+const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+
 function ModelCard({ settings, probe, model, progress, onModel, onDetails }: SetupProps & { onDetails: () => void }) {
   const on = runOn(settings, probe);
+  const online = useOnline();
   const dl = progress.model;
   let tile: ReactNode = <Pict name="ai" tint={3} />;
   let title: string;
@@ -166,7 +191,8 @@ function ModelCard({ settings, probe, model, progress, onModel, onDetails }: Set
       </span>
     );
     title = 'The download stopped';
-    text = explain(model.error ?? '').text;
+    // the title already says it: no second "The download stopped." underneath
+    text = explain(model.error ?? '').text.replace(/^The download stopped\. /, '');
     action = (
       <button className="btn sm" onClick={onModel}>
         Try again
@@ -174,15 +200,22 @@ function ModelCard({ settings, probe, model, progress, onModel, onDetails }: Set
     );
   } else if (probe[on].cached) {
     tile = <Pict name="ready" tint={2} />;
-    title = 'AI model ready';
-    text = 'Finds more names. Runs on this computer, offline too.';
+    title = 'Local AI ready';
+    text = 'Detects names in running text. Runs on your device, offline too.';
     state = 'ok';
   } else {
-    const short = probe.free !== undefined && probe.free < probe[on].bytes * 1.1;
-    title = 'Find more names with the AI model';
-    text = short ? `Needs ${mb(probe[on].bytes)}. This browser has only ${mb(probe.free!)} free.` : `Finds names inside sentences. Free, ${mb(probe[on].bytes)}, runs on this computer.`;
+    const bytes = probe[on].bytes;
+    const short = probe.free !== undefined && bytes > 0 && probe.free < bytes * 1.1;
+    title = 'Download local AI model';
+    text = !online
+      ? 'You’re offline. Connect once to download it; after that it runs offline.'
+      : short
+        ? `Needs ${mb(bytes)}. This browser has only ${mb(probe.free!)} free.`
+        : on === 'cpu' && memory !== undefined && memory < 4
+          ? `This device reports ${memory} GB of memory. The model may not start here; masking then uses word lists alone.`
+          : `Detects names in running text. ${bytes ? `${mb(bytes)}, one-time` : 'One-time download'}, runs locally.`;
     action = (
-      <button className="btn pri sm" onClick={onModel}>
+      <button className="btn pri sm" disabled={!online} onClick={onModel}>
         Download
       </button>
     );
@@ -193,9 +226,7 @@ function ModelCard({ settings, probe, model, progress, onModel, onDetails }: Set
     <div className="model-fold" aria-live="polite">
       <Reveal open={!ready}>
         <section className="sect">
-          <h2>
-            Setup. <span>Once per computer.</span>
-          </h2>
+          <h2>Set up local AI</h2>
           <div className={`model ${state}`}>
             {tile}
             <div className="grow">
@@ -219,7 +250,7 @@ function ModelCard({ settings, probe, model, progress, onModel, onDetails }: Set
           <span className="ok-dot">
             <Icon name="check" size={14} />
           </span>
-          AI model ready on this computer.
+          Local AI ready (runs offline).
           <button className="link sm" onClick={onDetails}>
             Details
           </button>
@@ -239,13 +270,13 @@ function Remove({ settings, setSettings }: SetupProps) {
       <h2>What to remove</h2>
       {/* one tick per kind of data the masking tells apart */}
       <div className="choices">
-        <Choice small pict={['person', 1]} title="Names, emails and phone numbers" badge="Recommended" {...one('person')} />
-        <Choice small pict={['bank', 1]} title="IBANs, IDs and passwords" badge="Recommended" {...one('ids')} />
-        <Choice small pict={['company', 4]} title="Company names" {...one('org')} />
+        <Choice small pict={['person', 1]} title="People, emails & phones" badge="Recommended" {...one('person')} />
+        <Choice small pict={['bank', 1]} title="IBANs, IDs & passwords" badge="Recommended" {...one('ids')} />
+        <Choice small pict={['company', 4]} title="Companies" {...one('org')} />
         <Choice small pict={['address', 4]} title="Street addresses" {...one('address')} />
-        <Choice small pict={['amount', 2]} title="Round off amounts" {...one('amount')} />
-        <Choice small pict={['words', 3]} title="Hide certain words" checked={settings.hideOn} onChange={(on) => set({ hideOn: on })}>
-          <WordChips label="Words to hide" placeholder="Type a project or code name, then Enter" value={settings.hide} onChange={(hide) => set({ hide })} />
+        <Choice small pict={['amount', 2]} title="Round financial amounts" {...one('amount')} />
+        <Choice small pict={['words', 3]} title="Custom words to mask" checked={settings.hideOn} onChange={(on) => set({ hideOn: on })}>
+          <WordChips label="Words to hide" placeholder="Project or code name, then Enter" value={settings.hide} onChange={(hide) => set({ hide })} />
         </Choice>
       </div>
     </section>
@@ -265,7 +296,7 @@ function Replace({ settings, setSettings }: SetupProps) {
   const style = (v: Settings['style']) => () => setSettings((s) => ({ ...s, style: v }));
   return (
     <section className="sect">
-      <h2>Replace it with</h2>
+      <h2>How to replace</h2>
       <div className="choices">
         <Choice type="radio" name="style" pict={['realistic', 1]} title="Realistic names" text={<Cycle at={at}>{<Example was={was} now={shown(settings, kind, real)} />}</Cycle>} checked={settings.style === 'realistic'} onChange={style('realistic')} />
         <Choice type="radio" name="style" pict={['placeholder', 5]} title="Placeholders" text={<Cycle at={at}>{<Example was={was} now={ph} />}</Cycle>} checked={settings.style === 'placeholder'} onChange={style('placeholder')} />
@@ -281,19 +312,19 @@ function Options({ ui, files, ruled, settings, setSettings, previous, setPreviou
     <section className="sect">
       <h2>More options</h2>
       <div className="switches">
-        <Switch label="Mark replacements" hint="Wraps each replacement in [[ ]]. The AI keeps them as written, so the real names can come back." checked={settings.markStandIns} onChange={(on) => set({ markStandIns: on })} />
-        <Switch label="Skip certain words" hint="Words that stay as they are, such as a product name that looks like a person." checked={settings.keepOn} onChange={(on) => set({ keepOn: on })}>
-          <WordChips label="Words to skip" placeholder="Type a word, such as SAP or Jira, then Enter" value={settings.keep} onChange={(keep) => set({ keep })} />
+        <Switch label="Bracket replacements [[ ]]" hint="Wraps replacements in [[ ]] so AI preserves them for accurate restore." checked={settings.markStandIns} onChange={(on) => set({ markStandIns: on })} />
+        <Switch label="Keep specific words" hint="Never mask these terms, such as your own company name or product names like SAP or Jira." checked={settings.keepOn} onChange={(on) => set({ keepOn: on })}>
+          <WordChips label="Words to skip" placeholder="Your company name, SAP, Jira, then Enter" value={settings.keep} onChange={(keep) => set({ keep })} />
         </Switch>
-        <Switch label="Leave out files" hint="Pictures, videos and unreadable files always stay out. Add more by type, folder or name." checked={settings.skipOn} onChange={(on) => set({ skipOn: on })}>
+        <Switch label="Exclude files" hint="Skip by extension (.pdf), folder (Drafts/), or name. Media files are always excluded." checked={settings.skipOn} onChange={(on) => set({ skipOn: on })}>
           <WordChips label="Files to leave out" placeholder="Type .pdf, a folder such as Drafts/, or a name, then Enter" value={settings.skip} onChange={(skip) => set({ skip })} />
-          {files.length > 0 && words(settings.skip).length > 0 && <p className="meta">{ruled.size ? `${plural(ruled.size, 'file', 'files')} left out. See the list above.` : 'No file matches.'}</p>}
+          {files.length > 0 && words(settings.skip).length > 0 && <p className="meta">{ruled.size ? `${plural(ruled.size, 'file', 'files')} excluded. See the list above.` : 'No file matches.'}</p>}
         </Switch>
-        <Switch label="Leave out files with pictures" hint="Pictures aren’t checked, so a scanned ID would stay visible. Off: the files are masked and their pictures stay." checked={settings.dropPictures} onChange={(on) => set({ dropPictures: on })} />
-        <Switch label="I have masked these files before" hint="Add that run’s recovery key. The same people get the same replacements." checked={reuse} onChange={(on) => (setReuse(on), on || setPrevious(undefined))}>
-          <KeySlot ui={ui} value={previous} onChange={setPrevious} empty="The .antasar file from the earlier run" />
+        <Switch label="Exclude files with embedded images" hint="Text inside images isn’t masked (e.g. screenshots, scanned IDs). Off: images stay in the copy." checked={settings.dropPictures} onChange={(on) => set({ dropPictures: on })} />
+        <Switch label="Reuse previous recovery key" hint="Load an earlier .antasar key to keep replacements consistent across runs." checked={reuse} onChange={(on) => (setReuse(on), on || setPrevious(undefined))}>
+          <KeySlot ui={ui} value={previous} onChange={setPrevious} empty="The .antasar file from an earlier run" />
         </Switch>
-        <Switch label="Ask me about unsure words" hint="You decide on words the app is unsure about. Off: they are masked." checked={settings.careful} onChange={(on) => set({ careful: on })} />
+        <Switch label="Review uncertain matches" hint="Manually confirm edge cases. Off: masked automatically." checked={settings.careful} onChange={(on) => set({ careful: on })} />
       </div>
     </section>
   );
@@ -319,7 +350,7 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan }: 
   const bytes = read.reduce((n, f) => n + f.file.size, 0);
   const on = runOn(settings, probe);
   const fresh = on && probe && !probe[on].cached;
-  const ai = !probe ? 'Checking this computer' : !on ? 'Not on this site' : fresh ? `Downloads first, ${mb(probe[on].bytes)}` : <Ready>Ready</Ready>;
+  const ai = !probe ? 'Checking this computer' : !on ? 'Not on this site' : fresh ? (probe[on].bytes ? `Downloads first, ${mb(probe[on].bytes)}` : 'Downloads first') : <Ready>Ready</Ready>;
   const gone = removes(settings);
   // Firefox and Safari save only a ZIP: say before a scan of hours that this copy can't be saved here
   const stuck = read.length > 0 && !canPickFolder && !zipFits(bytes, useFreeSpace());
@@ -334,23 +365,23 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan }: 
             files.length ? (
               <>
                 {plural(c.read, 'file', 'files')}
-                {c.cannot + c.rule > 0 && `, ${en(c.cannot + c.rule)} left out`}
-                {settings.dropPictures && <span className="meta">Files with pictures left out</span>}
+                {c.cannot + c.rule > 0 && `, ${en(c.cannot + c.rule)} excluded`}
+                {settings.dropPictures && <span className="meta">Files with embedded images excluded</span>}
               </>
             ) : (
               'None yet'
             ),
           ],
-          ['Removes', gone.length ? <Tags list={gone} /> : 'Nothing'],
+          ['Masks', gone.length ? <Tags list={gone} /> : 'Nothing'],
           [
-            'Replaced by',
+            'Style',
             <>
               {settings.style === 'realistic' ? 'Realistic names' : 'Placeholders'}
               <Example was="Max Müller" now={settings.style === 'realistic' ? shown(settings, 'person', 'Jonas Becker') : 'Person_001'} />
             </>,
           ],
-          ['AI model', ai],
-          ...(read.length ? ([['Takes', `${about(secs).replace(/^a/, 'A')}${fresh ? ', after the download' : ''}`]] as [string, string][]) : []),
+          ['Local AI', ai],
+          ...(read.length ? ([['Est. time', `${about(secs).replace(/^a/, 'A')}${fresh ? ', after the download' : ''}`]] as [string, string][]) : []),
         ]}
       />
       {stuck && <Note tone="risk">{tooBig(bytes)}</Note>}
@@ -363,7 +394,7 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan }: 
           Choose files
         </button>
       )}
-      <p className="meta">Nothing leaves this computer.</p>
+      <p className="meta">Processed locally. Nothing is uploaded.</p>
     </section>
   );
 }
@@ -379,8 +410,8 @@ function ModelDetails({ settings, setSettings, probe, model, onRemoveModel, onCl
   // masking without the model misses too much: it runs on one or the other, never off
   const ways = (
     [
-      ['gpu', 'Graphics card', 'sparkle'],
-      ['cpu', 'Processor', 'laptop'],
+      ['gpu', 'GPU (faster)', 'sparkle'],
+      ['cpu', 'CPU', 'laptop'],
     ] as [Device, string, IconName][]
   ).filter(([v]) => v !== 'gpu' || gpu);
   return (
@@ -389,25 +420,25 @@ function ModelDetails({ settings, setSettings, probe, model, onRemoveModel, onCl
         <li>
           <Icon name="user" />
           <p>
-            <strong>Finds more names.</strong> People and companies inside sentences.
+            <strong>Catches names in prose.</strong> Detects people and companies inside sentences.
           </p>
         </li>
         <li>
           <Icon name="laptop" />
           <p>
-            <strong>Runs on this computer.</strong> In your browser. Nothing is uploaded.
+            <strong>100% on your device.</strong> Runs in your browser with zero uploads.
           </p>
         </li>
         <li>
           <Icon name="download" />
           <p>
-            <strong>Downloads once, {mb(size)}.</strong> Your browser keeps it, so it works offline.
+            <strong>One-time download{size ? ` (${mb(size)})` : ''}.</strong> Cached in your browser for offline use.
           </p>
         </li>
       </ul>
       {!none && ways.length > 1 && (
         <div className="field">
-          <span>Runs on</span>
+          <span>Hardware</span>
           <div className="choices" role="radiogroup" aria-label="Where the AI model runs">
             {ways.map(([v, title, icon]) => (
               <Choice key={v} small type="radio" name="runs-on" icon={icon} title={title} checked={on === v} onChange={() => setSettings((s) => ({ ...s, ai: true, device: v }))} />

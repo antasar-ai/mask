@@ -14,7 +14,6 @@
     "bench": "node tools/fixtures/src/bench.ts",
     "dev": "pnpm --filter @antasar/mask-web dev",
     "build": "pnpm --filter @antasar/mask-web build",
-    "build:enterprise": "pnpm --filter @antasar/mask-web build:enterprise",
     "e2e": "playwright test",
     "mutate:code": "stryker run"
   },

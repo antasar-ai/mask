@@ -104,7 +104,7 @@ export function FileTree({ files, unpicked, ruled = NONE, onChange }: { files: I
           <span className="clip">{d.name}</span>
         </button>
         {/* the top folder's count is the heading's: shown here only while some files are unticked */}
-        <span className="meta num">{!can.length ? (d.all.some((f) => ruled.has(f.path)) ? 'left out' : 'can’t be masked') : on < can.length ? `${en(on)} of ${en(can.length)}` : depth ? en(on) : ''}</span>
+        <span className="meta num">{!can.length ? (d.all.some((f) => ruled.has(f.path)) ? 'Excluded' : 'Unsupported') : on < can.length ? `${en(on)} of ${en(can.length)}` : depth ? en(on) : ''}</span>
       </div>,
     );
     if (!isOpen) return;
@@ -120,14 +120,14 @@ export function FileTree({ files, unpicked, ruled = NONE, onChange }: { files: I
             <FileIcon path={f.path} />
             <span className="clip">{f.path.slice(f.path.lastIndexOf('/') + 1)}</span>
           </span>
-          <span className="meta">{leftOut(f) ? 'can’t be masked' : rule ? 'left out' : ''}</span>
+          <span className="meta">{leftOut(f) ? 'Unsupported' : rule ? 'Excluded' : ''}</span>
         </label>,
       );
     }
     if (d.files.length > SHOWN) {
       rows.push(
         <div key={`${d.path}+more`} className="node more-files meta" style={{ '--d': depth + 1 } as CSSProperties}>
-          and {en(d.files.length - SHOWN)} more files: their folder’s tick covers them
+          +{en(d.files.length - SHOWN)} more files (controlled by folder checkbox)
         </div>,
       );
     }

@@ -152,7 +152,7 @@ const report = await leakCheck({ truth: join(corpus, 'ground-truth.json'), out, 
 writeFileSync(join(ROOT, `fixtures-out/bench-s${seed}-x${scale}.json`), JSON.stringify(report, null, 1));
 console.log('\n' + formatReport(report));
 
-// targets from docs/CONCEPT.md
+// pass/fail thresholds: --min-person, --max-leaks, --min-keep
 const minPerson = Number(arg('min-person', '0'));
 const person = report.byType.person?.recall ?? 1;
 const fails: string[] = [];

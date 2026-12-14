@@ -45,7 +45,6 @@ async function boot(fetchHook?: (url: string) => Response | undefined) {
     onmessage: undefined as unknown as (e: { data: ToWorker }) => Promise<void>,
   };
   vi.stubGlobal('self', self);
-  vi.stubGlobal('__EDITION__', 'enterprise');
   vi.stubGlobal('fetch', async (url: string) => {
     fetched.push(url);
     const hooked = fetchHook?.(url);
