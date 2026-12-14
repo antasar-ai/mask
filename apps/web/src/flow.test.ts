@@ -10,7 +10,6 @@ const EVENTS: FlowEvent[] = [
   { type: 'write' },
   { type: 'written' },
   { type: 'restore' },
-  { type: 'paste' },
   { type: 'how' },
   { type: 'back' },
   { type: 'cancel' },
@@ -64,10 +63,9 @@ describe('flow', () => {
     }
   });
 
-  it('Put names back and Paste text return where they were opened', () => {
+  it('Restore returns where it was opened', () => {
     for (const from of ['home', 'setup', 'review', 'done'] as const) {
       expect(go({ step: from }, { type: 'restore' }, { type: 'back' }).step).toBe(from);
-      expect(go({ step: from }, { type: 'paste' }, { type: 'restore' }, { type: 'back' }).step).toBe(from);
     }
   });
 

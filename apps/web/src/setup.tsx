@@ -49,32 +49,26 @@ export type SetupProps = {
   onModel: () => void;
   onRemoveModel: () => void;
   onScan: () => void;
-  /** Text instead of files: shown where the file box is. */
-  paste?: ReactNode;
 };
 
 export function Setup(p: SetupProps) {
   const [details, setDetails] = useState(false);
+  // text instead of files: it becomes one file, paste.txt, and takes the same way as any other
+  const [pasting, setPasting] = useState(false);
   return (
     <div className="page">
       <h1 tabIndex={-1}>{p.home ? 'Anonymize project files on your device' : 'Configure masking'}</h1>
       {p.error}
-      {p.paste ?? <FilesBox {...p} />}
+      {pasting && !p.files.length ? <PasteBox onFiles={p.onFiles} /> : <FilesBox {...p} />}
       {p.home ? (
         <>
           <nav className="row links">
             <button className="link" onClick={() => p.ui.dispatch({ type: 'configure' })}>
               Select later
             </button>
-            {p.paste ? (
-              <button className="link" onClick={() => p.ui.dispatch({ type: 'back' })}>
-                Select files
-              </button>
-            ) : (
-              <button className="link" onClick={() => p.ui.dispatch({ type: 'paste' })}>
-                Paste text
-              </button>
-            )}
+            <button className="link" onClick={() => setPasting(!pasting)}>
+              {pasting ? 'Select files' : 'Paste text'}
+            </button>
           </nav>
           <Explain onHow={() => p.ui.dispatch({ type: 'how' })} />
           <Benefits />
@@ -90,6 +84,22 @@ export function Setup(p: SetupProps) {
         </>
       )}
     </div>
+  );
+}
+
+function PasteBox({ onFiles }: Pick<SetupProps, 'onFiles'>) {
+  const [text, setText] = useState('');
+  return (
+    <section id="files" className="paste" aria-label="Text">
+      <div className="composer">
+        <textarea autoFocus aria-label="Text to mask" placeholder="Paste an email, meeting notes, or table" value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="composer-bar">
+          <button className="btn pri" disabled={!text.trim()} onClick={() => onFiles(Promise.resolve([{ path: 'paste.txt', file: new File([text], 'paste.txt', { type: 'text/plain' }) }]))}>
+            Continue
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }
 

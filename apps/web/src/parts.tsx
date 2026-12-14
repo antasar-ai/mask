@@ -433,24 +433,20 @@ export const Example = ({ was, now, group }: { was: string; now: ReactNode; grou
   </span>
 );
 
-/** Masked or restored text in a box: Before and After where both exist, and Copy. */
-export function Result({ title, text, edits, mode = 'after', onMode, onCopy, children }: { title: ReactNode; text: string; edits: Edit[]; mode?: 'before' | 'after'; onMode?: (m: 'before' | 'after') => void; onCopy: () => void; children?: ReactNode }) {
+/** Restored text in a box, with Copy. */
+export function Result({ title, text, edits, onCopy }: { title: ReactNode; text: string; edits: Edit[]; onCopy: () => void }) {
   return (
     <section className="result">
       <header>
         <strong>{title}</strong>
-        <div className="row tight">
-          {onMode && <Toggle label="Originals" checked={mode === 'before'} onChange={(on) => onMode(on ? 'before' : 'after')} />}
-          <button className="btn sm" onClick={onCopy}>
-            <Icon name="copy" size={14} />
-            Copy
-          </button>
-        </div>
+        <button className="btn sm" onClick={onCopy}>
+          <Icon name="copy" size={14} />
+          Copy
+        </button>
       </header>
       <div className="result-text">
-        <Marked text={text} edits={edits} mode={mode} />
+        <Marked text={text} edits={edits} mode="after" />
       </div>
-      {children}
     </section>
   );
 }
