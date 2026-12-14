@@ -6,8 +6,11 @@
 # characters a second on an M1 Pro, 11,500 in Chrome), and of 2,034 names and numbers 9 missing and 15 extra
 # (all-fp16: 10 and 15), person recall 81.0 (81.2). Int8 on the processor: 1,300 characters a second in Chrome.
 #
-# Usage: python3 -I scripts/make-gpu-model.py models/bardsai/eu-pii-anonimization-multilang-v3/onnx/model.onnx
-# Needs: pip install onnx onnxruntime
+# Only for a new build of the graphics card's model; everyone else gets the built files with `pnpm model`. After a
+# build, change GPU_FILE and the lines in MODEL_FILES (packages/model/src/files.ts) to the new files, then `pnpm ship`.
+# Usage (needs pip install onnx onnxruntime):
+#   curl -fLo model.onnx https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3/resolve/main/onnx/model.onnx
+#   python3 -I scripts/make-gpu-model.py model.onnx   (writes next to model.onnx)
 import os
 import sys
 

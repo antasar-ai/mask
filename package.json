@@ -12,10 +12,12 @@
     "test": "vitest run",
     "fixtures": "node tools/fixtures/src/generate.ts",
     "bench": "node tools/fixtures/src/bench.ts",
-    "dev": "pnpm --filter @antasar/mask-web dev",
+    "dev": "node scripts/model.ts get && pnpm --filter @antasar/mask-web dev",
     "build": "pnpm --filter @antasar/mask-web build",
     "e2e": "playwright test",
-    "mutate:code": "stryker run"
+    "mutate:code": "stryker run",
+    "model": "node scripts/model.ts get",
+    "ship": "node scripts/model.ts get && pnpm build && node scripts/model.ts upload && pnpm --filter @antasar/mask-web exec wrangler deploy"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
