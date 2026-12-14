@@ -2276,6 +2276,9 @@ button.slot {
   gap: 12px;
   padding: 12px 0 0;
 }
+.composer-bar > .btn {
+  margin-left: auto;
+}
 .result {
   background: var(--fog-1);
 }

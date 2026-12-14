@@ -94,7 +94,6 @@ function PasteBox({ onFiles }: Pick<SetupProps, 'onFiles'>) {
       <div className="composer">
         <textarea autoFocus aria-label="Text to mask" placeholder="Paste an email, meeting notes, or table" value={text} onChange={(e) => setText(e.target.value)} />
         <div className="composer-bar">
-          <span className="meta">Masked like a file named paste.txt.</span>
           <button className="btn pri" disabled={!text.trim()} onClick={() => onFiles(Promise.resolve([{ path: 'paste.txt', file: new File([text], 'paste.txt', { type: 'text/plain' }) }]))}>
             Continue
           </button>
