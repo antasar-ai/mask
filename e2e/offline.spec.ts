@@ -1,6 +1,6 @@
 // The service worker: once a folder was chosen, the app's files are in the browser, so with the network off the
 // page reloads, masks a folder and saves the copy, its workers and word lists included. And the page for an
-// address the site does not have. With ?ai=off, so this passes with and without models/.
+// address the site does not have, and How it works at its own. With ?ai=off, so this passes with and without models/.
 
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -38,6 +38,9 @@ test('with the network off, the page reloads, masks a folder and saves the copy'
   await page.getByRole('button', { name: 'Save masked copy' }).click();
   await expect(page.getByRole('heading', { name: 'Masked copy saved' })).toBeVisible({ timeout: 120_000 });
   expect((await zip).suggestedFilename()).toMatch(/^masked-.*\.zip$/);
+  // How it works opens at its own address offline too
+  await page.goto('/how-it-works');
+  await expect(page.getByRole('heading', { name: 'What happens to your files' })).toBeVisible();
   await context.setOffline(false);
 });
 
@@ -45,5 +48,20 @@ test('an address the site does not have shows the not-found page', async ({ page
   await page.goto('/404.html');
   await expect(page.getByRole('heading', { name: 'This page doesn’t exist' })).toBeVisible();
   await page.getByRole('link', { name: 'Open Antasar Mask' }).click();
+  await expect(page.getByRole('heading', { name: 'Anonymize project files on your device' })).toBeVisible();
+});
+
+test('How it works opens at its own address, from the link below the slider and typed in', async ({ page }) => {
+  await page.goto('/?ai=off');
+  await page.getByRole('button', { name: 'How it works and what to expect' }).click();
+  await expect(page.getByRole('heading', { name: 'What happens to your files' })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/how-it-works');
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Anonymize project files on your device' })).toBeVisible();
+
+  const res = await page.goto('/how-it-works');
+  expect(res?.status()).toBe(200);
+  await expect(page.getByRole('heading', { name: 'What happens to your files' })).toBeVisible();
+  await page.getByRole('button', { name: 'Mask files' }).click();
   await expect(page.getByRole('heading', { name: 'Anonymize project files on your device' })).toBeVisible();
 });

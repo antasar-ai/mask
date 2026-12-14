@@ -9,13 +9,15 @@
 
 export {};
 declare const self: ServiceWorkerGlobalScope;
-declare const __PRECACHE__: { version: string; shell: string[]; rest: string[] };
+declare const __PRECACHE__: { version: string; pages: string[]; shell: string[]; rest: string[] };
 
-const { version, shell, rest } = __PRECACHE__;
+const { version, pages, shell, rest } = __PRECACHE__;
 const CACHE = `app-${version}`;
 const BASE = new URL(self.registration.scope).pathname;
 /** Every file of the app by its path: '' is the page itself. */
 const FILES = new Set([...shell, ...rest].map((f) => BASE + f));
+/** The addresses the page itself answers: the site's own, and those of the app's screens (How it works). */
+const APP = new Set([BASE, `${BASE}index.html`, ...pages.map((p) => BASE + p)]);
 
 /** A copy any request can be answered with: a response that was redirected cannot answer a page load. */
 const plain = async (r: Response) => (r.redirected ? new Response(await r.blob(), { status: r.status, statusText: r.statusText, headers: r.headers }) : r);
@@ -60,8 +62,7 @@ async function page(req: Request, url: URL): Promise<Response> {
     return await fetch(req);
   } catch (error) {
     const c = await caches.open(CACHE);
-    const home = url.pathname === BASE || url.pathname === `${BASE}index.html`;
-    const kept = await c.match(home ? BASE : `${BASE}404.html`);
+    const kept = await c.match(APP.has(url.pathname) ? BASE : `${BASE}404.html`);
     if (kept) return kept;
     throw error;
   }

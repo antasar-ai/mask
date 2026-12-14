@@ -4,10 +4,11 @@
 //     ◀──────────back───────────┘ ◀─cancel/back─┘ ◀────back─────┘ ◀─cancel, back (after error)─┘
 //   cancel in scan stops the worker, so the scan is gone; cancel in saving stops between two files and keeps the scan.
 //   home, setup, review, done ─restore / paste─▶ restore / paste ─back─▶ where it came from
+//   home, setup ─how─▶ how (How it works) ─back─▶ where it came from
 //   fail: the step stays and shows the error; retry, back or dismiss lead out. crash: the worker is gone, steps that
 //   need its scan go to set up. reset (Start over): every step ─▶ home; undo returns to the step before it.
 
-export type Step = 'home' | 'setup' | 'scan' | 'review' | 'saving' | 'done' | 'restore' | 'paste';
+export type Step = 'home' | 'setup' | 'scan' | 'review' | 'saving' | 'done' | 'restore' | 'paste' | 'how';
 
 export type FlowEvent =
   | { type: 'files' }
@@ -19,6 +20,8 @@ export type FlowEvent =
   | { type: 'written' }
   | { type: 'restore' }
   | { type: 'paste' }
+  /** How it works: what happens to a project, linked from home and the set up. */
+  | { type: 'how' }
   | { type: 'back' }
   | { type: 'cancel' }
   | { type: 'retry' }
@@ -45,8 +48,8 @@ const aside = { restore: 'restore', paste: 'paste' } as const;
 
 /** Allowed moves between steps. An event a step does not list changes nothing. */
 export const TRANSITIONS: Record<Step, Partial<Record<FlowEvent['type'], Target>>> = {
-  home: { files: 'setup', configure: 'setup', ...aside },
-  setup: { files: 'setup', scan: 'scan', back: 'home', ...aside },
+  home: { files: 'setup', configure: 'setup', how: 'how', ...aside },
+  setup: { files: 'setup', scan: 'scan', back: 'home', how: 'how', ...aside },
   // the worker is busy: cancel stops it; only after an error do retry and back apply
   scan: { scanned: 'review', cancel: 'setup', retry: 'scan', back: (f) => (f.error ? 'setup' : 'scan') },
   review: { write: 'saving', back: 'setup', ...aside },
@@ -55,6 +58,7 @@ export const TRANSITIONS: Record<Step, Partial<Record<FlowEvent['type'], Target>
   restore: { back: (f) => f.from ?? 'home', paste: 'paste' },
   // text sits where the file box is on the home page: files or set up first lead on from there too
   paste: { back: (f) => f.from ?? 'home', restore: 'restore', files: 'setup', configure: 'setup' },
+  how: { back: (f) => f.from ?? 'home', restore: 'restore' },
 };
 
 /** Steps that need the worker's scan: when the worker is gone they cannot go on. */
@@ -79,5 +83,5 @@ export function next(f: Flow, e: FlowEvent): Flow {
   if (!t) return f;
   const step = typeof t === 'function' ? t(f) : t;
   const from = ORIGINS.includes(f.step) ? (f.step as Origin) : f.from;
-  return step === 'restore' || step === 'paste' ? { step, from } : { step };
+  return step === 'restore' || step === 'paste' || step === 'how' ? { step, from } : { step };
 }

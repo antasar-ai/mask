@@ -422,6 +422,9 @@ main {
 .link.sm {
   font-size: 13px;
 }
+.how-link {
+  align-self: flex-start;
+}
 .top .link,
 .link.back {
   text-decoration: none;
@@ -2471,4 +2474,62 @@ a.brand {
   .spin {
     animation: spin 1.6s linear infinite !important;
   }
+}
+
+/* ---- how it works: one drawing and one line per row ----------------------------------------------------------- */
+
+.how {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.how li {
+  display: grid;
+  grid-template-columns: 192px minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+.how p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.how-end {
+  margin-top: 48px;
+}
+@media (max-width: 560px) {
+  .how li {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+/* the drawings: flat greys, square corners, a shadow only where one card lies on another, red once */
+.ill {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: var(--font-sans);
+}
+.ill .cv { fill: var(--fog); }
+.ill .cd { fill: var(--paper); }
+.ill .cd.lift { filter: drop-shadow(0 6px 9px rgb(24 25 27 / 0.14)); }
+.ill .sk { fill: var(--ink); fill-opacity: 0.08; }
+.ill .gr { fill: #c9cbce; }
+.ill .well { fill: var(--fog); }
+.ill .rule { fill: var(--fog); }
+.ill .ink, .ill .av { fill: var(--ink); }
+.ill .av { fill: var(--ink-2); }
+.ill .blank, .ill .on { fill: var(--paper); }
+.ill text { fill: var(--ink); }
+.ill text.on { fill: var(--paper); }
+.ill .tag { fill: var(--mute); }
+.ill .red { fill: var(--signal); }
+.ill .ghost { fill: var(--paper); fill-opacity: 0.7; }
+.ill .box { fill: var(--paper); stroke: var(--ink-2); stroke-width: 2; }
+.ill .line, .ill .line-icon { fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ill .line-icon { stroke-width: 2; }
+@media (prefers-color-scheme: dark) {
+  .ill .gr { fill: var(--fog-3); }
 }
