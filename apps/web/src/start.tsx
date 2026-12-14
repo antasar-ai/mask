@@ -1,6 +1,7 @@
 // The home page below the drop zone: what the app does, in one mail before and after, and why it is safe.
 
 import { useState } from 'react';
+import type { Ui } from './App.tsx';
 import { Icon, type IconName } from './parts.tsx';
 
 /** The example: a file as a pictogram, grey lines for the ordinary text and chips for the personal data. */
@@ -31,8 +32,8 @@ const Chip = ({ bit, side }: { bit: Bit; side: 'before' | 'after' }) => (
   </span>
 );
 
-/** The file before and after under one slider: it sweeps by itself until it is dragged. */
-export function Explain() {
+/** The file before and after under one slider: it sweeps by itself until it is dragged. `onHow` adds the link to How it works below it. */
+export function Explain({ onHow }: { onHow?: () => void }) {
   const [x, setX] = useState<number | null>(null);
   const layer = (side: 'before' | 'after') => (
     <div className={`compare-layer ${side}`} aria-hidden={side === 'after' || undefined}>
@@ -59,6 +60,11 @@ export function Explain() {
         </div>
         <input type="range" min={0} max={100} value={x ?? 50} aria-label="Slide between the original and the masked file" onChange={(e) => setX(+e.target.value)} onPointerDown={(e) => setX(Math.round((100 * (e.clientX - e.currentTarget.getBoundingClientRect().left)) / e.currentTarget.offsetWidth))} />
       </div>
+      {onHow && (
+        <button className="link sm how-link" onClick={onHow}>
+          How it works and what to expect
+        </button>
+      )}
     </section>
   );
 }
@@ -95,5 +101,15 @@ export function Benefits() {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Back to where this page was opened from. */
+export function BackLink({ ui, label = 'Back' }: { ui: Ui; label?: string }) {
+  return (
+    <button className="link back" onClick={() => ui.dispatch({ type: 'back' })}>
+      <Icon name="back" size={14} />
+      {label}
+    </button>
   );
 }

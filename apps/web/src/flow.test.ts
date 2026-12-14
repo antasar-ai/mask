@@ -10,6 +10,7 @@ const EVENTS: FlowEvent[] = [
   { type: 'write' },
   { type: 'written' },
   { type: 'restore' },
+  { type: 'how' },
   { type: 'back' },
   { type: 'cancel' },
   { type: 'retry' },
@@ -66,6 +67,11 @@ describe('flow', () => {
     for (const from of ['home', 'setup', 'review', 'done'] as const) {
       expect(go({ step: from }, { type: 'restore' }, { type: 'back' }).step).toBe(from);
     }
+  });
+
+  it('How it works returns where it was opened', () => {
+    for (const from of ['home', 'setup'] as const) expect(go({ step: from }, { type: 'how' }, { type: 'back' }).step).toBe(from);
+    expect(go({ step: 'home' }, { type: 'how' }, { type: 'restore' }, { type: 'back' }).step).toBe('home');
   });
 
   it('Start over can be taken back', () => {
