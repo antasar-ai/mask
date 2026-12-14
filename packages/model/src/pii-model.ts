@@ -8,9 +8,7 @@
 
 import { AutoConfig, AutoModelForTokenClassification, AutoTokenizer, env, Tensor } from '@huggingface/transformers';
 import type { NerLabel, NerModel, NerSpan } from '@antasar/mask-core';
-import { GPU_FILE, GPU_PARTS, type ModelDtype } from './files.ts';
-
-export const MODEL_ID = 'bardsai/eu-pii-anonimization-multilang-v3';
+import { GPU_FILE, GPU_PARTS, MODEL_ID, type ModelDtype } from './files.ts';
 
 /** The model's types that the masker uses; the others (LOCATION, DATE_TIME, roles, amounts) still compete for a word. */
 const LABEL: Record<string, NerLabel> = {

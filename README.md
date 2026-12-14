@@ -2,9 +2,9 @@
 
 Mask names, companies, contact details and IDs in a folder of project files, right in your browser, before sharing them with an AI.
 
-You get a copy with the same folder structure and file formats, where every real name has a consistent, realistic substitute, plus an optional restore file to put the real names back into an AI's answer.
+You get a masked copy with the same folder structure and file formats, where every real name has a consistent, realistic substitute. You can also save an optional restore file to put the real names back into an AI's answer.
 
-Try it at [mask.antasar.com](https://mask.antasar.com) (no account, works offline once loaded). Security guarantees and limits: [SECURITY.md](SECURITY.md).
+Try it at [mask.antasar.com](https://mask.antasar.com) (no account required; works offline once loaded). For full security guarantees and limits, see [SECURITY.md](SECURITY.md).
 
 ## What the output looks like
 
@@ -16,20 +16,24 @@ Try it at [mask.antasar.com](https://mask.antasar.com) (no account, works offlin
 | `+49 89 123456-78` | `[[phone]]` |
 | `DE89 3704 0044 0532 0130 00` | `[[iban]]` |
 
-Brackets mark every replacement so an AI knows what was masked and restore is exact. Removed numbers (`[[phone]]`, `[[iban]]`) do not come back on restore. Substitutes use a fresh random seed per job, so nobody can use the hosted tool to look up who a substitute stands for.
+- **Brackets** mark every replacement so the AI knows what was masked and restore stays exact.
+- **Contact numbers** (`[[phone]]`, `[[iban]]`) are removed permanently and do not come back on restore.
+- **Fresh seed per job:** substitutes are randomised every run, so nobody can use the hosted tool to look up who a substitute stands for.
 
 ## How it works
 
-1. **Scan.** Patterns find only what has a fixed shape: email addresses (and the name in them), phone numbers, IBANs, IDs, logins and @mentions, streets with a house number.
-2. **Classify.** The [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3) (ModernBERT, Apache-2.0) reads every piece of text (running text, table cells with their column name, document properties, file names) and decides what is a person or a company. No word list or column rule decides a name. It runs on WebGPU (fp16, 420 MB) where available and falls back to WebAssembly (int8, 309 MB); it downloads once and is cached. When it can't download, start or run, nothing is masked: the app says why and what to try.
-3. **Replace.** A name that means nothing else (Okonkwo) is replaced wherever it stands. A name that is also a word or a place (Koch, Herbst) is replaced only where the model marked it. Initials (MK) are replaced for people the model is sure of, where they stand as initials.
-4. **Write and verify.** Every match is replaced consistently across all files. Each written file is reopened and checked three ways: valid format, idempotent second pass, and a raw byte/path search for any leaked original value. Files that fail are left out and listed.
+1. **Scan for fixed patterns.** Finds values with a fixed shape: email addresses (and the names inside them), phone numbers, IBANs, IDs, logins, `@mentions`, and street addresses with house numbers.
+2. **Detect people and companies locally.** The [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3) (ModernBERT, Apache-2.0) reads running text, table cells (with their column headers), document properties, and file names. No word list or column rule decides whether something is a name.
+3. **Replace consistently.** Every match gets the same substitute across all files. Unambiguous names (`Okonkwo`) are replaced everywhere; names that are also common words or places (`Koch`, `Herbst`) are replaced only where the model marks them; initials (`MK`) are replaced for high-confidence people where they stand as initials.
+4. **Verify before saving.** Each written file is reopened and checked three ways: it still opens cleanly, a second masking pass changes nothing, and a raw search of file contents and paths finds no leftover originals. Any file that fails is left out and listed.
 
-Each run also writes a CSV report with the version, settings, review decisions and per-file outcomes under their masked names. It contains no real names and no substitutes.
+**Local AI runtime:** The model runs in your browser on WebGPU (`fp16`, 420 MB) where available, or falls back to WebAssembly (`int8`, 309 MB). It downloads once and is cached. If it can't download, start, or run, nothing is masked: the app explains why and what to try.
+
+**Run report:** Each run also writes a CSV report with the version, settings, review decisions, and per-file outcomes under their masked names. It contains no real names and no substitutes.
 
 ## Nothing leaves your browser
 
-Files are read and written inside the browser tab. You can check every claim yourself:
+Files are read and written inside the browser tab. You can verify every claim yourself:
 
 | Claim | How to check |
 |---|---|
@@ -50,33 +54,43 @@ You can also [run it yourself](#run-locally) and host the static build on your o
 - **PDF:** text, metadata, bookmarks, forms and attachments (via PDFium and pdf-lib)
 - **Data & text:** CSV, JSON (including Jira and Azure DevOps exports), XML, HTML, Markdown, plain text, ICS, VCF, ZIP
 
-**Skipped (and listed with the reason):** standalone images, audio and video, scanned PDFs, encrypted files, macro-enabled Office files, and system files. Embedded images inside documents keep their pixels unchecked, with photo metadata (EXIF, XMP, PNG text) stripped.
+**Skipped (and listed with the reason):** standalone images, audio, video, scanned PDFs, encrypted files, macro-enabled Office files, and system files.
+
+**Embedded images:** images inside documents have their metadata (EXIF, XMP, PNG text) stripped, but their pixels are not inspected.
 
 ## Run locally
 
 Requires Node 24 and pnpm.
 
 ```bash
+git clone https://github.com/antasar-ai/mask && cd mask
 pnpm install
-scripts/get-model.sh          # downloads 309 MB CPU model into models/; add --gpu for the 420 MB WebGPU version
 pnpm dev                      # http://localhost:5173
-pnpm build                    # static output in apps/web/dist
 ```
 
-To self-host, serve `apps/web/dist` with the headers from [`apps/web/security.ts`](apps/web/security.ts) and the model files under `/models/`. The cross-origin isolation headers (COOP/COEP) are required.
+The first `pnpm dev` downloads the AI model (730 MB: both the WebGPU and the WebAssembly version) from mask.antasar.com into `models/` and checks every file against the checksums in [`packages/model/src/files.ts`](packages/model/src/files.ts). Later starts use that copy and work offline. `pnpm model` downloads it without starting the server.
+
+## Deploy
+
+The site runs on Cloudflare: the app as static assets, the model from the R2 bucket `antasar-mask-large` through [`apps/web/worker/index.ts`](apps/web/worker/index.ts). With wrangler logged in to the account (`pnpm --filter @antasar/mask-web exec wrangler login`):
+
+```bash
+pnpm ship                     # build, upload model files the bucket lacks, deploy to mask.antasar.com
+```
+
+To host it elsewhere, serve `apps/web/dist` (from `pnpm build`) with the headers from [`apps/web/security.ts`](apps/web/security.ts) and `models/` under `/models/`. The cross-origin isolation headers (COOP/COEP) are required.
 
 ## Tests
 
 ```bash
 pnpm test                     # unit tests
-pnpm bench --oracle           # masks a generated project folder and runs an independent leak checker (--oracle: a stand-in
-                              # that marks exactly the planted people and companies; without it, the real model in models/)
+pnpm bench --oracle           # leak check on generated project folders; without --oracle it uses the real model
 pnpm e2e                      # full app in headless Chromium: folder in, ZIP out, leak check, restore
 node probes/model-eval.ts     # the model against labelled German and English sentences
-node probes/precision.ts      # checks for false positives (non-names replaced or asked about)
+node probes/precision.ts      # false positives: non-names replaced or asked about
 ```
 
-CI runs type checks, unit tests, the leak benchmark with the oracle across six generated folders plus one 8× larger (any leak fails CI), and the browser e2e test. [`tools/fixtures`](tools/fixtures) generates the synthetic project folders (Jira/DevOps exports, status reports, emails, contracts, slides and budgets) with every planted value recorded.
+The oracle marks exactly the people and companies [`tools/fixtures`](tools/fixtures) planted, so the benchmark tests the masker without the model. CI runs type checks, unit tests, the oracle benchmark on seven generated folders (any leak fails) and the e2e test.
 
 ## Licences
 
