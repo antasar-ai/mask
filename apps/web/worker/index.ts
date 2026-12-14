@@ -1,8 +1,9 @@
-// Cloudflare Worker in front of the static app. The model is over the 25 MiB asset limit: it lives in R2
-// under models/; everything else is a static asset.
-// Every response gets the same security headers. Nothing here sees user files: they never leave the browser.
+// Cloudflare Worker for the model: it is over the 25 MiB asset limit and lives in R2 under models/. It runs for
+// /models/* only (wrangler.jsonc); every other file is a static asset with its headers from _headers, which costs
+// no Worker request. Every response here gets the same security headers. Nothing here sees user files: they never
+// leave the browser.
 
-import { SECURITY_HEADERS } from '../security.ts';
+import { HSTS, SECURITY_HEADERS } from '../security.ts';
 
 interface R2Range {
   offset?: number;
@@ -39,7 +40,7 @@ export default {
     const large = url.pathname.startsWith('/models/');
     const res = large ? await fromR2(env.LARGE, url.pathname.slice(1), request) : await env.ASSETS.fetch(request);
     const out = new Response(res.body, res);
-    for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
+    for (const [k, v] of Object.entries({ ...SECURITY_HEADERS, ...HSTS })) out.headers.set(k, v);
     return out;
   },
 };

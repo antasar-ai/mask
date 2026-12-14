@@ -39,7 +39,6 @@ export function spellings(s: string): string[] {
   return [...out];
 }
 
-/** Key for grouping: lowercase, umlauts folded, diacritics removed. */
 /**
  * A copy that does not share memory with the string it was cut from. V8 keeps the whole parent alive
  * behind a slice, and a regex match is a slice of its cell, the cell of its file: a word kept for the
@@ -52,6 +51,7 @@ export function own(s: string): string {
 /** Keys already made: the scan asks for the same few thousand words millions of times. */
 const KEYS = new Map<string, string>();
 
+/** Key for grouping: lowercase, umlauts folded, diacritics removed. */
 export function nameKey(s: string): string {
   let k = KEYS.get(s);
   if (k !== undefined) return k;
