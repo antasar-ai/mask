@@ -30,30 +30,14 @@ export class FileTally {
 }
 
 export type Source =
-  | 'field' // a cell under a person column, a JSON user field
-  | 'header' // mail From/To/Cc
-  | 'metadata'
-  | 'author'
-  | 'salutation'
-  | 'honorific'
-  | 'signature'
-  | 'name-shape' // known first name followed by a capitalised word
-  | 'email'
-  | 'mention'
-  | 'legal-form'
-  | 'org-field'
-  | 'domain'
-  | 'pattern'
-  | 'model'
-  | 'custom'
-  | 'candidate';
+  | 'model' // the model marked it, with its score
+  | 'email' // an address's local part: anna.berg@
+  | 'mention' // @anna.berg, [~anna.berg], a user ID
+  | 'domain' // a company's web or mail domain
+  | 'custom'; // typed or added by the user
 
-/** How strongly each source alone proves a name. */
-export const SOURCE_CONFIDENCE: Record<Source, number> = {
-  field: 0.95, header: 0.97, metadata: 0.9, author: 0.95, salutation: 0.9, honorific: 0.92, signature: 0.85,
-  'name-shape': 0.8, email: 0.85, mention: 0.85, 'legal-form': 0.95, 'org-field': 0.9, domain: 0.9, pattern: 0.99,
-  model: 0, custom: 1, candidate: 0,
-};
+/** How strongly each source alone proves a name; the model brings its own score. */
+export const SOURCE_CONFIDENCE: Record<Source, number> = { model: 0, email: 0.85, mention: 0.85, domain: 0.9, custom: 1 };
 
 export interface Context {
   text: string;
@@ -69,8 +53,10 @@ export interface NameToken {
   role: 'first' | 'last';
   /** First names: gender for the substitute. */
   gender?: 'm' | 'f' | 'u';
-  /** Also an ordinary word (Mark, Koch): replaced only where it reads as a name. */
+  /** Also an ordinary word (Mark, Koch): replaced only where it reads as a name, as written (never "please grant"). */
   ambiguous: boolean;
+  /** An ambiguous name the model marked in most places it stands capitalised: replaced in all of them. */
+  everywhere?: boolean;
   confidence: number;
   modelScore?: number;
   sources: Set<Source>;
@@ -143,9 +129,7 @@ export class Register {
   readonly pairs = new Map<string, PairEntry>();
   /** Surnames with particles or hyphens, as written: van den Berg, Braun-Falck. */
   readonly phrases = new Map<string, string>();
-  /** Initials seen where a person belongs (a Kürzel column, an owner cell): AK, YK. */
-  readonly initials = new Set<string>();
-  /** Herr, Mr, Lieber (+1) and Frau, Ms, Liebe (−1) seen right before a name, by name key: the stand-in's gender. */
+  /** Herr, Mr (+1) and Frau, Ms (−1) seen right before a name, by name key: the stand-in's gender. */
   readonly genderHints = new Map<string, number>();
 
   hintGender(name: string, g: 'm' | 'f') {
@@ -203,13 +187,6 @@ export class Register {
     if (this.kept.has(key) || this.lex.isNeverMask(t) || this.lex.isHonorific(t) || this.lex.isLegalForm(t)) return undefined;
     // von, de, van are parts of a surname, never a name of their own (a first name like "Al" stays possible)
     if (isParticle(t) && !(role === 'first' && /^\p{Lu}/u.test(t) && this.lex.firstGender(t))) return undefined;
-    // a city name is a surname only with strong evidence: Herr Eschenbach, Rami von Eschenbach
-    // a city is a first name only when the first-name list has it (Florence, Austin)
-    if (role === 'first' && this.lex.isCity(t) && !this.lex.firstGender(t)) return undefined;
-    // the model alone only when it is sure and no preposition makes the word a place: "Stein kümmert sich",
-    // not "Workshop in Krefeld"
-    const place = !ctx || /(?:^|[\s(])(?:in|im|nach|aus|bei|von|ab|bis|zu|zum|zur|über|via|werk|standort|raum|region|near|from|to|at)\s+$/iu.test(ctx.text.slice(Math.max(0, ctx.at - 12), ctx.at));
-    if (this.lex.isCity(t) && !(paired ? confidence >= 0.8 : source === 'model' ? confidence >= 0.98 && !place : confidence >= 0.9)) return undefined;
     const map = role === 'first' ? this.first : this.last;
     let tok = map.get(key);
     if (!tok) {
@@ -219,7 +196,9 @@ export class Register {
         text: own(t),
         role,
         gender: role === 'first' ? (this.lex.firstGender(t) ?? 'u') : undefined,
-        ambiguous: this.lex.isWord(t),
+        // also a word or a place (Koch, Wild, Essen): replaced only where the model marked it; a name that means
+        // nothing else (Okonkwo, Beerbaum) wherever it stands. No guessing at compounds: Beer+baum is a surname.
+        ambiguous: this.lex.isWord(t) || this.lex.isCity(t),
         confidence: 0,
         sources: new Set(),
         mentions: 0,
@@ -257,9 +236,14 @@ export class Register {
     if (!o) {
       o = { key: own(key), name: own(clean), distinctive: distinctive.map(own), legalForm: legalForm && own(legalForm), domains: new Set(), confidence: 0, sources: new Set(), mentions: 0, files: new FileTally(), contexts: [], decision: 'mask' };
       this.orgs.set(o.key, o);
-    } else if (legalForm && !o.legalForm) {
-      o.name = own(clean);
-      o.legalForm = own(legalForm);
+    } else {
+      if (legalForm && !o.legalForm) {
+        o.name = own(clean);
+        o.legalForm = own(legalForm);
+      }
+      // Prärie as the text writes it over Praerie from the domain: the masker looks for the words as written
+      const had = o.distinctive;
+      if (distinctive.length === had.length && distinctive.some((d, i) => richer(d, had[i]!))) o.distinctive = distinctive.map(own);
     }
     if (domain && !o.domains.has(domain.toLowerCase())) o.domains.add(own(domain.toLowerCase()));
     o.confidence = Math.max(o.confidence, confidence);
@@ -310,28 +294,6 @@ export class Register {
     return n;
   }
 
-  /** A name a rule on running text proposed and the model read as no name: it goes, with the pairs it was in. */
-  dropToken(role: 'first' | 'last', key: string) {
-    if (!(role === 'first' ? this.first : this.last).delete(key)) return;
-    for (const [k, p] of this.pairs) if (nameKey(role === 'first' ? p.first : p.last) === key) this.pairs.delete(k);
-    for (const [k, whole] of this.phrases) if (whole.split(/[\s-]+/).some((w) => nameKey(w) === key)) this.phrases.delete(k);
-  }
-
-  /** A company found by its legal form, cut down to the words the model saw as the company ("Kunde Brandt Logistik GmbH"). */
-  narrowOrg(o: OrgEntry, keep: string[]) {
-    this.orgs.delete(o.key);
-    const dropped = o.distinctive.filter((d) => !keep.includes(d));
-    let name = o.name;
-    for (const d of dropped) name = name.replace(new RegExp(`(?:^|\\s)${d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`), '').trim();
-    const n = this.addOrg(name, keep, o.legalForm, [...o.sources][0] ?? 'legal-form', o.confidence);
-    if (!n) return;
-    for (const s of o.sources) n.sources.add(s);
-    n.mentions += o.mentions - 1;
-    for (const f of o.files) n.files.add(f);
-    for (const c of o.contexts) addContext(n.contexts, c);
-    for (const d of o.domains) n.domains.add(d);
-  }
-
   keepWord(text: string) {
     const key = nameKey(text);
     this.kept.add(key);
@@ -360,7 +322,6 @@ export class Register {
       literals: map(this.literals, lit),
       pairs: map(this.pairs, (p) => ({ ...p })),
       phrases: new Map(this.phrases),
-      initials: new Set(this.initials),
       genderHints: new Map(this.genderHints),
       kept: new Set(this.kept),
     };
@@ -378,7 +339,6 @@ export class Register {
     map(r.literals, s.literals, (l) => ({ ...l, files: new FileTally() }));
     map(r.pairs, s.pairs, (p) => ({ ...p }));
     for (const [k, v] of s.phrases) r.phrases.set(k, v);
-    for (const i of s.initials) r.initials.add(i);
     for (const [k, v] of s.genderHints) r.genderHints.set(k, v);
     for (const k of s.kept) r.kept.add(k);
     return r;
@@ -397,7 +357,6 @@ export interface RegisterSnapshot {
   literals: Map<string, LiteralData>;
   pairs: Map<string, PairEntry>;
   phrases: Map<string, string>;
-  initials: Set<string>;
   genderHints: Map<string, number>;
   kept: Set<string>;
 }

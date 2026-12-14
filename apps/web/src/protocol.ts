@@ -38,7 +38,7 @@ export type ToWorker = { id?: number } & (
   | { type: 'probe' }
   /** Downloads and starts the AI model ahead of a scan; the scan then finds it ready. */
   | { type: 'model'; device: Device }
-  | { type: 'scan'; files: InputFile[]; options: Partial<JobOptions>; device: Device; previous?: KeyInput }
+  | { type: 'scan'; files: InputFile[]; options: Partial<JobOptions>; /** Where the model runs; none: without it. */ device?: Device; previous?: KeyInput }
   | { type: 'decide'; key: string; decision: 'mask' | 'keep' }
   | { type: 'add'; texts: string[] }
   | { type: 'entries' }

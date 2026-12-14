@@ -185,10 +185,10 @@ function ModelCard({ settings, probe, model, progress, onModel, onDetails }: Set
     title = 'Checking this computer';
     text = 'Finding the right AI model';
   } else if (!on) {
-    // only a site without the model files gets here: masking then uses word lists alone
+    // only a site without the model files gets here: the model decides every name and company, so without it none are masked
     tile = <Pict name="off" tint={5} />;
     title = 'No AI model on this site';
-    text = 'Without it, names inside sentences can slip through.';
+    text = 'Without it, names and companies stay. Only emails, phone numbers, IBANs, IDs and your own words are masked.';
   } else if (model.state === 'loading') {
     tile = busy(3);
     const going = dl && dl.done < dl.total;
@@ -223,7 +223,7 @@ function ModelCard({ settings, probe, model, progress, onModel, onDetails }: Set
       : short
         ? `Needs ${mb(bytes)}. This browser has only ${mb(probe.free!)} free.`
         : on === 'cpu' && memory !== undefined && memory < 4
-          ? `This device reports ${memory} GB of memory. The model may not start here; masking then uses word lists alone.`
+          ? `This device reports ${memory} GB of memory. The model may not start here; without it, names and companies stay.`
           : `Detects names in running text. ${bytes ? `${mb(bytes)}, one-time` : 'One-time download'}, runs locally.`;
     action = (
       <button className="btn pri sm" disabled={!online} onClick={onModel}>

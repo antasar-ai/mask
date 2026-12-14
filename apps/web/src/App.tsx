@@ -297,12 +297,12 @@ export function App() {
   };
   const storedModel = probe ? (probe.cpu.cached ? probe.cpu.bytes : 0) + (probe.gpu.cached ? probe.gpu.bytes : 0) : 0;
 
-  const startScan = async (basic = !useModel) => {
+  const startScan = async () => {
     showToast('');
     setScan(null);
     setProgress({});
     try {
-      const r = await call({ type: 'scan', files, options: jobOptions(settings, basic), device: device ?? 'cpu', previous: previous && { bytes: previous.bytes, password: previous.password } });
+      const r = await call({ type: 'scan', files, options: jobOptions(settings), device, previous: previous && { bytes: previous.bytes, password: previous.password } });
       setScan({ ...r, pictures: new Set(r.pictures), entries: null, answers: {}, added: 0, version: 0 });
       setChoice({ folder: canPickFolder, dropPics: settings.dropPictures });
       // the system check runs once: a model that ran is in the browser now

@@ -102,7 +102,7 @@ for (const lang of langs) {
   }
 
   // 2. the whole chain: one job over all examples, each example one file
-  const job = new MaskJob(lex, new HandlerRegistry([...textFamilyHandlers, textFallbackHandler]), { threshold, detection: model ? 'thorough' : 'basic' });
+  const job = new MaskJob(lex, new HandlerRegistry([...textFamilyHandlers, textFallbackHandler]), { threshold });
   for (const e of examples) {
     const b = utf8(e.text);
     await job.scanFile({ path: `${e.id}.txt`, size: b.length, read: async () => b });

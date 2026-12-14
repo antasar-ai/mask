@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { MaskJob, type JobFile } from '../job.ts';
-import { testLexicon } from '../testing.ts';
+import { namesModel, testLexicon } from '../testing.ts';
 import { decodeBase64, decodeQP } from './msg/charset.ts';
 import { emlHandler } from './eml.ts';
 import { HandlerRegistry } from './registry.ts';
@@ -18,7 +18,8 @@ const NOTES = file('notes.txt', u8('Jürgen Müller und Klaus Krause kommen am M
 async function mask(files: JobFile[]) {
   const job = new MaskJob(testLexicon(), new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]), { seed: 'test' });
   for (const f of [NOTES, ...files]) await job.scanFile(f);
-  await job.classify(undefined);
+  // the notes name the people; the model finds them there, and the masker wherever else they stand
+  await job.classify(namesModel(['Jürgen Müller', 'Klaus Krause', 'Petra Lehmann', 'Petra Łukasik']));
   job.skipQuestions();
   const out = new Map<string, Uint8Array>();
   for (const f of files) {

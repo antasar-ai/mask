@@ -104,8 +104,9 @@ export function parsePersonName(raw: string, lex: Lexicon): ParsedName | undefin
     else last = t;
   } else {
     // first name(s), then particles and surname: "Jan van der Berg" → Jan / van der Berg.
-    // A lowercase particle first means a surname alone: "de Bruijn", "van Loon".
-    let i = rest.findIndex((t, k) => PARTICLES.has(t.toLowerCase()) && (k > 0 || t === t.toLowerCase()));
+    // A particle first means a surname alone: "de Bruijn", "van Loon", "Van der Berg" at the start of a sentence
+    // (but "Al Gore": Al is a first name too).
+    let i = rest.findIndex((t, k) => PARTICLES.has(t.toLowerCase()) && (k > 0 || t === t.toLowerCase() || !lex.firstGender(t)));
     if (i < 0) i = rest.length - 1;
     first = rest.slice(0, i).join(' ') || undefined;
     last = rest.slice(i).join(' ');
@@ -125,30 +126,6 @@ export function parseUsername(s: string, lex: Lexicon): ParsedName | undefined {
     if (a.length === 1 && b.length > 2) return { last: cap(b) };
   }
   return undefined;
-}
-
-/** Splits a field value that may hold several people: "Max Müller; Anna Schmidt", "Max Müller <max@x.de>, Anna". */
-export function splitPeople(value: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let quote = false;
-  let cur = '';
-  for (const ch of value) {
-    if (ch === '"') quote = !quote;
-    if (ch === '<' || ch === '(') depth++;
-    if (ch === '>' || ch === ')') depth = Math.max(0, depth - 1);
-    if (!quote && depth === 0 && (ch === ';' || ch === '\n' || ch === '|' || ch === '/')) {
-      out.push(cur);
-      cur = '';
-    } else cur += ch;
-  }
-  out.push(cur);
-  // commas separate people only when there are angle brackets or each side has a space ("Max Müller, Anna Schmidt")
-  return out.flatMap((p) => {
-    const parts = p.split(/,(?![^<]*>)/);
-    if (parts.length > 1 && (p.includes('<') || parts.every((x) => x.trim().includes(' ')))) return parts;
-    return [p];
-  }).map((p) => p.trim()).filter(Boolean);
 }
 
 /** "Blumenröder, Rajesh" inside "Brittany Blumenröder, Rajesh Pavlova-Dimova": text[a..b] across a comma with a

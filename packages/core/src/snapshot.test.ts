@@ -13,7 +13,7 @@ import { textFallbackHandler, textFamilyHandlers } from './formats/text-family.t
 import { xlsxHandler } from './formats/xlsx.ts';
 import { MaskJob, type JobFile, type JobOptions } from './job.ts';
 import { Register } from './register.ts';
-import { testLexicon, writeBothWays } from './testing.ts';
+import { namesModel, testLexicon, writeBothWays } from './testing.ts';
 
 const file = (path: string, bytes: Uint8Array | string): JobFile => {
   const b = typeof bytes === 'string' ? utf8(bytes) : bytes;
@@ -71,8 +71,8 @@ const handlers = () => new HandlerRegistry([docxHandler, xlsxHandler, emlHandler
 describe('Register.peopleCount', () => {
   it('counts a double surname once', () => {
     const reg = new Register(testLexicon());
-    reg.addName('Ada', 'Okonkwo-Brandtner', 'field', 0.95);
-    for (const part of ['Okonkwo', 'Brandtner']) reg.addName(undefined, part, 'field', 0.95);
+    reg.addName('Ada', 'Okonkwo-Brandtner', 'model', 0.95);
+    for (const part of ['Okonkwo', 'Brandtner']) reg.addName(undefined, part, 'model', 0.95);
     expect(reg.peopleCount()).toBe(1);
   });
 });
@@ -90,11 +90,13 @@ describe('MaskJob.fromSnapshot', () => {
     it(`writes the same bytes and the same restore entries as the scanning job (${style})`, async () => {
       const files = await corpus();
       // the small test lexicon does not know example.com; the real never-mask list does
-      const options: Partial<JobOptions> = { style, seed: 'parity', customWords: ['Phoenix'], neverMask: ['example'], detection: 'basic' };
+      const options: Partial<JobOptions> = { style, seed: 'parity', customWords: ['Phoenix'], neverMask: ['example'] };
+      const people = ['Anna Müller', 'Zimmermann, Rolf', 'Rolf Zimmermann', 'Zimmermann', 'Max Koch', 'Sabine Brandt', 'Sabine', 'Petra Lehmann', 'Thomas Krause', 'Julia Hoffmann', 'Hoffmann', 'Stefan Wagner', 'Klaus Becker', 'Katrin Fischer', 'Michael Weber', 'Laura Schmidt', 'Jürgen Müller', 'Müller', 'Mueller'];
+      const model = namesModel(people, ['Helix Logistik GmbH']);
       const { one, coordinator, helper, single, parallel } = await writeBothWays(() => new MaskJob(testLexicon(), handlers(), options), files, (j) => {
         j.addName('Lehmann');
         j.skipQuestions();
-      });
+      }, model);
 
       expect(single.filter(Boolean).length).toBeGreaterThanOrEqual(7);
       expect(parallel.map((r) => r?.path)).toEqual(single.map((r) => r?.path));

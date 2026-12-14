@@ -34,9 +34,6 @@ export function readsAsInitials(text: string, start: number, end: number): boole
 export const MADE_UP = 'BDFGHKLMNPRSTVWZ';
 export const MADE_UP_RE = /^[BDFGHKLMNPRSTVWZ]+$/;
 
-// Abbreviations that are often someone's initials too; masked in strict contexts only.
-export const STRICT_OK = new Set('KG CH ML DL PR MS DR FR AL BL GL TL HL SM BA BG CW KW CC GF AD AM AP OT PO PM QA SE LK JF FB MA BR AK SC OS'.split(' '));
-
 /** Exported for tests only. */
 
 export function readsAsInitialsStrict(text: string, start: number, end: number, known?: (s: string) => boolean): boolean {

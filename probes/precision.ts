@@ -50,7 +50,7 @@ if (!process.argv.includes('--no-model')) {
   const { PiiModel } = await import(join(ROOT, 'packages/model/src/index.ts'));
   model = await PiiModel.load({ localModelPath: join(ROOT, 'models') + '/' });
 }
-const job = new MaskJob(lex, new HandlerRegistry([...handlers, ...textFamilyHandlers, textFallbackHandler]), { customWords: truth.codenames ?? [], detection: model ? 'thorough' : 'basic' });
+const job = new MaskJob(lex, new HandlerRegistry([...handlers, ...textFamilyHandlers, textFallbackHandler]), { customWords: truth.codenames ?? [] });
 for (const f of files) {
   const full = join(corpus, f);
   await job.scanFile({ path: f, size: statSync(full).size, read: async () => new Uint8Array(readFileSync(full)) });

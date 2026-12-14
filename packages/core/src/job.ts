@@ -1,7 +1,7 @@
 // One masking job: scan every file, decide, ask, then write each file and check it.
 
-import { classifyCandidates, classifyFullText, decide, FullTextRead, type NerModel } from './detect/classify.ts';
-import { FULL_TEXT_BUDGET, recordingScanner, Scanner, type ScanRecord } from './detect/scan.ts';
+import { classifyFullText, FullTextRead, type NerModel } from './detect/classify.ts';
+import { FULL_TEXT_BUDGET, recordingScanner, Scanner, type ModelMark, type ScanRecord } from './detect/scan.ts';
 import { HandlerRegistry } from './formats/registry.ts';
 import { extOf } from './formats/encoding.ts';
 import { IMAGE_EXT, isSystemFile, MAX_FILE_SIZE, VIDEO_EXT } from './formats/media.ts';
@@ -26,7 +26,6 @@ export interface JobOptions {
   style: 'realistic' | 'placeholder';
   /** Stand-ins in running text and table cells come out as [[Jonas Becker]]: an AI knows what was replaced, and putting names back is exact. */
   markStandIns: boolean;
-  detection: 'thorough' | 'basic';
   customWords: string[];
   neverMask: string[];
   maxQuestions: number;
@@ -41,8 +40,8 @@ export interface JobOptions {
   /** Files above this size are skipped and reported. */
   maxFileSize: number;
   /**
-   * The model reads all running text up to this many characters of distinct text; beyond it, only the
-   * candidates in their contexts. A browser reads about 1,000 characters a second on the processor (4 threads,
+   * The model reads all text up to this many characters of distinct text; beyond it, only names that mean nothing
+   * else are replaced, by their spelling. A browser reads about 1,000 characters a second on the processor (4 threads,
    * 2025 laptop), about 11,000 on the graphics card. See FULL_TEXT_BUDGET.
    */
   fullTextBudget: number;
@@ -53,7 +52,6 @@ export interface JobOptions {
 export const DEFAULT_OPTIONS: JobOptions = {
   groups: { person: true, org: true, address: true, ids: true, amount: false },
   style: 'realistic',
-  detection: 'thorough',
   customWords: [],
   neverMask: [],
   maxQuestions: 20,
@@ -92,6 +90,8 @@ const HOLD_LIMIT = 64 * 1024 * 1024;
 export interface WriteSnapshot {
   options: JobOptions;
   register: RegisterSnapshot;
+  /** Where the model marked people and companies (Scanner.marks): a word that is also an ordinary word is replaced only there. */
+  marks: [string, ModelMark[]][];
 }
 
 export interface Entry {
@@ -257,36 +257,18 @@ export class MaskJob {
    * as it would at the end, so the result is the same; only the time it takes changes.
    */
   readWhileScanning(model: NerModel) {
-    if (this.options.detection !== 'thorough' || this.reading) return;
+    if (this.reading) return;
     const read = (this.reading = new FullTextRead(model));
     for (const t of this.scanner.texts) read.add(t.text, t.path);
     this.scanner.onKeep = (text, path) => read.add(text, path);
   }
 
-  /** Thorough detection: the model reads the running text (up to the budget), then scores open candidates. */
+  /** The model reads all text the scan kept (up to the budget) and decides what is a person or a company. */
   async classify(model: NerModel | undefined, onProgress?: (done: number, total: number) => void): Promise<void> {
     const started = this.reading?.model === model ? this.reading : undefined;
     this.reading = undefined;
     this.scanner.onKeep = undefined;
-    if (this.options.detection === 'thorough' && model) {
-      const full = this.scanner.texts.length > 0;
-      // fewer contexts per candidate only where the whole-file read saw the whole folder
-      const whole = full && !this.scanner.partial;
-      // one progress over both reads, in characters; the second read's size is known only after the first
-      let base = 0;
-      let last = 0;
-      const report = onProgress && ((d: number, t: number) => ((last = t), onProgress(base + d, base + t)));
-      if (full) await classifyFullText(this.scanner, model, this.options.threshold, report, started);
-      base += last;
-      await classifyCandidates(this.scanner, model, report, whole ? 3 : undefined, this.options.threshold);
-    }
-    decide(this.scanner, {
-      detection: this.options.detection === 'thorough' && model ? 'thorough' : 'basic',
-      threshold: this.options.threshold,
-      low: 0.1,
-      minMentions: this.options.minMentions,
-      maxQuestions: this.options.maxQuestions,
-    });
+    if (model) await classifyFullText(this.scanner, model, this.options.threshold, onProgress, started);
   }
 
   questions(): Question[] {
@@ -340,7 +322,7 @@ export class MaskJob {
   getMasker(): Masker {
     if (!this.masker) {
       const opts: MaskOptions = { groups: this.options.groups, style: this.options.style, customWords: this.options.customWords, mark: this.options.markStandIns };
-      this.masker = new Masker(this.reg, opts, this.seed, this.options.previous);
+      this.masker = new Masker(this.reg, opts, this.seed, this.options.previous, this.scanner.marks);
     }
     return this.masker;
   }
@@ -496,12 +478,14 @@ export class MaskJob {
    * the register with every decision. Plain data for postMessage. Take it after the last answer.
    */
   writeSnapshot(): WriteSnapshot {
-    return { options: { ...this.options, seed: this.seed, previousSeed: undefined, customWords: [...this.options.customWords] }, register: this.reg.snapshot() };
+    return { options: { ...this.options, seed: this.seed, previousSeed: undefined, customWords: [...this.options.customWords] }, register: this.reg.snapshot(), marks: [...this.scanner.marks] };
   }
 
   /** A job that only writes, in another worker: rewriteFile() gives the same bytes as the original job's. */
   static fromSnapshot(lex: Lexicon, handlers: HandlerRegistry, s: WriteSnapshot): MaskJob {
-    return new MaskJob(lex, handlers, s.options, Register.fromSnapshot(lex, s.register));
+    const job = new MaskJob(lex, handlers, s.options, Register.fromSnapshot(lex, s.register));
+    for (const [k, m] of s.marks) job.scanner.marks.set(k, m);
+    return job;
   }
 
   restoreData(): RestoreData {

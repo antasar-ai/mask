@@ -1,7 +1,9 @@
-// Choose a generated project folder, mask it with word lists, download the ZIP and the recovery key,
-// check the ZIP with the independent leak checker, then restore the real names in pasted text.
-// The flow tests open the page with ?ai=off, so they pass with and without models/; the model has its
-// own tests, which run only where its files are.
+// Choose a generated project folder, mask it, download the ZIP and the recovery key, check the ZIP with the
+// independent leak checker, then restore the real names in pasted text.
+// The flow tests open the page with ?ai=off, so they pass with and without models/: then only fixed shapes (emails
+// and the names in them, phones, IBANs, IDs, streets) and own words are masked, as names and companies are the
+// model's to decide. The model has its own tests, which run only where its files are; the leak benchmark measures
+// names and companies (pnpm bench).
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -142,12 +144,12 @@ test('mask a folder, check the copy, restore the real names', async ({ page, bas
     byWhere: Record<string, { leaked: number }>;
   };
   console.log(`checked ${report.summary.checkedFiles} files: ${report.summary.leaked} of ${report.summary.planted} planted values left`);
-  // a leak that comes and goes (the replacements are drawn anew each run) is named, so the run that saw it says what
-  if (report.summary.leaked) console.log(JSON.stringify((report as unknown as { leaks: unknown[] }).leaks.slice(0, 10), null, 1));
+  // a leak of a fixed shape that comes and goes (the replacements are drawn anew each run) is named, so the run that saw it says what
+  const shapes = (report as unknown as { leaks: { type: string }[] }).leaks.filter((l) => l.type !== 'person' && l.type !== 'org');
+  if (shapes.length) console.log(JSON.stringify(shapes.slice(0, 10), null, 1));
   expect(report.summary.checkedFiles).toBeGreaterThan(20);
-  expect(report.summary.leaked).toBe(0);
-  expect(report.byType.email!.recall).toBe(1);
-  expect(report.byWhere['hidden-part']?.leaked ?? 0).toBe(0);
+  // without the model: every fixed shape and every own word goes, in every part of every file
+  for (const type of ['email', 'phone', 'iban', 'id', 'address', 'custom']) expect(report.byType[type]?.recall, type).toBe(1);
 
   // restore: lines without numbers or addresses come back exactly
   const pairs: { before: string; after: string }[] = [];

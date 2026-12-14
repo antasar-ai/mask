@@ -1,0 +1,9 @@
+{
+  "project": { "key": "PLM", "name": "Plattformmigration" },
+  "issues": [
+    { "key": "PLM-101", "fields": { "summary": "Berechtigungskonzept für Rolle Einkauf ergänzen", "status": { "name": "In Arbeit" }, "components": [{ "name": "Falke" }], "labels": ["Sommerprojekt"] } },
+    { "key": "PLM-102", "fields": { "summary": "Planzeitraum für Datenstrom festlegen", "status": { "name": "Offen" }, "components": [{ "name": "Phoenix" }], "labels": ["Planung"] } },
+    { "key": "PLM-103", "fields": { "summary": "Wolf-Logo im Kundenportal ersetzen", "status": { "name": "Erledigt" }, "components": [{ "name": "Portal" }], "labels": ["Marke"] } },
+    { "key": "PLM-104", "fields": { "summary": "Koch-Rezepte aus dem Intranet archivieren", "status": { "name": "Offen" }, "components": [{ "name": "Intranet" }], "labels": [] } }
+  ]
+}

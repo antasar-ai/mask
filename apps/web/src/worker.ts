@@ -314,16 +314,16 @@ type Scanned = ModelUse & { pictures: string[]; job: MaskJob };
 /** The scan in progress: a later one waits for it, so two scans never fill the same job. */
 let scanning: Promise<unknown> = Promise.resolve();
 
-function scan(files: InputFile[], options: Partial<JobOptions>, device: Device, previous?: KeyInput): Promise<Scanned> {
+function scan(files: InputFile[], options: Partial<JobOptions>, device: Device | undefined, previous?: KeyInput): Promise<Scanned> {
   const run = scanning.catch(() => undefined).then(() => scanOnce(files, options, device, previous));
   scanning = run;
   return run;
 }
 
-async function scanOnce(files: InputFile[], options: Partial<JobOptions>, device: Device, previous?: KeyInput): Promise<Scanned> {
+async function scanOnce(files: InputFile[], options: Partial<JobOptions>, device: Device | undefined, previous?: KeyInput): Promise<Scanned> {
   await setup();
   // the model loads while the files are read
-  const starting = options.detection === 'basic' ? undefined : loadModel(device);
+  const starting = device && loadModel(device);
   starting?.catch(() => undefined);
   const j = new MaskJob(lexicon!, registry!, { ...options, ...(await previousJob(previous)) });
   const pictures: string[] = [];
@@ -341,7 +341,7 @@ async function scanOnce(files: InputFile[], options: Partial<JobOptions>, device
     }
   }
   post({ type: 'progress', phase: 'read', done: files.length, total: files.length });
-  // the model failing to load or to run is not the end of the scan: the word lists still work
+  // the model failing to load or to run is not the end of the scan: emails, phones, IBANs, IDs and own words are still masked
   let ner: NerModel | undefined;
   let modelError: string | undefined;
   let loaded: Loaded | undefined;

@@ -1,9 +1,11 @@
-// After the scan: the model scores candidates in their contexts, then every open word gets a decision.
+// After the scan: the model reads all text, each value with its label, and decides what is a person or a company.
+// What it marks goes into the register (for stand-ins, and for names that mean nothing else, replaced wherever they
+// stand) and into the marks (for words that are also ordinary words, replaced only where the model marked them).
 
 import { inList, isParticle, parsePersonName } from './names.ts';
-import type { Candidate, Scanner } from './scan.ts';
+import type { ModelMark, Scanner } from './scan.ts';
 import { anyOf, STREET_WORDS } from './words.ts';
-import type { Context, NameToken, Register, Source } from '../register.ts';
+import type { Context } from '../register.ts';
 import { nameKey } from '../text/normalize.ts';
 
 /** email is read by the model evaluation only: addresses have a fixed shape, the patterns find them. */
@@ -25,45 +27,12 @@ export interface NerModel {
   detect(texts: string[], onProgress?: (done: number, total: number) => void): Promise<NerSpan[][]>;
 }
 
-export interface DecideOptions {
-  detection: 'thorough' | 'basic';
-  /** Mask when the model is at least this sure (0..1). */
-  threshold: number;
-  /** Below this the model says "not a name". Between low and threshold: ask (if frequent) or mask. */
-  low: number;
-  minMentions: number;
-  maxQuestions: number;
-}
-
-
-const CONTEXTS_PER_CANDIDATE = 6;
-
 /** Texts per model call: the model tokenizes and allocates scores for all texts of a call at once. */
 const DETECT_CHUNK = 2000;
 const DETECT_CHARS = 200_000;
 
 /** Progress of the model step in characters read: done and total over all calls of one job. */
 export type Progress = (done: number, total: number) => void;
-
-/** Reports a part of the work as characters: `before` are done, `size` are in this part, `total` in all. */
-const part = (onProgress: Progress | undefined, before: number, size: number, total: number) =>
-  onProgress && ((d: number, t: number) => onProgress(Math.round(before + (t ? (size * d) / t : size)), total));
-
-async function detectInChunks(model: NerModel, texts: string[], onProgress?: Progress): Promise<NerSpan[][]> {
-  const out: NerSpan[][] = [];
-  const total = texts.reduce((n, t) => n + t.length, 0);
-  for (let at = 0, before = 0; at < texts.length; ) {
-    // at most DETECT_CHUNK texts and DETECT_CHARS characters per call: the decoder keeps a few numbers per character
-    let end = at + 1;
-    let chars = texts[at]!.length;
-    for (; end < texts.length && end - at < DETECT_CHUNK && chars + texts[end]!.length <= DETECT_CHARS; end++) chars += texts[end]!.length;
-    const res = await model.detect(texts.slice(at, end), part(onProgress, before, chars, total));
-    for (let i = at; i < end; i++) out.push(res[i - at] ?? []);
-    before += chars;
-    at = end;
-  }
-  return out;
-}
 
 /** At most this much text goes to the model as one document. */
 const DOC_CHARS = 100_000;
@@ -177,80 +146,6 @@ async function detectInFiles(model: NerModel, pieces: { text: string; path: stri
   return read.finish(onProgress);
 }
 
-/**
- * Rules on running text: a known first name before a capitalised word, "Last, First", a greeting, a sign-off.
- * They only propose; the model, trained for this, decides. Mail headers, person columns, authors, addresses,
- * mentions and a title before the name (Herr, Frau, Dr.) prove one.
- */
-const PROPOSING = new Set<Source>(['name-shape', 'salutation', 'signature']);
-const proposedOnly = (t: NameToken) => [...t.sources].every((s) => PROPOSING.has(s));
-
-/** Candidates that structure rules did not already prove. */
-function open(scanner: Scanner): Candidate[] {
-  const reg = scanner.reg;
-  return [...scanner.candidates.values()].filter((c) => {
-    const t = reg.first.get(c.key) ?? reg.last.get(c.key);
-    if (t && t.confidence >= 0.8 && !proposedOnly(t)) return false;
-    if (reg.orgs.has(c.key)) return false;
-    return !reg.kept.has(c.key);
-  });
-}
-
-/**
- * The model reads each open candidate in a few of its contexts. Also after a full read: a short context is a
- * second look that finds names the long text hid (GermEval: 20 of 895 more); three contexts are then enough.
- */
-export async function classifyCandidates(scanner: Scanner, model: NerModel, onProgress?: Progress, contexts = CONTEXTS_PER_CANDIDATE, threshold = 0.3): Promise<void> {
-  // a context shared by two candidates, or repeated in many cells, is read once
-  const index = new Map<string, number>();
-  const where: Context[] = [];
-  const owners: { cand: Candidate; at: number; len: number; i: number }[] = [];
-  for (const c of open(scanner)) {
-    for (const ctx of c.contexts.slice(0, contexts)) {
-      if (!index.has(ctx.text)) (index.set(ctx.text, index.size), where.push(ctx));
-      owners.push({ cand: c, at: ctx.at, len: c.text.length, i: index.get(ctx.text)! });
-    }
-  }
-  if (!owners.length) return;
-  const texts = [...index.keys()];
-  const results = await detectInChunks(model, texts, onProgress);
-  // a company the model is sure of, anywhere in a text it read for a candidate ("owned by Northwind", which the
-  // long text hid)
-  texts.forEach((text, i) => {
-    for (const s of results[i] ?? []) {
-      if (s.label !== 'org' || s.soft || s.score < threshold) continue;
-      const [a, b] = wholeWords(text, s.start, s.end);
-      const surface = text.slice(a, b).trim();
-      if (surface && !scanner.lex.isNeverMask(surface)) addModelOrg(scanner, surface, { ...where[i]!, at: a }, s.score);
-    }
-  });
-  for (const { cand, at, len, i } of owners) {
-    let best = 0;
-    let label: string | undefined;
-    for (const s of results[i] ?? []) {
-      if (s.end <= at || s.start >= at + len) continue;
-      if (s.label === 'org') scanner.modelOrg.set(cand.key, Math.max(scanner.modelOrg.get(cand.key) ?? 0, s.score));
-      if (s.label !== 'person' && s.label !== 'address') continue;
-      if (s.score > best) {
-        best = s.score;
-        label = s.label;
-      }
-      // the span may cover the whole name: "Rolf Zimmermann", "von der Heide"
-      if (s.label === 'person' && !s.soft && s.score >= 0.5) {
-        const [a, b] = wholeWords(texts[i]!, s.start, s.end);
-        if (inList(texts[i]!, a, b)) continue;
-        const trimmed = trimPersonSpan(texts[i]!.slice(a, b), scanner.lex);
-        const p = trimmed ? modelName(trimmed, scanner) : undefined;
-        if (p && p.first && p.last) scanner.reg.addName(p.first, p.last, 'model', s.score);
-      }
-    }
-    if (cand.modelScore === undefined || best > cand.modelScore) {
-      cand.modelScore = best;
-      cand.modelLabel = label;
-    }
-  }
-}
-
 /** A name the model found. "Anna Müllers Bericht": a genitive s on a known surname is no other person (Peters stays). */
 function modelName(surface: string, scanner: Scanner) {
   const p = parsePersonName(surface, scanner.lex);
@@ -268,10 +163,20 @@ const LABEL = /^(tel|telefon|fon|fax|mobil|mob|handy|phone|mobile|cell|web|www|e
 const isWordChar = (c: string | undefined) => !!c && /[\p{L}\p{M}]/u.test(c);
 
 /**
- * The model's person spans can run into the next words ("Herrn Quaschning ist verschoben").
- * Keeps the run of name-like words: capitalised, a known name or not an ordinary word, plus particles.
+ * A person span as the model marked it, without what is no part of the name: a title or degree before it (Herrn,
+ * Dr., Dipl.-Ing.), a label after it (Tel.), a possessive (Müller's team), and a lowercase word the span ran into
+ * ("Herrn Quaschning ist verschoben"). Whether the words are a name, the model decided: an ordinary word (Herbst,
+ * Stock) or a town (von Plettenberg) stays part of it. A chat in lowercase ("mit lisandro rahimi klären") keeps its
+ * words when the model is sure.
  */
 export function trimPersonSpan(surface: string, lex: Scanner['lex'], sure = false): string | undefined {
+  // "Zimmermann, Rolf": Last, First as one name, each side trimmed; parsePersonName turns it round
+  const comma = /^([^,]+),\s*([^,]+)$/.exec(surface);
+  if (comma) {
+    const last = trimPersonSpan(comma[1]!, lex, sure);
+    const first = last && trimPersonSpan(comma[2]!, lex, sure);
+    if (last && first && `${last} ${first}`.split(' ').length <= 4) return `${last}, ${first}`;
+  }
   const words = surface.split(/\s+/).filter(Boolean);
   const out: string[] = [];
   for (const raw of words) {
@@ -279,15 +184,12 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex'], sure = fals
     // Papadakis's team: the possessive ends the name
     const w = word.replace(/['’]s$/, '');
     if (!w) break;
-    // "Herrn Quaschning", "mit Mai Linh": a title or a protected word (a month) before the name is no part of it
     if (!out.length && (lex.isHonorific(w) || DEGREE.test(w) || lex.isNeverMask(w))) continue;
-    if (LABEL.test(w) || lex.isNeverMask(w) || (lex.isCity(w) && !lex.isLexiconName(w))) break;
+    if (LABEL.test(w) || lex.isNeverMask(w)) break;
     const particle = out.length > 0 && isParticle(w);
-    const shortCaps = w.length <= 4 && w === w.toUpperCase() && !lex.isLexiconName(w); // TPL, PMO, KM
-    // "Will Turner": a sure span keeps a capitalised word after a name, ordinary or not (Turner, Young, Koch)
-    const after = sure && out.length > 0 && /^\p{Lu}\p{Ll}/u.test(w) && !lex.isHonorific(w);
-    // "mit lisandro rahimi klären": a chat in lowercase; the model must be sure and the word no ordinary word
-    const nameLike = after || (/^\p{Lu}/u.test(w) ? !shortCaps && lex.isLexiconName(w.replace(/s$/, '')) : sure && lex.isLexiconName(w)) || ((/^\p{Lu}/u.test(w) || sure) && !shortCaps && !lex.isOrdinary(w));
+    // TPL, PMO: a short word in capitals is an abbreviation
+    const shortCaps = w.length <= 4 && w === w.toUpperCase();
+    const nameLike = /^\p{Lu}/u.test(w) ? !shortCaps : sure;
     if (!particle && !nameLike) break;
     out.push(w.replace(/\.$/, ''));
     if (w !== word || (raw !== w && /[,;:!?)]$/.test(raw))) break;
@@ -296,58 +198,101 @@ export function trimPersonSpan(surface: string, lex: Scanner['lex'], sure = fals
   return out.length && out.length <= 4 ? out.join(' ') : undefined;
 }
 
-/** The model reads the running text the scan kept (up to its budget) once, for names in places no rule covers. */
+/**
+ * The model reads the text the scan kept (up to its budget) once. Each person and company it is sure of goes into
+ * the register and into the marks of the segment it stands in. A soft span right before or after a sure person span
+ * is part of that name: the model split "Anna Okonkwo" into a soft "Anna" and a sure "Okonkwo".
+ */
 export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: Progress, started?: FullTextRead): Promise<void> {
-  const texts = scanner.texts.map((t) => t.text);
+  const texts = scanner.texts;
   if (!texts.length) return;
   // started: the read that has had every kept text since the scan began (MaskJob.readWhileScanning)
-  const results = started ? await started.finish(onProgress) : await detectInFiles(model, scanner.texts, onProgress);
+  const results = started ? await started.finish(onProgress) : await detectInFiles(model, texts, onProgress);
   for (let i = 0; i < texts.length; i++) {
-    const text = texts[i]!;
-    for (const s of results[i] ?? []) {
+    const { text, path, kind, key, at } = texts[i]!;
+    const ctx = (a: number): Context => ({ text, at: a, path, kind });
+    const spans = joinSoft(text, results[i] ?? [], threshold);
+    const marks: ModelMark[] = [];
+    for (const s of spans) {
+      if (s.soft || s.score < threshold) continue;
       // the model's tokens can end inside a word (Hü|bner, Käsbo|hrer): widen to whole words, hyphens included
       const [a, b] = wholeWords(text, s.start, s.end);
-      if (s.label === 'person' || s.label === 'org') {
-        // how sure the model is of each word as a person or company, for the names rules proposed
-        const support = s.label === 'person' ? scanner.modelPerson : scanner.modelOrg;
-        for (const w of text.slice(a, b).split(/[\s,;:()"„“]+/)) if (w) support.set(nameKey(w), Math.max(support.get(nameKey(w)) ?? 0, s.score));
-      }
       let surface = text.slice(a, b).trim();
       if (!surface || scanner.lex.isNeverMask(surface)) continue;
-      if (s.label === 'person') surface = trimPersonSpan(surface, scanner.lex, !s.soft && s.score >= 0.9) ?? '';
-      if (!surface) continue;
+      if (s.label === 'person' || s.label === 'org') {
+        // the label in front ("Verantwortlich: ") is no part of the segment
+        if (b > at) marks.push({ start: Math.max(0, a - at), end: b - at, label: s.label });
+      }
       if (s.label === 'person') {
-        if (s.soft && s.score < threshold) continue;
-        const p = modelName(surface, scanner);
-        if (!p) continue;
-        for (const part of [p.first, p.last]) {
-          if (!part) continue;
-          const c = scanner.candidates.get(nameKey(part));
-          if (c && (c.modelScore === undefined || s.score > c.modelScore)) {
-            c.modelScore = s.score;
-            c.modelLabel = 'person';
-          }
-        }
-        if (!s.soft && s.score >= threshold && !inList(text, a, b)) scanner.reg.addName(p.first, p.last, 'model', s.score, { text, at: a, path: scanner.texts[i]!.path, kind: scanner.texts[i]!.kind });
-      } else if (!s.soft && s.score >= threshold && s.label === 'org') {
-        addModelOrg(scanner, surface, { text, at: a, path: scanner.texts[i]!.path, kind: scanner.texts[i]!.kind }, s.score);
-      } else if (!s.soft && s.score >= threshold && s.label === 'address') {
+        surface = trimPersonSpan(surface, scanner.lex, s.score >= 0.9) ?? '';
+        const p = surface && !inList(text, a, b) ? modelName(surface, scanner) : undefined;
+        if (p) scanner.reg.addName(p.first, p.last, 'model', s.score, ctx(a));
+      } else if (s.label === 'org') {
+        addModelOrg(scanner, surface, ctx(a), s.score);
+      } else if (s.label === 'address') {
         // "Prinz-Albert-Ring 37, 99631 Weißensee": the street name gets a stand-in, the number stays
         const m = /^(\p{Lu}[\p{L}\p{M}.\- ]*?)\s+(\d{1,4}\s?[a-zA-Z]?)(?![\p{L}\p{N}])/u.exec(surface);
         // a street needs its shape: a street word at the end or a postcode after the number ("KW 47" is a week)
         const street = m && (STREET_END.test(m[1]!) || /^,?\s*(?:[A-Z]-)?\d{4,5}\s+\p{Lu}/u.test(surface.slice(m[0].length)));
-        if (m && street && !scanner.lex.isCity(m[1]!)) scanner.reg.addLiteral('address', `${m[1]} ${m[2]}`, scanner.texts[i]!.path, m[1]!);
-      } else if (!s.soft && s.score >= threshold && (s.label === 'phone' || s.label === 'account' || s.label === 'secret')) {
+        if (m && street && !scanner.lex.isCity(m[1]!)) scanner.reg.addLiteral('address', `${m[1]} ${m[2]}`, path, m[1]!);
+      } else if (s.label === 'phone' || s.label === 'account' || s.label === 'secret') {
         // a Jira or DevOps key (PLM-748, AB#1234) names a ticket, not an account: the project needs it to stay
         if (TICKET_KEY.test(surface)) continue;
-        scanner.reg.addLiteral(s.label === 'phone' ? 'phone' : s.label === 'secret' ? 'secret' : 'id', surface, scanner.texts[i]!.path);
-      } else if (!s.soft && s.score >= threshold && s.label === 'date') {
+        scanner.reg.addLiteral(s.label === 'phone' ? 'phone' : s.label === 'secret' ? 'secret' : 'id', surface, path);
+      } else if (s.label === 'date') {
         // a birth date ("geb. 12.03.1985") names its year at least 14 years back; a project date stays
         const year = /(?<!\d)(19\d\d|20\d\d)(?!\d)/.exec(surface);
-        if (year && Number(year[1]) <= new Date().getFullYear() - 14) scanner.reg.addLiteral('date', surface, scanner.texts[i]!.path);
+        if (year && Number(year[1]) <= new Date().getFullYear() - 14) scanner.reg.addLiteral('date', surface, path);
       }
     }
+    if (!marks.length) continue;
+    const had = scanner.marks.get(key);
+    if (!had) scanner.marks.set(key, marks);
+    else for (const m of marks) if (!had.some((h) => h.start === m.start && h.end === m.end)) had.push(m);
   }
+  byMajority(scanner);
+}
+
+/** Share of its capitalised places the model must mark a name that is also a word in, for it to be replaced in all of them. */
+const MAJORITY = 0.5;
+
+/**
+ * A name that is also a word (Herbst, Klinke) is replaced wherever it stands when the model marked it as a person in
+ * most of the places it stands (capitalised, as a word of its own): "Status from Herbst's view" goes with the five
+ * places the model marked. "Rolle", marked once in nineteen, stays a word.
+ */
+function byMajority(scanner: Scanner): void {
+  const toks = [...scanner.reg.first.values(), ...scanner.reg.last.values()].filter((t) => t.ambiguous);
+  if (!toks.length) return;
+  const byText = new Map(toks.map((t) => [t.text, t]));
+  const re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(${[...byText.keys()].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?=['’]?s?(?![\\p{L}\\p{M}\\p{N}]))`, 'gu');
+  const seen = new Map<string, number>();
+  const named = new Map<string, number>();
+  for (const { text, key, at } of scanner.texts) {
+    const marks = scanner.marks.get(key);
+    for (const m of text.matchAll(re)) {
+      const w = m[1]!;
+      seen.set(w, (seen.get(w) ?? 0) + 1);
+      const a = m.index - at;
+      if (marks?.some((k) => k.label === 'person' && k.start <= a && a + w.length <= k.end)) named.set(w, (named.get(w) ?? 0) + 1);
+    }
+  }
+  for (const [w, t] of byText) if ((named.get(w) ?? 0) >= MAJORITY * (seen.get(w) ?? 0) && (named.get(w) ?? 0) > 0) t.everywhere = true;
+}
+
+/** Soft person spans next to a sure one become part of it: only whitespace or a hyphen between them. */
+function joinSoft(text: string, spans: NerSpan[], threshold: number): NerSpan[] {
+  const sorted = [...spans].sort((a, b) => a.start - b.start);
+  const out: NerSpan[] = [];
+  for (const s of sorted) {
+    const prev = out[out.length - 1];
+    const touching = prev && prev.label === 'person' && s.label === 'person' && /^[\s-]*$/.test(text.slice(prev.end, s.start));
+    const sure = (x: NerSpan) => !x.soft && x.score >= threshold;
+    if (touching && (sure(prev) || sure(s))) {
+      out[out.length - 1] = { start: prev.start, end: Math.max(prev.end, s.end), label: 'person', score: Math.max(prev.score, s.score) };
+    } else out.push(s);
+  }
+  return out;
 }
 
 const STREET_END = new RegExp(`${anyOf([...STREET_WORDS, 'street', 'road', 'avenue', 'lane', 'drive', 'way'])}$`, 'i');
@@ -362,87 +307,22 @@ function addModelOrg(scanner: Scanner, surface: string, ctx: Context, score: num
   // Quasar\Finance, Europe/Berlin: an area path or a time zone, not a company (a company the text names
   // elsewhere is still replaced inside it)
   if (/\S[\\/]\S/.test(surface)) return;
-  const words = surface.split(/\s+/).map((w) => w.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '')).filter(Boolean);
-  const legal = words.length > 1 && lex.isLegalForm(words[words.length - 1]!) ? words.pop() : undefined;
+  // the legal form at the end, also of several words: UG (haftungsbeschränkt), GmbH & Co. KG
+  let legal: string | undefined;
+  for (const m of surface.matchAll(lex.legalFormRe)) if (m.index > 0 && !/[\p{L}\p{N}]/u.test(surface.slice(m.index + m[0].length))) legal = m[0];
+  const words = (legal ? surface.slice(0, surface.lastIndexOf(legal)) : surface).split(/\s+/).map((w) => w.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '')).filter(Boolean);
+  if (!words.length) return;
   // a company the model is sure of keeps a word that only reads as two ordinary ones (Northwind)
   const ordinary = (w: string) => (score >= 0.9 ? lex.isCommonWord(w) : lex.isOrdinary(w));
-  const distinctive = words.filter((w) => /^\p{Lu}\p{L}/u.test(w) && !w.endsWith('.') && !ordinary(w) && !lex.isNeverMask(w) && !lex.isCity(w) && !lex.isLegalForm(w) && !(w.length <= 4 && w === w.toUpperCase()) && !/\p{N}/u.test(w));
+  const named = (w: string) => /^\p{Lu}\p{L}/u.test(w) && !w.endsWith('.') && !lex.isNeverMask(w) && !lex.isLegalForm(w) && !(w.length <= 4 && w === w.toUpperCase()) && !/\p{N}/u.test(w);
+  let distinctive = words.filter((w) => named(w) && !ordinary(w) && !lex.isCity(w));
+  // Plateau Handel OHG, Pfalz Solutions UG: a company of ordinary words or places is named by them; alone, the masker
+  // replaces them only where the model marked them ("das Plateau", "in der Pfalz" stay)
+  if (!distinctive.length && legal) distinctive = words.filter((w) => named(w) && !lex.isIndustryWord(w));
   // "Middendorf-Hüls's team": a person the text names, not a company
   const known = (w: string) => w.split('-').every((p) => scanner.reg.last.has(nameKey(p)) || scanner.reg.first.has(nameKey(p)));
   if (!legal && distinctive.every((w) => known(w) || known(w.replace(/(?:['’]s?|s)$/u, '')))) return;
   if (distinctive.length) scanner.reg.addOrg(surface, distinctive, legal, 'model', score, ctx);
-}
-
-/** Turns candidates into register entries and picks the few questions worth asking. */
-export function decide(scanner: Scanner, opts: DecideOptions): void {
-  const reg = scanner.reg;
-  const lex = scanner.lex;
-  if (opts.detection === 'thorough') confirmProposals(scanner, opts.low);
-  for (const c of open(scanner)) {
-    const role = lex.firstGender(c.text) && !lex.isSurname(c.text) ? 'first' : 'last';
-    const frequent = c.mentions >= opts.minMentions;
-    if (opts.detection === 'basic') {
-      // without the model only known names count, and only when they are not also ordinary words
-      if (c.lexicon && !lex.isWord(c.text)) add(reg, c, role, 0.6, 'mask');
-      continue;
-    }
-    const score = c.modelScore ?? 0;
-    if (c.modelLabel === 'address' && score >= opts.threshold) continue; // streets are handled as addresses
-    // a common word used as a column header (Rolle, Attendees) or only ever standing alone is a word, not a name
-    const header = c.contexts.some((x) => x.kind === 'header-cell') || c.contexts.every((x) => x.text.trim() === c.text);
-    if (c.contexts.length > 0 && header && lex.isCommonWord(c.text) && score < opts.threshold) continue;
-    // the model decides; a word no name list knows and that reads as a noun everywhere is no name ("das Monatsabo")
-    if (!c.lexicon && readsAsNoun(c)) continue;
-    if (score >= opts.threshold) add(reg, c, role, score, 'mask');
-    // below the threshold, some sign from the model makes a question; without one, no name, on a list or not
-    else if (score >= opts.low) add(reg, c, role, score, frequent ? 'ask' : 'mask');
-  }
-  // the most frequent uncertain words become questions; the rest follow the default (mask)
-  const asks = [...reg.first.values(), ...reg.last.values(), ...reg.orgs.values()]
-    .filter((e) => e.decision === 'ask' && !e.answered)
-    .sort((a, b) => b.mentions - a.mentions);
-  asks.slice(opts.maxQuestions).forEach((e) => (e.decision = 'mask'));
-}
-
-/**
- * After the model read: a name only rules on running text proposed stays if the model saw a person in that word
- * somewhere ("Best,\nMark" is a sign-off, not Mark Best). A company found by its legal form keeps the words the
- * model saw as the company, once it saw any ("Kunde Brandt Logistik GmbH" is Brandt Logistik GmbH).
- */
-function confirmProposals(scanner: Scanner, low: number): void {
-  const reg = scanner.reg;
-  for (const role of ['first', 'last'] as const) {
-    for (const t of [...(role === 'first' ? reg.first : reg.last).values()]) {
-      if (!proposedOnly(t) || t.answered) continue;
-      const support = Math.max(scanner.candidates.get(t.key)?.modelScore ?? 0, scanner.modelPerson.get(t.key) ?? 0);
-      if (support < low) reg.dropToken(role, t.key);
-    }
-  }
-  for (const o of [...reg.orgs.values()]) {
-    if (o.answered || ![...o.sources].every((s) => s === 'legal-form')) continue;
-    const seen = o.distinctive.filter((d) => (scanner.modelOrg.get(nameKey(d)) ?? 0) >= low);
-    if (seen.length && seen.length < o.distinctive.length) reg.narrowOrg(o, seen);
-  }
-}
-
-// An article or determiner right before a word makes it a noun: "das Monatsabo", "ein Kundenportal",
-// "im Lenkungskreis", "per Webhook". "der" and "die" are left out: "der Huber" is how people speak.
-const NOUN_CUE = /(?:^|[\s(])(?:das|ein|eine|einen|einem|eines|einer|kein|keine|keinen|keinem|im|ins|beim|pro|je|jedes|jede|jeden|dieses|diesen|diesem|unser|unsere|unseren|unserem|the|each|every|our|your|this|that)\s+$/i;
-
-/** Every context of the word reads it as a noun. */
-function readsAsNoun(c: Candidate): boolean {
-  return c.contexts.length > 0 && c.contexts.every((x) => NOUN_CUE.test(x.text.slice(Math.max(0, x.at - 16), x.at)));
-}
-
-function add(reg: Register, c: Candidate, role: 'first' | 'last', score: number, decision: 'mask' | 'ask') {
-  const tok = reg.addToken(c.text, role, c.modelScore !== undefined ? 'model' : 'candidate', score);
-  if (!tok) return;
-  tok.mentions += c.mentions - 1;
-  for (const f of c.files) tok.files.add(f);
-  tok.files.size = Math.max(tok.files.size, c.fileCount);
-  for (const ctx of c.contexts) if (tok.contexts.length < 8) tok.contexts.push(ctx);
-  tok.modelScore = c.modelScore;
-  if (tok.confidence < 0.8 && !tok.answered) tok.decision = decision;
 }
 
 /** A model span grown to whole words: Kneževi → Knežević, -Dimova → Pavlova-Dimova. */

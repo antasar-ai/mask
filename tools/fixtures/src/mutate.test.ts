@@ -11,7 +11,7 @@ const KNOWN: [RegExp, string][] = [
 ];
 
 it('quick mutation subset: no failure beyond the known defects', { timeout: 120_000 }, async () => {
-  const result = await runAll(loadEnv(), { quick: true, modes: ['basic', 'oracle'], optionSets: defaultOptionSets(), shrink: false });
+  const result = await runAll(loadEnv(), { quick: true, modes: ['oracle'], optionSets: defaultOptionSets(), shrink: false });
   const keys = failureKeys(result);
   const unexpected = keys.filter((k) => !KNOWN.some(([re]) => re.test(k)));
   const stale = KNOWN.filter(([re]) => !keys.some((k) => re.test(k))).map(([, why]) => why);

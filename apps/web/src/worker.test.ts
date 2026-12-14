@@ -72,7 +72,6 @@ function slow(path: string, text: string) {
   Object.defineProperty(f, 'arrayBuffer', { value: () => new Promise((r) => setTimeout(() => r(read()), 20)) });
   return { path, file: f };
 }
-const BASIC = { detection: 'basic' as const };
 
 /** A folder to save into, in memory: what was written, and how often a folder was opened. */
 function folder(failOn?: string) {
@@ -107,9 +106,9 @@ afterEach(() => {
 describe('job worker', () => {
   it('two scans sent at once each answer for their own files', async () => {
     await boot();
-    await send({ type: 'scan', files: [file('warm.txt', 'x')], options: BASIC, device: 'cpu' });
-    const a = send({ type: 'scan', files: [slow('a/one.txt', 'Herr Okonkwo schreibt.'), slow('a/two.txt', 'Frau Weiß antwortet.')], options: BASIC, device: 'cpu' });
-    const b = send({ type: 'scan', files: [file('b/three.txt', 'Hallo Jürgen.'), file('b/four.txt', 'Danke.'), file('b/five.txt', 'Gruß')], options: BASIC, device: 'cpu' });
+    await send({ type: 'scan', files: [file('warm.txt', 'x')], options: {} });
+    const a = send({ type: 'scan', files: [slow('a/one.txt', 'Herr Okonkwo schreibt.'), slow('a/two.txt', 'Frau Weiß antwortet.')], options: {} });
+    const b = send({ type: 'scan', files: [file('b/three.txt', 'Hallo Jürgen.'), file('b/four.txt', 'Danke.'), file('b/five.txt', 'Gruß')], options: {} });
     const [ra, rb] = await Promise.all([a, b]);
     expect(ra.type).toBe('scanned');
     expect(rb.type).toBe('scanned');
@@ -160,15 +159,15 @@ describe('job worker', () => {
   it('a set up that failed halfway is done again on the next scan', async () => {
     await boot();
     handlers.failures = 1;
-    const first = await send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: BASIC, device: 'cpu' });
+    const first = await send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: {} });
     expect(first).toMatchObject({ type: 'error', message: 'The PDF reader did not load.' });
-    const again = await send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: BASIC, device: 'cpu' });
+    const again = await send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: {} });
     expect(again).toMatchObject({ type: 'scanned', summary: { skipped: 0 } });
   });
 
   it('a file that fails to save is cancelled, not left half written', async () => {
     await boot();
-    await send({ type: 'scan', files: [file('docs/one.txt', 'Herr Okonkwo schreibt.')], options: BASIC, device: 'cpu' });
+    await send({ type: 'scan', files: [file('docs/one.txt', 'Herr Okonkwo schreibt.')], options: {} });
     const { root, seen } = folder('docs/one.txt');
     const r = await send({ type: 'write', out: root, restore: false });
     expect(r).toMatchObject({ type: 'error', message: 'The disk is full.' });
@@ -178,7 +177,7 @@ describe('job worker', () => {
   it('a folder is opened once, however many files go into it', async () => {
     await boot();
     const files = ['one', 'two', 'three', 'four'].map((n) => file(`docs/notes/${n}.txt`, 'Herr Okonkwo schreibt.'));
-    await send({ type: 'scan', files, options: BASIC, device: 'cpu' });
+    await send({ type: 'scan', files, options: {} });
     const { root, seen } = folder();
     expect(await send({ type: 'write', out: root, restore: false })).toMatchObject({ type: 'written' });
     expect(seen.written.size).toBe(4);
@@ -187,7 +186,7 @@ describe('job worker', () => {
 
   it('without private storage the ZIP comes back as one Blob, not copied into a buffer', async () => {
     await boot();
-    await send({ type: 'scan', files: [file('docs/one.txt', 'Herr Okonkwo schreibt.')], options: BASIC, device: 'cpu' });
+    await send({ type: 'scan', files: [file('docs/one.txt', 'Herr Okonkwo schreibt.')], options: {} });
     const r = await send({ type: 'write', restore: false });
     expect(r.type).toBe('written');
     if (r.type !== 'written') return;
@@ -217,7 +216,7 @@ describe('job worker', () => {
 
   it('a key file is opened once for the same bytes and password', async () => {
     await boot();
-    await send({ type: 'scan', files: [file('docs/one.txt', 'Herr Okonkwo schreibt an Frau Weiß.')], options: BASIC, device: 'cpu' });
+    await send({ type: 'scan', files: [file('docs/one.txt', 'Herr Okonkwo schreibt an Frau Weiß.')], options: {} });
     const w = await send({ type: 'write', out: folder().root, restore: true, restorePassword: 'K7QM-4TXR-9WPB-H3TW' });
     if (w.type !== 'written') throw new Error(w.type);
     keys.opened = 0;
@@ -231,7 +230,7 @@ describe('job worker', () => {
 
   it('two scans at the start load the word lists once', async () => {
     await boot();
-    await Promise.all([send({ type: 'scan', files: [file('one.txt', 'x')], options: BASIC, device: 'cpu' }), send({ type: 'scan', files: [file('two.txt', 'y')], options: BASIC, device: 'cpu' })]);
+    await Promise.all([send({ type: 'scan', files: [file('one.txt', 'x')], options: {} }), send({ type: 'scan', files: [file('two.txt', 'y')], options: {} })]);
     expect(fetched.filter((u) => u === '/data/surnames.json')).toHaveLength(1);
   });
 });

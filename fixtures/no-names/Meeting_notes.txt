@@ -1,0 +1,19 @@
+Weekly sync, project office
+
+Agenda
+- Rollout plan for May and June
+- Grant application for the research budget
+- Best practices for release notes
+
+Notes
+We will move the go-live to June. The grant was approved for one year. Young teams need more support with the
+test plan; the platform team will mark the open items in the backlog. Will this delay the migration? Not if the
+test window in May holds. Rose gold is the colour of the new app icon. The Phoenix rollout restarts in autumn.
+
+Action items
+- Platform team: mark duplicate tickets
+- Project office: send the minutes
+- Finance: confirm the grant
+
+Best regards,
+the project office

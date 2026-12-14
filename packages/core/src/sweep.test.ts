@@ -14,7 +14,7 @@ const groups = { person: true, org: true, address: true, ids: true, amount: fals
 
 function register(...lasts: string[]): Register {
   const reg = new Register(testLexicon());
-  for (const l of lasts) reg.addName(undefined, l, 'field', 0.95);
+  for (const l of lasts) reg.addName(undefined, l, 'model', 0.95);
   return reg;
 }
 
@@ -49,7 +49,7 @@ describe('raw sweep', () => {
 
   it('follows decisions: a kept pair is not searched, a masker builds its matcher once', async () => {
     const reg = new Register(testLexicon());
-    reg.addName('Anna', 'Lehmann', 'field', 0.95);
+    reg.addName('Anna', 'Lehmann', 'model', 0.95);
     const pair = utf8('<p>Anna Lehmann</p>');
     expect(rawSweep(pair, reg, groups).map((l) => l.text)).toContain('Anna Lehmann');
     reg.first.get('anna')!.decision = 'keep';
@@ -63,7 +63,7 @@ describe('raw sweep', () => {
   it('ignores timestamps, Word 2003 XML fonts and style names, also in escaped markup', () => {
     const reg = register('Footer', 'Light');
     // a company "2010" cannot arise any more (a company word needs letters); the timestamp check stays
-    expect(reg.addOrg('Media 2010 Partners', ['2010'], undefined, 'field', 0.95)).toBeUndefined();
+    expect(reg.addOrg('Media 2010 Partners', ['2010'], undefined, 'model', 0.95)).toBeUndefined();
     const core = '<?xml version="1.0"?><cp:coreProperties><dcterms:created xsi:type="dcterms:W3CDTF">2010-03-09T21:38:35Z</dcterms:created></cp:coreProperties>';
     expect(rawSweep(zipSync({ 'docProps/core.xml': utf8(core) }), reg, groups)).toEqual([]);
     const word2003 =
@@ -143,8 +143,8 @@ describe('raw sweep: what it searches', () => {
 
   it('searches people and companies only when they are masked, and skips short and ordinary words', () => {
     const reg = register('Lehmann', 'Ott');
-    reg.addOrg('Helix Logistik GmbH', ['Helix'], 'GmbH', 'field', 0.95);
-    reg.addOrg('Abc Daten AG', ['Abc'], 'AG', 'field', 0.95);
+    reg.addOrg('Helix Logistik GmbH', ['Helix'], 'GmbH', 'model', 0.95);
+    reg.addOrg('Abc Daten AG', ['Abc'], 'AG', 'model', 0.95);
     const text = utf8('Lehmann, Ott, Helix, Abc');
     expect(rawSweep(text, reg, groups).map((l) => l.text)).toEqual(['Lehmann', 'Helix']);
     expect(rawSweep(text, reg, { ...none, person: true }).map((l) => l.text)).toEqual(['Lehmann']);

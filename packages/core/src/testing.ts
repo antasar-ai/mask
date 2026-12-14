@@ -1,6 +1,7 @@
 // Test helpers, not part of the package index: a small lexicon (the real lists live in packages/core/data
 // and are loaded by the app), and handler helpers that collect segments or replace plain words.
 
+import type { NerModel, NerSpan } from './detect/classify.ts';
 import { HandlerRegistry } from './formats/registry.ts';
 import { MaskJob, type FileOutcome, type JobFile } from './job.ts';
 import { Lexicon, type LexiconData } from './lexicon.ts';
@@ -44,6 +45,26 @@ export const TEST_LEXICON: LexiconData = {
 
 export const testLexicon = () => new Lexicon(TEST_LEXICON);
 
+/**
+ * A stand-in for the AI model: it marks the people and companies a test names, as whole words wherever they stand,
+ * with a score of 0.95. Name each spelling the model would mark ("Anna Müller", "Herrn Zimmermann" → "Zimmermann").
+ */
+export function namesModel(people: string[], orgs: string[] = []): NerModel {
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = (xs: string[]) => (xs.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...xs].sort((a, b) => b.length - a.length).map(esc).join('|')})(?![\\p{L}\\p{N}])`, 'gu') : undefined);
+  const find: [RegExp | undefined, NerSpan['label']][] = [[re(people), 'person'], [re(orgs), 'org']];
+  return {
+    id: 'names-model',
+    async detect(texts) {
+      return texts.map((t) => {
+        const spans: NerSpan[] = [];
+        for (const [r, label] of find) if (r) for (const m of t.matchAll(r)) spans.push({ start: m.index, end: m.index + m[0].length, label, score: 0.95 });
+        return spans.sort((a, b) => a.start - b.start);
+      });
+    },
+  };
+}
+
 export async function collectSegments(handler: FormatHandler, bytes: Uint8Array, path = 'test', registry?: HandlerRegistry): Promise<Segment[]> {
   const segs: Segment[] = [];
   const rewrite: Rewrite = (s) => {
@@ -81,11 +102,11 @@ export async function rewriteWith(handler: FormatHandler, bytes: Uint8Array, map
  * rewrites the files in reverse order, the scanning job records the outcomes in input order).
  * newJob must return a job with its own lexicon and handlers each time, like a fresh worker.
  */
-export async function writeBothWays(newJob: () => MaskJob, files: JobFile[], decide: (job: MaskJob) => void = (j) => j.skipQuestions()) {
+export async function writeBothWays(newJob: () => MaskJob, files: JobFile[], decide: (job: MaskJob) => void = (j) => j.skipQuestions(), model?: NerModel) {
   const scanned = async () => {
     const j = newJob();
     for (const f of files) await j.scanFile(f);
-    await j.classify(undefined);
+    await j.classify(model);
     decide(j);
     return j;
   };
