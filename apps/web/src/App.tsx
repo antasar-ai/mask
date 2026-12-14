@@ -4,7 +4,8 @@ import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from
 import { flushSync } from 'react-dom';
 import type { Entry, FileResult, Question } from '@antasar/mask-core';
 import { Done, type Saved } from './finish.tsx';
-import { next, type Flow, type FlowEvent } from './flow.ts';
+import { How } from './how.tsx';
+import { next, TRANSITIONS, type Flow, type FlowEvent } from './flow.ts';
 import { warmOffline } from './offline.ts';
 import { canPickFolder, Confirm, distinctFiles, download, IN_PARTS, isSystemFile, Mark, mb, Modal, Problem, suggestPassword, today, useFreeSpace, useOnline, useToast, Wordmark, zipFits, type Key } from './parts.tsx';
 import { picked } from './tree.tsx';
@@ -29,7 +30,7 @@ const transition = (change: () => void) => {
   start.call(document, () => flushSync(change));
 };
 /** Events that change the screen: they run as a view transition. */
-const MOVES = new Set<FlowEvent['type']>(['files', 'configure', 'scan', 'scanned', 'write', 'written', 'restore', 'paste', 'back', 'cancel', 'reset', 'undo']);
+const MOVES = new Set<FlowEvent['type']>(['files', 'configure', 'scan', 'scanned', 'write', 'written', 'restore', 'paste', 'how', 'back', 'cancel', 'reset', 'undo']);
 
 export type Progress = Partial<Record<Phase, { done: number; total: number; detail?: string }>>;
 /** Sends a request to the worker; the promise holds its answer, or fails with the worker's error, or with 'Stopped'. */
@@ -69,11 +70,13 @@ export interface Scan {
 const UNCHECKED: Probe = { cpu: { bytes: 0, cached: false, missing: false }, gpu: { bytes: 0, cached: false, missing: true }, graphics: { ok: false, why: 'The system check did not finish.' } };
 
 const STOPPED = 'Stopped';
+/** How it works has its own address, so it can be linked to and the browser's Back button leaves it. */
+const HOW = '/how-it-works';
 export const stopped = (e: unknown) => e instanceof Error && e.message === STOPPED;
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function App() {
-  const [flow, send] = useReducer(next, { step: 'home' } as Flow);
+  const [flow, send] = useReducer(next, { step: location.pathname === HOW ? 'how' : 'home' } as Flow);
   const dispatch = (e: FlowEvent) => (MOVES.has(e.type) ? transition(() => send(e)) : send(e));
   const { step } = flow;
   /** The step as of the last render, for the worker's handlers, which outlive renders. */
@@ -186,6 +189,36 @@ export function App() {
     scrollTo(0, 0);
     if (toast && !toast.action && Date.now() - toast.at > 500) showToast('');
   }, [step]);
+
+  // ---- How it works at /how-it-works: opening it adds a history entry, leaving it takes that entry back ------------
+  const pushed = useRef(false);
+  const current = useRef(step);
+  current.current = step;
+  useEffect(() => {
+    const at = location.pathname === HOW;
+    if (step === 'how' && !at) {
+      history.pushState(null, '', HOW + location.search);
+      pushed.current = true;
+    } else if (step !== 'how' && at) {
+      if (pushed.current) history.back();
+      else history.replaceState(null, '', '/' + location.search);
+      pushed.current = false;
+    }
+  }, [step]);
+  useEffect(() => {
+    // the browser's Back and Forward buttons
+    const moved = () => {
+      const at = location.pathname === HOW;
+      if (!at && current.current === 'how') (pushed.current = false), dispatch({ type: 'back' });
+      else if (at && current.current !== 'how') {
+        // Forward into How it works: only from the screens that link to it; elsewhere the address goes back to the app's
+        if (TRANSITIONS[current.current].how) dispatch({ type: 'how' });
+        else history.replaceState(null, '', '/' + location.search);
+      }
+    };
+    addEventListener('popstate', moved);
+    return () => removeEventListener('popstate', moved);
+  }, []);
 
   // a drop next to the drop zone must not open the file in the tab; leaving with work in hand asks first
   useEffect(() => {
@@ -429,6 +462,7 @@ export function App() {
   else if (step === 'saving') screen = <Saving files={files.length} progress={progress} error={flow.error} folder={!!dest.current} zipOk={!scan || zipFits(copySize(files, scan.skipped), free)} awake={awake} onAwake={setAwake} onCancel={cancel} onRetry={() => (dispatch({ type: 'retry' }), void write())} onBack={() => dispatch({ type: 'back' })} onZip={zipInstead} />;
   else if (step === 'done' && saved) screen = <Done ui={ui} saved={saved} pictures={scan?.pictures ?? new Set()} error={error} storedModel={storedModel} onRemoveModel={() => void removeModel(false)} onKeySaved={() => setSaved({ ...saved, keySaved: true })} onAgain={() => startOver()} />;
   else if (step === 'restore') screen = <Restore ui={ui} session={!!scan || !!saved} error={error} />;
+  else if (step === 'how') screen = <How ui={ui} />;
 
   const busy = step === 'scan' || step === 'saving';
   return (

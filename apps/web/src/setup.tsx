@@ -76,7 +76,7 @@ export function Setup(p: SetupProps) {
               </button>
             )}
           </nav>
-          <Explain />
+          <Explain onHow={() => p.ui.dispatch({ type: 'how' })} />
           <Benefits />
         </>
       ) : (
@@ -260,14 +260,19 @@ function ModelCard({ settings, probe, model, progress, onModel, onDetails }: Set
   );
 }
 
-function Remove({ settings, setSettings }: SetupProps) {
+function Remove({ ui, settings, setSettings }: SetupProps) {
   const g = settings.groups;
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
   const groups = (patch: Partial<Settings['groups']>) => setSettings((s) => ({ ...s, groups: { ...s.groups, ...patch } }));
   const one = (k: keyof Settings['groups']) => ({ checked: g[k], onChange: (on: boolean) => groups({ [k]: on }) });
   return (
     <section className="sect">
-      <h2>What to remove</h2>
+      <div className="sect-head">
+        <h2>What to remove</h2>
+        <button className="link sm" onClick={() => ui.dispatch({ type: 'how' })}>
+          What to expect
+        </button>
+      </div>
       {/* one tick per kind of data the masking tells apart */}
       <div className="choices">
         <Choice small pict={['person', 1]} title="People, emails & phones" badge="Recommended" {...one('person')} />
