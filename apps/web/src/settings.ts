@@ -93,9 +93,9 @@ export function jobOptions(s: Settings): Partial<JobOptions> {
   };
 }
 
-/** Marks go on realistic names only: a placeholder such as Person_001 is plainly a stand-in already. */
-export const marks = (s: Settings) => s.markStandIns && s.style === 'realistic';
-/** A stand-in as it reads in running text: [[Jonas Becker]] and [[phone]] when marks are on. Rounded amounts stay plain. */
+/** Marks go on every stand-in, realistic or placeholder: [[Jonas Becker]], [[Person_001]], [[phone]]. */
+export const marks = (s: Settings) => s.markStandIns;
+/** A stand-in as it reads in running text: [[Jonas Becker]], [[Person_001]] and [[phone]] when marks are on. Rounded amounts stay plain. */
 export const shown = (s: Settings, kind: string, sub: string) => (!marks(s) || kind === 'amount' || sub.startsWith('[[') ? sub : sub.startsWith('[') ? `[${sub}]` : `[[${sub}]]`);
 
 /** The sentence that goes into the AI chat with the copy, so the AI keeps the stand-ins as they are. */

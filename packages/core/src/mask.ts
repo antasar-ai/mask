@@ -18,7 +18,7 @@ export interface MaskOptions {
   style: 'realistic' | 'placeholder';
   /** Words the user wants masked everywhere (project codenames). */
   customWords: string[];
-  /** Wrap stand-in names, companies and streets in running text and table cells: [[Jonas Becker]]. */
+  /** Wrap stand-ins in running text and table cells: [[Jonas Becker]], [[Person_001]], [[phone]]. */
   mark?: boolean;
 }
 
@@ -426,7 +426,7 @@ export class Masker {
   readonly rewrite: Rewrite = (seg) => {
     const { kind, field, valueType, limits } = seg.ctx;
     // a number cell holds no name; replaced, it becomes text ([[phone]]), as it does unmarked. A formula is left unmarked.
-    const mark = !!this.opts.mark && this.opts.style === 'realistic' && MARKED_SEGMENTS.has(kind) && !(kind === 'text' && field) && valueType !== 'formula' && !limits?.maxLength;
+    const mark = !!this.opts.mark && MARKED_SEGMENTS.has(kind) && !(kind === 'text' && field) && valueType !== 'formula' && !limits?.maxLength;
     const placeholder = this.cellPlaceholder(seg.text, kind, field);
     const whole = placeholder && (mark ? { ...placeholder, text: markText(seg.text, placeholder.start, placeholder.end, placeholder.text) } : placeholder);
     // a cell already masked ([[id]] under an ID header) stays as it is
@@ -509,8 +509,7 @@ export class Masker {
       else if ((h.type === 'iban' || h.type === 'id' || h.type === 'secret') && g.ids) fixed.push({ start: h.start, end: h.end, text: `[${h.type}]`, group: 'ids' });
     }
     // [[person4711@maldorin.example]], [[phone]]: marked like the names around them
-    const marking = mark && this.opts.style === 'realistic';
-    if (marking) for (const f of fixed) f.text = markText(text, f.start, f.end, f.text);
+    if (mark) for (const f of fixed) f.text = markText(text, f.start, f.end, f.text);
     if (g.amount) for (const e of amountEdits(text)) fixed.push({ ...e, group: 'amount' });
     const folded = fold(text);
     const kept = this.protector.size ? this.protector.find(text, folded) : [];
@@ -561,11 +560,12 @@ export class Masker {
       const tld = rep.kind === 'domain' ? /^\.\p{L}{2,24}(?![\p{L}\p{N}-]|[./:]\S)/u.exec(text.slice(h.end))?.[0] : undefined;
       const inLink = rep.kind === 'domain' && (/[/.@:]/.test(text[h.start - 1] ?? '') || /^[/:]/.test(text.slice(h.end, h.end + 1)) || (!tld && /^\.\p{L}/u.test(text.slice(h.end, h.end + 2))));
       // already marked (a masked file masked again): no second pair of brackets
-      const marked = marking && MARKED_KINDS.has(rep.kind) && !inLink && !(text.startsWith('[[', h.start - 2) && text.startsWith(']]', h.end + (tld?.length ?? 0)));
+      const marked = mark && MARKED_KINDS.has(rep.kind) && !inLink && !(text.startsWith('[[', h.start - 2) && text.startsWith(']]', h.end + (tld?.length ?? 0)));
       const group = rep.kind === 'literal' ? (LITERAL_GROUP[rep.to.slice(1, -1) as LiteralType] ?? 'ids') : GROUP_OF[rep.kind];
       if (!marked) edits.push({ start: h.start, end, text: core + tail, group });
       else if (tld) edits.push({ start: h.start, end: end + tld.length, text: `[[${core}${tld}]]`, group });
-      else if (JOINED_KINDS.has(rep.kind)) edits.push({ start: h.start, end, text: `[[${core}]]${tail}`, core, tail, group });
+      // Person_001 and Person_002 side by side are two people: [[Person_001]] [[Person_002]], not one mark
+      else if (JOINED_KINDS.has(rep.kind) && this.opts.style === 'realistic') edits.push({ start: h.start, end, text: `[[${core}]]${tail}`, core, tail, group });
       else edits.push({ start: h.start, end, text: markText(text, h.start, h.end, core) + tail, group });
     }
     const out = [...edits, ...all]

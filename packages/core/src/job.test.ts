@@ -437,6 +437,16 @@ describe('stand-ins marked [[like this]]', () => {
     expect(job.getMasker().maskText(t)).toBe(t);
   });
 
+  it('marks placeholders too: [[Person_001]], [[phone]], and puts the names back', async () => {
+    const note = 'Max Müller ist unter +49 30 1234567 erreichbar. Herr Müller prüft.\nAnna Weber ist neu.\n';
+    const { job, out } = await run([file('a.txt', note)], { style: 'placeholder' }, namesModel(['Max Müller', 'Müller', 'Anna Weber']));
+    const t = out.get('a.txt')!;
+    expect(t).toMatch(/^\[\[Person_00(\d)\]\] ist unter \[\[phone\]\] erreichbar\. Herr \[\[Person_00\1\]\] prüft\.\n\[\[Person_00(?!\1)(\d)\]\] ist neu\.\n$/u);
+    const r = new Restorer(job.restoreData().entries);
+    expect(r.restore(t).text).toBe('Max Müller ist unter [phone] erreichbar. Herr Max Müller prüft.\nAnna Weber ist neu.\n');
+    expect(job.getMasker().maskText(t)).toBe(t);
+  });
+
   it('marks a host name whole and leaves links unmarked, so they still work', async () => {
     const note = 'Max Müller (max.mueller@contoso-it.de) betreut contoso-it.de. Mehr unter contoso-it.de/team, https://contoso-it.de/login und www.contoso-it.de.\n';
     const { job, out } = await run([file('a.txt', note)], {}, max);
