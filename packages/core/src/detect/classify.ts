@@ -279,6 +279,8 @@ function addModelOrg(scanner: Scanner, surface: string, ctx: Context, score: num
   // Quasar\Finance, Europe/Berlin: an area path or a time zone, not a company (a company the text names
   // elsewhere is still replaced inside it)
   if (/\S[\\/]\S/.test(surface)) return;
+  // "Anthropic's team": the company is Anthropic
+  surface = surface.replace(/['’]s(?=[^\p{L}\p{N}]*$)/u, '');
   // the legal form at the end, also of several words: UG (haftungsbeschränkt), GmbH & Co. KG
   let legal: string | undefined;
   for (const m of surface.matchAll(lex.legalFormRe)) if (m.index > 0 && !/[\p{L}\p{N}]/u.test(surface.slice(m.index + m[0].length))) legal = m[0];

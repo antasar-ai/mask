@@ -169,6 +169,16 @@ describe('English possessives', () => {
     expect(m![1]).toBe(m![2]);
     expect(masked).not.toMatch(/Papadakis|Lehmann/);
   });
+
+  it('make one company of a name and its possessive', async () => {
+    const text = "Anthropic ships a model. Anthropic's team, and Anthropic’s board, agree.";
+    const { job, text: out } = await run([file('a.txt', text)], {}, namesModel([], ["Anthropic's", 'Anthropic’s', 'Anthropic']));
+    expect([...job.reg.orgs.values()].map((o) => o.name)).toEqual(['Anthropic']);
+    const masked = out('a.txt');
+    const m = /^\[\[(\p{Lu}\p{Ll}+)\]\] ships a model\. \[\[(\p{Lu}\p{Ll}+)\]\]'s team, and \[\[(\p{Lu}\p{Ll}+)\]\]’s board/u.exec(masked);
+    expect(m, masked).not.toBeNull();
+    expect(new Set(m!.slice(1)).size).toBe(1);
+  });
 });
 
 describe('month abbreviations in dates', () => {
