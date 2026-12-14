@@ -95,7 +95,7 @@ export default defineConfig({
   plugins: [react(), localAssets()],
   define: { __EDITION__: JSON.stringify(edition), __VERSION__: JSON.stringify(version) },
   worker: { format: 'es' },
-  optimizeDeps: { exclude: ['@huggingface/transformers', 'onnxruntime-web', 'mupdf'] },
+  optimizeDeps: { exclude: ['@huggingface/transformers', 'onnxruntime-web', '@embedpdf/engine-runtime-wasm32'] },
   server: { headers: { ...headers, 'Content-Security-Policy': CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'") }, port: 5173 },
   preview: { headers, port: 4173 },
   build: { target: 'es2022', sourcemap: true },

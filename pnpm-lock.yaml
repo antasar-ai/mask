@@ -93,6 +93,16 @@ importers:
       '@antasar/mask-core':
         specifier: workspace:*
         version: link:../core
+      '@embedpdf/engine-runtime-wasm32':
+        specifier: 3.6.0
+        version: 3.6.0
+      '@pdf-lib/standard-fonts':
+        specifier: ^1.0.0
+        version: 1.0.0
+      pdf-lib:
+        specifier: ^1.17.1
+        version: 1.17.1
+    devDependencies:
       mupdf:
         specifier: ^1.28.6
         version: 1.28.6
@@ -396,6 +406,9 @@ packages:
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
+
+  '@embedpdf/engine-runtime-wasm32@3.6.0':
+    resolution: {integrity: sha512-6+odcgwc3VOPOqI4nmFZSA2VlvvoLnmbP6ppcXQ9aNUJsCl/kr6Tsbk+M/w2i4cv06czPLzgweVUNVc0+09NYA==}
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -3110,6 +3123,8 @@ snapshots:
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
+
+  '@embedpdf/engine-runtime-wasm32@3.6.0': {}
 
   '@emnapi/runtime@1.11.3':
     dependencies:

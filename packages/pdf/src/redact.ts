@@ -1,17 +1,12 @@
-// Write mode for page text: true redaction of the edited characters, then the substitute drawn in
-// Helvetica at the original baseline. MuPDF removes every glyph whose box touches a redaction area,
-// and glyph boxes of neighbouring lines overlap, so each character first gets a thin band through the
-// middle of its own line rather than its full quad.
+// Write mode for page text: true redaction of the edited characters (PDFium takes the glyphs out of the
+// content streams); draw.ts then draws the substitute in Helvetica at the original baseline. Glyph boxes of
+// neighbouring lines overlap, so each character first gets a thin band through the middle of its own line
+// rather than its full quad; the page text read again afterwards decides whether a wider pass is needed.
 
-import type * as Mupdf from 'mupdf';
 import type { Edit } from '@antasar/mask-core';
-import { checkEdits, encode1252 } from '@antasar/mask-core';
-import type { MuPDF } from './mupdf.ts';
-import { charsInRange, isSpace, pageText, type PdfBlock, type PdfChar, type PdfLine, type PdfText } from './text.ts';
-import { normalizePage } from './content.ts';
-
-/** A substitute wider than the removed text is shrunk to at least this fraction of the original size, then condensed. */
-const MIN_SCALE = 0.7;
+import { checkEdits } from '@antasar/mask-core';
+import { type Pdfium, withMem } from './pdfium.ts';
+import { charsInRange, isSpace, pageText, type PdfBlock, type PdfChar, type PdfLine, type PdfText, type Quad } from './text.ts';
 
 export interface Draw {
   text: string;
@@ -26,15 +21,13 @@ export interface Draw {
 }
 
 export interface PageEditResult {
-  /** Text drawn per substitute, as it will read back from the page (unencodable characters become '?'). */
-  drawn: string[];
+  /** Substitutes to draw where the removed text was (draw.ts). */
+  draws: Draw[];
   /** Characters removed beyond the edited ones (glyph boxes overlapping a redaction area). */
   collateral: number;
   /** Kept characters the content filter moved along their line. */
   shifted: number;
   invisible: number;
-  /** Substitute characters Helvetica cannot draw (drawn as '?'). */
-  undrawable: number;
 }
 
 interface Target {
@@ -64,7 +57,7 @@ const PASSES = [
 /** Advance width, ascent and descent of a character along its line's direction. */
 function frame(ch: PdfChar, dir: [number, number]): { w: number; asc: number; desc: number } {
   const [dx, dy] = dir;
-  const [ux, uy] = [dy, -dx]; // "up" in MuPDF's y-down page space
+  const [ux, uy] = [dy, -dx]; // "up" in the y-down page space
   const q = ch.quad;
   const s = ch.size > 0 ? ch.size : 10;
   let w = (q[2] - q[0]) * dx + (q[3] - q[1]) * dy;
@@ -78,7 +71,7 @@ function frame(ch: PdfChar, dir: [number, number]): { w: number; asc: number; de
   return { w, asc, desc };
 }
 
-function area(t: Target, pass: (typeof PASSES)[number]): Mupdf.Quad {
+function area(t: Target, pass: (typeof PASSES)[number]): Quad {
   const { ch, dir } = t;
   const [dx, dy] = dir;
   const [ux, uy] = [dy, -dx];
@@ -90,23 +83,7 @@ function area(t: Target, pass: (typeof PASSES)[number]): Mupdf.Quad {
   const v0 = -desc + pass.low * h - pass.pad * s;
   const v1 = -desc + pass.high * h + pass.pad * s;
   const P = (x: number, v: number) => [ch.x + dx * x + ux * v, ch.y + dy * x + uy * v];
-  return [...P(x0, v1), ...P(x1, v1), ...P(x0, v0), ...P(x1, v0)] as Mupdf.Quad;
-}
-
-function quadRect(quads: Mupdf.Quad[]): Mupdf.Rect {
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let x1 = -Infinity;
-  let y1 = -Infinity;
-  for (const q of quads) {
-    for (let i = 0; i < 8; i += 2) {
-      x0 = Math.min(x0, q[i]!);
-      x1 = Math.max(x1, q[i]!);
-      y0 = Math.min(y0, q[i + 1]!);
-      y1 = Math.max(y1, q[i + 1]!);
-    }
-  }
-  return [x0, y0, x1, y1];
+  return [...P(x0, v1), ...P(x1, v1), ...P(x0, v0), ...P(x1, v0)] as Quad;
 }
 
 /**
@@ -201,38 +178,7 @@ function drawFor(line: PdfLine, ink: PdfChar[], text: string): Draw {
   else if (isSpace(next.c)) width += Math.min(2 * start.size, 0.8 * Math.max(0, along(next.quad[2] - next.quad[0], next.quad[3] - next.quad[1])));
   // move the start glyph's origin back to its left edge
   const shift = left - along(start.x, start.y);
-  return { text, x: start.x + dx * shift, y: start.y + dy * shift, dir: line.dir, size: start.size, color: start.color, width, invisible: false };
-}
-
-/** Origins of glyphs drawn with text render mode 3 (invisible), e.g. an OCR layer over a scan. */
-function invisibleGlyphs(mu: MuPDF, page: Mupdf.PDFPage): Set<string> {
-  const keys = new Set<string>();
-  const dev = new mu.Device({
-    ignoreText(text, ctm) {
-      text.walk({
-        showGlyph(font, trm) {
-          font.destroy();
-          const x = trm[4] * ctm[0] + trm[5] * ctm[2] + ctm[4];
-          const y = trm[4] * ctm[1] + trm[5] * ctm[3] + ctm[5];
-          keys.add(`${Math.round(x)},${Math.round(y)}`);
-        },
-      });
-    },
-  });
-  try {
-    page.runPageContents(dev, mu.Matrix.identity);
-    dev.close();
-  } finally {
-    dev.destroy();
-  }
-  return keys;
-}
-
-function near(keys: Set<string>, x: number, y: number): boolean {
-  const rx = Math.round(x);
-  const ry = Math.round(y);
-  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (keys.has(`${rx + i},${ry + j}`)) return true;
-  return false;
+  return { text, x: start.x + dx * shift, y: start.y + dy * shift, dir: line.dir, size: start.size, color: start.color, width, invisible: start.invisible };
 }
 
 /** Non-space characters of a page, indexed by character and rounded position. */
@@ -339,204 +285,34 @@ function reappears(before: PdfText, after: PdfText, targets: Target[], pieces: s
   return false;
 }
 
-function redact(page: Mupdf.PDFPage, quads: Mupdf.Quad[], mu: MuPDF): void {
-  const annot = page.createAnnotation('Redact');
-  annot.setQuadPoints(quads);
-  annot.setRect(quadRect(quads));
-  page.applyRedactions(false, mu.PDFPage.REDACT_IMAGE_NONE, mu.PDFPage.REDACT_LINE_ART_NONE, mu.PDFPage.REDACT_TEXT_REMOVE);
-}
-
-/**
- * Latin Extended-A letters of the standard Helvetica (Adobe's base-14 glyph set) that WinAnsiEncoding
- * lacks, by glyph name. They are drawn with a second Helvetica resource whose encoding lists them.
- */
-const EXTRA_GLYPHS = Object.entries({
-  Ā: 'Amacron', ā: 'amacron', Ă: 'Abreve', ă: 'abreve', Ą: 'Aogonek', ą: 'aogonek', Ć: 'Cacute', ć: 'cacute',
-  Č: 'Ccaron', č: 'ccaron', Ď: 'Dcaron', ď: 'dcaron', Đ: 'Dcroat', đ: 'dcroat', Ē: 'Emacron', ē: 'emacron',
-  Ė: 'Edotaccent', ė: 'edotaccent', Ę: 'Eogonek', ę: 'eogonek', Ě: 'Ecaron', ě: 'ecaron', Ğ: 'Gbreve', ğ: 'gbreve',
-  Ģ: 'Gcommaaccent', ģ: 'gcommaaccent', Ī: 'Imacron', ī: 'imacron', Į: 'Iogonek', į: 'iogonek', İ: 'Idotaccent',
-  ı: 'dotlessi', Ķ: 'Kcommaaccent', ķ: 'kcommaaccent', Ĺ: 'Lacute', ĺ: 'lacute', Ļ: 'Lcommaaccent', ļ: 'lcommaaccent',
-  Ľ: 'Lcaron', ľ: 'lcaron', Ł: 'Lslash', ł: 'lslash', Ń: 'Nacute', ń: 'nacute', Ņ: 'Ncommaaccent', ņ: 'ncommaaccent',
-  Ň: 'Ncaron', ň: 'ncaron', Ō: 'Omacron', ō: 'omacron', Ő: 'Ohungarumlaut', ő: 'ohungarumlaut', Ŕ: 'Racute',
-  ŕ: 'racute', Ŗ: 'Rcommaaccent', ŗ: 'rcommaaccent', Ř: 'Rcaron', ř: 'rcaron', Ś: 'Sacute', ś: 'sacute',
-  Ş: 'Scedilla', ş: 'scedilla', Ţ: 'Tcommaaccent', ţ: 'tcommaaccent', Ť: 'Tcaron', ť: 'tcaron', Ū: 'Umacron',
-  ū: 'umacron', Ů: 'Uring', ů: 'uring', Ű: 'Uhungarumlaut', ű: 'uhungarumlaut', Ų: 'Uogonek', ų: 'uogonek',
-  Ź: 'Zacute', ź: 'zacute', Ż: 'Zdotaccent', ż: 'zdotaccent', Ș: 'Scommaaccent', ș: 'scommaaccent',
-});
-/** Code in the second font: 1 + index. */
-const EXTRA_CODE = new Map(EXTRA_GLYPHS.map(([ch], i) => [ch, i + 1]));
-
-const in1252 = (ch: string) => ch.length === 1 && (encode1252(ch)[0] !== 0x3f || ch === '?');
-
-/** Characters the substitute fonts can draw; others become '?'. */
-export function drawable(text: string): string {
-  let out = '';
-  for (const ch of text) out += in1252(ch) || EXTRA_CODE.has(ch) ? ch : '?';
-  return out;
-}
-
-function pdfString(bytes: Uint8Array): string {
-  let s = '(';
-  for (const b of bytes) {
-    if (b === 0x28 || b === 0x29 || b === 0x5c) s += '\\' + String.fromCharCode(b);
-    else if (b < 0x20 || b > 0x7e) s += '\\' + b.toString(8).padStart(3, '0');
-    else s += String.fromCharCode(b);
-  }
-  return s + ')';
-}
-
-const num = (n: number) => {
-  const r = Math.round(n * 10000) / 10000;
-  return Object.is(r, -0) ? '0' : String(r);
-};
-
-export interface FontCache {
-  ref?: Mupdf.PDFObject;
-  extra?: Mupdf.PDFObject;
-  font?: Mupdf.Font;
-}
-
-/** Helvetica with an encoding of EXTRA_GLYPHS, with widths and a ToUnicode map. */
-function extraFont(doc: Mupdf.PDFDocument, font: Mupdf.Font): Mupdf.PDFObject {
-  const hex = (n: number, w: number) => n.toString(16).toUpperCase().padStart(w, '0');
-  const cmap = [
-    '/CIDInit /ProcSet findresource begin 12 dict begin begincmap',
-    '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /AM-Extra-UCS def /CMapType 2 def',
-    '1 begincodespacerange <01> <FF> endcodespacerange',
-    `${EXTRA_GLYPHS.length} beginbfchar`,
-    ...EXTRA_GLYPHS.map(([ch], i) => `<${hex(i + 1, 2)}> <${hex(ch.charCodeAt(0), 4)}>`),
-    'endbfchar endcmap CMapName currentdict /CMap defineresource pop end end',
-  ].join('\n');
-  const dict = doc.addObject({
-    Type: 'Font',
-    Subtype: 'Type1',
-    BaseFont: 'Helvetica',
-    FirstChar: 1,
-    LastChar: EXTRA_GLYPHS.length,
-    Widths: EXTRA_GLYPHS.map(([ch]) => Math.round(font.advanceGlyph(font.encodeCharacter(ch.charCodeAt(0))) * 1000)),
-    Encoding: { Type: 'Encoding', Differences: [1, ...EXTRA_GLYPHS.map(([, name]) => doc.newName(name))] },
+/** Takes the text under the areas out of the page's content streams, form objects included, and writes the page anew. */
+function redact(p: Pdfium, page: number, quads: Quad[]): void {
+  withMem(p, quads.length * 32, (ptr) => {
+    // page space (y down) back to PDF user space
+    quads.forEach((q, i) => q.forEach((v, k) => (p.m.HEAPF32[(ptr >> 2) + i * 8 + k] = k % 2 ? -v : v)));
+    if (!p.call('EPDFText_RedactInQuads', page, ptr, quads.length, 1, 0)) throw new Error('The text could not be redacted');
   });
-  dict.put('ToUnicode', doc.addStream(cmap, {}));
-  return dict;
-}
-
-/** Puts the font under a free name AMHelv[n] into the page's own Resources and returns the name. */
-function fontResource(doc: Mupdf.PDFDocument, pageObj: Mupdf.PDFObject, ref: Mupdf.PDFObject, base: string): string {
-  let res = pageObj.get('Resources');
-  if (!res.isDictionary()) {
-    const inherited = pageObj.getInheritable('Resources');
-    const copy = doc.newDictionary();
-    if (inherited.isDictionary()) inherited.forEach((v, k) => copy.put(k, v));
-    pageObj.put('Resources', copy);
-    res = pageObj.get('Resources');
-  }
-  let fonts = res.get('Font');
-  if (!fonts.isDictionary()) {
-    res.put('Font', doc.newDictionary());
-    fonts = res.get('Font');
-  }
-  const refNum = ref.asIndirect();
-  let name = base;
-  for (let i = 1; ; i++) {
-    const cur = fonts.get(name);
-    if (cur.isNull() || (cur.isIndirect() && cur.asIndirect() === refNum)) break;
-    name = `${base}${i}`;
-  }
-  fonts.put(name, ref);
-  return name;
-}
-
-/** Splits text into runs per font: WinAnsi bytes for the main font, codes for the extra one. */
-function runs(text: string): { extra: boolean; bytes: number[] }[] {
-  const out: { extra: boolean; bytes: number[] }[] = [];
-  for (const ch of text) {
-    const code = EXTRA_CODE.get(ch);
-    const extra = code !== undefined;
-    const last = out[out.length - 1];
-    const run = last && last.extra === extra ? last : (out.push({ extra, bytes: [] }), out[out.length - 1]!);
-    if (extra) run.bytes.push(code);
-    else run.bytes.push(...encode1252(ch));
-  }
-  return out;
-}
-
-function drawOps(
-  draws: Draw[],
-  names: { main: string; extra: () => string },
-  font: Mupdf.Font,
-  toPdf: Mupdf.Matrix,
-  mu: MuPDF,
-): { ops: string; drawn: string[]; undrawable: number } {
-  let ops = '';
-  const drawn: string[] = [];
-  let undrawable = 0;
-  for (const d of draws) {
-    const text = drawable(d.text);
-    for (const ch of d.text) if (!in1252(ch) && !EXTRA_CODE.has(ch)) undrawable++;
-    let adv = 0;
-    for (const ch of text) adv += font.advanceGlyph(font.encodeCharacter(ch.codePointAt(0)!));
-    let size = d.size > 0 ? d.size : 10;
-    let condense = 1;
-    if (adv > 0 && d.width > 0 && adv * size > d.width) {
-      size = Math.max(size * MIN_SCALE, d.width / adv);
-      if (adv * size > d.width) condense = d.width / (adv * size);
-    }
-    const [dx, dy] = d.dir;
-    // glyph space -> page space (y down: glyph "up" is (dy, -dx)) -> PDF user space
-    const m = mu.Matrix.concat([size * condense * dx, size * condense * dy, size * dy, -size * dx, d.x, d.y], toPdf);
-    const rgb = (d.color.length === 3 ? d.color : [0, 0, 0]).map(num).join(' ');
-    const shows = runs(text).map((r) => `/${r.extra ? names.extra() : names.main} 1 Tf ${pdfString(Uint8Array.from(r.bytes))} Tj`);
-    ops += `BT ${d.invisible ? '3 Tr ' : ''}${rgb} rg ${m.map(num).join(' ')} Tm ${shows.join(' ')} ET\n`;
-    drawn.push(text);
-  }
-  return { ops, drawn, undrawable };
-}
-
-function appendContent(doc: Mupdf.PDFDocument, pageObj: Mupdf.PDFObject, ops: string): void {
-  const contents = pageObj.get('Contents');
-  const arr = doc.newArray();
-  // Wrap the existing content in q/Q so a graphics state it leaves behind cannot move our text.
-  arr.push(doc.addStream('q\n', {}));
-  if (contents.isArray()) contents.forEach((v) => arr.push(v));
-  else if (!contents.isNull()) arr.push(contents);
-  arr.push(doc.addStream('\nQ\n' + ops, {}));
-  pageObj.put('Contents', arr);
+  if (!p.call('FPDFPage_GenerateContent', page)) throw new Error('The page could not be written after redaction');
 }
 
 /**
- * Applies the edits of one page: redacts the edited characters, checks they are gone, draws substitutes.
- * Throws when a character survives two redaction passes, so the file fails instead of leaking.
+ * Applies the edits of one page: redacts the edited characters, checks they are gone, and returns the substitutes to draw.
+ * Throws when a character survives every redaction pass, so the file fails instead of leaking.
  */
-export function editPage(
-  mu: MuPDF,
-  doc: Mupdf.PDFDocument,
-  page: Mupdf.PDFPage,
-  before: PdfText,
-  blocks: { block: PdfBlock; edits: Edit[] }[],
-  fonts: FontCache,
-): PageEditResult {
+export function editPage(pdfium: Pdfium, page: number, before: PdfText, blocks: { block: PdfBlock; edits: Edit[] }[]): PageEditResult {
   const p = plan(blocks);
-  if (p.targets.length === 0 && p.draws.length === 0) return { drawn: [], collateral: 0, shifted: 0, invisible: 0, undrawable: 0 };
-
-  const hidden = invisibleGlyphs(mu, page);
-  let invisible = 0;
-  if (hidden.size > 0)
-    for (const d of p.draws)
-      if (near(hidden, d.x, d.y)) {
-        d.invisible = true;
-        invisible++;
-      }
+  if (p.targets.length === 0 && p.draws.length === 0) return { draws: [], collateral: 0, shifted: 0, invisible: 0 };
+  const invisible = p.draws.filter((d) => d.invisible).length;
 
   let collateral = 0;
   let shifted = 0;
   if (p.targets.length > 0) {
-    normalizePage(page);
     let pending = p.targets;
     let after = before;
     let result: Diff = { left: p.targets, moved: 0, shifted: 0, collateral: 0 };
     for (const pass of PASSES) {
-      redact(page, pending.map((t) => area(t, pass)), mu);
-      after = pageText(mu, page);
+      redact(pdfium, page, pending.map((t) => area(t, pass)));
+      after = pageText(pdfium, page);
       result = diff(before, after, p.targets);
       pending = result.left;
       if (pending.length === 0 || result.moved > 0) break;
@@ -548,13 +324,5 @@ export function editPage(
     shifted = result.shifted;
   }
 
-  if (p.draws.length === 0) return { drawn: [], collateral, shifted, invisible, undrawable: 0 };
-  const pageObj = page.getObject();
-  const font = (fonts.font ??= new mu.Font('Helvetica'));
-  const main = fontResource(doc, pageObj, (fonts.ref ??= doc.addSimpleFont(font, 'Latin')), 'AMHelv');
-  let extra: string | undefined;
-  const names = { main, extra: () => (extra ??= fontResource(doc, pageObj, (fonts.extra ??= extraFont(doc, font)), 'AMHelvX')) };
-  const { ops, drawn, undrawable } = drawOps(p.draws, names, font, mu.Matrix.invert(page.getTransform()), mu);
-  appendContent(doc, pageObj, ops);
-  return { drawn, collateral, shifted, invisible, undrawable };
+  return { draws: p.draws, collateral, shifted, invisible };
 }

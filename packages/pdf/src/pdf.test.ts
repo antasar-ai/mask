@@ -9,9 +9,8 @@ import { HandlerRegistry, MaskJob, SkipFileError, applyEdits, encode1252 } from 
 import { collectSegments, rewriteWith, testLexicon, writeBothWays } from '@antasar/mask-core/testing';
 import type { FormatHandler, Segment } from '@antasar/mask-core';
 import { PdfEngineError, pdfHandler } from './index.ts';
-import { loadMupdf } from './mupdf.ts';
+import { loadPdfium } from './pdfium.ts';
 import { distribute } from './redact.ts';
-import { normalizeText } from './content.ts';
 
 // ---------------------------------------------------------------- fixtures, built with MuPDF itself
 
@@ -186,6 +185,18 @@ function charPositions(pdf: Uint8Array): string[] {
   });
   doc.destroy();
   return out;
+}
+
+/** Page text as MuPDF reads it: an independent reader for what the handler drew. */
+function muText(pdf: Uint8Array): string {
+  const doc = mu.Document.openDocument(pdf, 'application/pdf');
+  try {
+    let out = '';
+    for (let i = 0; i < doc.countPages(); i++) out += doc.loadPage(i).toStructuredText().asText();
+    return out;
+  } finally {
+    doc.destroy();
+  }
 }
 
 const pageTextOf = async (pdf: Uint8Array) => (await collectSegments(pdfHandler, pdf)).filter((s) => s.ctx.kind === 'pdf-text').map((s) => s.text).join('\n');
@@ -466,7 +477,8 @@ describe('pdfHandler', () => {
     expect(await pdfHandler.verify(output, ctx)).toEqual({ ok: true, problems: [] });
     const after = await pageTextOf(output);
     expect(after).not.toContain('ygimantas');
-    expect(after).toContain('Łukasz Żak-Dvořák');
+    // PDFium's own Helvetica has no Ż or ř; MuPDF and poppler read the ToUnicode map
+    expect(muText(output)).toContain('Łukasz Żak-Dvořák');
     if (PDFTOTEXT) expect(pdftotext(output)).toContain('Łukasz Żak-Dvořák');
     expect(issues.some((i) => i.code === 'pdf-substitute-glyphs')).toBe(false);
     // a substitute Helvetica cannot draw still removes the original, and says so
@@ -505,19 +517,20 @@ describe('pdfHandler', () => {
   });
 
   it('fails the file that traps the engine and loads a fresh engine for the next one', async () => {
-    const first = await loadMupdf();
-    const countPages = first.PDFDocument.prototype.countPages;
-    first.PDFDocument.prototype.countPages = () => {
-      throw new WebAssembly.RuntimeError('memory access out of bounds');
+    const first = await loadPdfium();
+    const call = first.call;
+    first.call = (fn, ...args) => {
+      if (fn === 'FPDF_GetPageCount') throw new WebAssembly.RuntimeError('memory access out of bounds');
+      return call(fn, ...args);
     };
     try {
       await expect(collectSegments(pdfHandler, report(), 'report.pdf', registry)).rejects.toBeInstanceOf(PdfEngineError);
     } finally {
-      first.PDFDocument.prototype.countPages = countPages;
+      first.call = call;
     }
     const segs = await collectSegments(pdfHandler, report(), 'report.pdf', registry);
     expect(segs.some((s) => s.text.includes('Max Mustermann'))).toBe(true);
-    expect(await loadMupdf()).not.toBe(first);
+    expect(await loadPdfium()).not.toBe(first);
     const { output } = await rewriteWith(pdfHandler, report(), MAP, 'report.pdf', registry);
     expect(await pdfHandler.verify(output, ctx)).toEqual({ ok: true, problems: [] });
   });
@@ -537,20 +550,6 @@ describe('write workers', () => {
     expect(rawText(single[0]!.bytes)).not.toContain('Mustermann');
     expect(parallel).toEqual(single);
     expect(helper.restoreData().entries).toEqual(one.restoreData().entries);
-  });
-});
-
-describe('normalizeText', () => {
-  it('spells out the leading of TD before quote operators, outside strings and inline images', () => {
-    expect(normalizeText("72 720 TD (a) Tj 0 -14.5 TD (b) ' ")).toBe("72 720 TD -720 TL (a) Tj 0 -14.5 TD 14.5 TL (b) ' ");
-    expect(normalizeText('0 -14 TD (b) Tj')).toBeUndefined();
-    expect(normalizeText("(0 -14 TD) Tj (x) '")).toBeUndefined();
-    expect(normalizeText("BI /W 1 /H 1 ID \u0000 0 -9 TD EI 0 -14 TD (b) '")).toBe("BI /W 1 /H 1 ID \u0000 0 -9 TD EI 0 -14 TD 14 TL (b) '");
-  });
-
-  it('splits TJ arrays into Tj strings and number-only TJ arrays', () => {
-    expect(normalizeText('[(Hel) -20 <6c6f> 5 -3] TJ [3 1] 0 d [()] TJ')).toBe('(Hel) Tj [-20] TJ <6c6f> Tj [5 -3] TJ [3 1] 0 d () Tj');
-    expect(normalizeText('[-250] TJ /Span << /ActualText (x) >> BDC [(a)]TJ EMC')).toBe('[-250] TJ /Span << /ActualText (x) >> BDC (a) Tj EMC');
   });
 });
 
