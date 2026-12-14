@@ -668,3 +668,20 @@ describe('the same job however it is spread over threads', () => {
     expect(whileScanning.restoreData().entries).toEqual(atEnd.restoreData().entries);
   });
 });
+
+describe('the list of replacements', () => {
+  it('shows each person as the model marked them, and the switch keeps the whole person', async () => {
+    const text = 'Steve Okonkwo prüft das. Okonkwo meldet sich. Ritterwald sagt zu.';
+    const { job } = await run([file('a.txt', text)], {}, namesModel(['Steve Okonkwo', 'Okonkwo', 'Ritterwald']));
+    const rows = job.entries();
+    expect(rows.map((e) => [e.text, e.kind])).toEqual([
+      ['Steve Okonkwo', 'person'],
+      ['Ritterwald', 'person'],
+    ]);
+    // Okonkwo alone counts for the person
+    expect(rows[0]!.mentions).toBe(2);
+    job.answer(rows[0]!.key, 'keep');
+    expect(job.getMasker().maskText(text)).toMatch(/^Steve Okonkwo prüft das\. Okonkwo meldet sich\. \p{Lu}\p{Ll}+ sagt zu\.$/u);
+    expect(job.entries()[0]).toMatchObject({ text: 'Steve Okonkwo', decision: 'keep', substitute: 'Steve Okonkwo' });
+  });
+});

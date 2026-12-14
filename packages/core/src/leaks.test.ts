@@ -305,6 +305,15 @@ describe('company names', () => {
     expect(text('a.txt')).toContain('testet GPT-4o im Projekt. GPT-4o ist');
     expect(text('a.txt')).not.toContain('Wolkenbank');
   });
+
+  it('replace the capitals that name a company the model found (JFX 3rd-Party Hausbau), also alone', async () => {
+    const { job, text } = await run([file('a.txt', 'Auftrag an JFX 3rd-Party Hausbau. JFX liefert im Mai.')], {}, namesModel([], ['JFX 3rd-Party Hausbau']));
+    expect(job.files.get('a.txt')!.status).toBe('written');
+    expect(text('a.txt')).not.toContain('JFX');
+    // the same stand-in alone, in capitals as JFX was written
+    const [, standIn] = /^Auftrag an \[\[(\p{Lu}\p{Ll}+) 3rd-Party \p{Lu}\p{Ll}+\]\]\. \[\[(\p{Lu}+)\]\] liefert im Mai\.$/u.exec(text('a.txt')) ?? [];
+    expect(text('a.txt')).toContain(`[[${standIn!.toUpperCase()}]] liefert`);
+  });
 });
 
 describe('file and folder names', () => {

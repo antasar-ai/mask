@@ -426,7 +426,7 @@ function Names({ entries, settings, onDecide, onClose }: { entries: Entry[] | nu
   const [filter, setFilter] = useState('');
   const f = filter.toLowerCase();
   const rows = (entries ?? []).filter((e) => !f || e.text.toLowerCase().includes(f) || e.substitute.toLowerCase().includes(f));
-  const kind = { first: 'first name', last: 'surname', org: 'company' };
+  const kind = { person: 'person', org: 'company' };
   return (
     <Modal title="All replacements" wide onClose={onClose}>
       <p className="meta">{entries ? `${plural(entries.length, 'entry', 'entries')}. Toggle off to keep a term unchanged everywhere.` : 'Loading replacements'}</p>

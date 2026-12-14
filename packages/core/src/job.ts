@@ -7,7 +7,7 @@ import { extOf } from './formats/encoding.ts';
 import { IMAGE_EXT, isSystemFile, MAX_FILE_SIZE, VIDEO_EXT } from './formats/media.ts';
 import type { Lexicon } from './lexicon.ts';
 import { Masker, type MaskOptions, type RestoreEntry } from './mask.ts';
-import { Register, type Decision, type RegisterSnapshot } from './register.ts';
+import { Register, type Decision, type NameToken, type PairEntry, type RegisterSnapshot } from './register.ts';
 import type { RestoreData } from './restore.ts';
 import { parsePersonName } from './detect/names.ts';
 import { nameKey } from './text/normalize.ts';
@@ -92,7 +92,8 @@ export interface WriteSnapshot {
 
 export interface Entry {
   key: string;
-  kind: 'first' | 'last' | 'org';
+  /** What the model said it is. */
+  kind: 'person' | 'org';
   text: string;
   substitute: string;
   mentions: number;
@@ -260,11 +261,16 @@ export class MaskJob {
   /** The user's call on a name in the review: keep it as it is, or mask it after all. */
   answer(key: string, decision: Decision) {
     const [kind, k] = key.split(/:(.*)/s) as [string, string];
-    const e = kind === 'first' ? this.reg.first.get(k) : kind === 'last' ? this.reg.last.get(k) : this.reg.orgs.get(k);
-    if (!e) return;
-    e.decision = decision;
-    e.answered = true;
+    const pair = kind === 'pair' ? this.reg.pairs.get(k) : undefined;
+    const all = pair ? this.pairTokens(pair) : [kind === 'first' ? this.reg.first.get(k) : kind === 'last' ? this.reg.last.get(k) : this.reg.orgs.get(k)];
+    for (const e of all) if (e) (e.decision = decision), (e.answered = true);
     this.masker = undefined;
+  }
+
+  /** The tokens of a person the model marked with first name and surname: Anna, and Middendorf and Hüls. */
+  private pairTokens(p: PairEntry): NameToken[] {
+    const parts = p.lastFull.split(/[\s-]+/).map((w) => this.reg.last.get(nameKey(w)));
+    return [this.reg.first.get(nameKey(p.first)), ...parts].filter((t): t is NameToken => !!t);
   }
 
   /**
@@ -469,10 +475,27 @@ export class MaskJob {
   entries(limit = 3000): Entry[] {
     const m = this.getMasker();
     const out: Entry[] = [];
+    const hidden = (t: NameToken) => t.decision === 'keep' && !t.answered;
+    // a person as the model marked them: "Steve Canny" is one row, not a first name and a surname
+    const paired = new Set<NameToken>();
+    for (const [key, p] of this.reg.pairs) {
+      // "Wolf Sabine" in a file name is Sabine Wolf: one row, as the masker gives it one stand-in
+      const rev = this.reg.pairs.get(`${nameKey(p.last)}|${nameKey(p.first)}`);
+      if (rev && rev !== p && (rev.mentions > p.mentions || (rev.mentions === p.mentions && nameKey(rev.first) < nameKey(p.first)))) continue;
+      const first = this.reg.first.get(nameKey(p.first));
+      const last = this.reg.last.get(nameKey(p.last));
+      const ts = this.pairTokens(p);
+      if (!first || !last || ts.every(hidden)) continue;
+      ts.forEach((t) => paired.add(t));
+      const text = `${first.text} ${p.lastFull}`;
+      const decision = ts.every((t) => t.decision === 'keep') ? 'keep' : 'mask';
+      out.push({ key: `pair:${key}`, kind: 'person', text, substitute: decision === 'keep' ? text : m.maskText(text), mentions: last.mentions, files: last.files.size, decision });
+    }
+    // a name the model marked on its own: "Ritterwald", "Steve"
     for (const [kind, map] of [['last', this.reg.last], ['first', this.reg.first]] as const) {
       for (const t of map.values()) {
-        if (t.decision === 'keep' && !t.answered) continue;
-        out.push({ key: `${kind}:${t.key}`, kind, text: t.text, substitute: t.decision === 'keep' ? t.text : m.maskText(t.text), mentions: t.mentions, files: t.files.size, decision: t.decision });
+        if (hidden(t) || paired.has(t)) continue;
+        out.push({ key: `${kind}:${t.key}`, kind: 'person', text: t.text, substitute: t.decision === 'keep' ? t.text : m.maskText(t.text), mentions: t.mentions, files: t.files.size, decision: t.decision });
       }
     }
     for (const o of this.reg.orgs.values()) {
