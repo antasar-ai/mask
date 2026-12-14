@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "license": "AGPL-3.0-only",
+  "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -12,6 +12,11 @@
   },
   "dependencies": {
     "@antasar/mask-core": "workspace:*",
+    "@embedpdf/engine-runtime-wasm32": "3.6.0",
+    "@pdf-lib/standard-fonts": "^1.0.0",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
     "mupdf": "^1.28.6"
   }
 }
