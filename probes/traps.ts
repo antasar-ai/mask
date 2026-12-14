@@ -27,8 +27,6 @@ const files = readdirSync(dir)
 const job = new MaskJob(lex, new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]), { seed: 'traps', markStandIns: false });
 for (const f of files) await job.scanFile(f);
 await job.classify(model);
-console.log(`questions (masked unless answered): ${job.questions().map((q) => q.text).join(', ') || '-'}`);
-job.skipQuestions();
 
 let words = 0;
 let changed = 0;

@@ -1087,7 +1087,6 @@ async function runJob(env: Env, docs: Doc[], mode: Mode, opts: Options, people: 
   };
   for (const d of docs) await job.scanFile(file(d.path));
   await job.classify(mode === 'silent' ? SILENT : oracle(people, keep));
-  job.skipQuestions();
   const outs = new Map<string, { path: string; bytes: Uint8Array } | null>();
   for (const d of docs) outs.set(d.path, await job.writeFile(file(d.path)));
   return { job, ins, outs };

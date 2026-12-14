@@ -60,7 +60,6 @@ await step('scan', async () => {
 });
 await step('decide', async () => {
   await job.classify(model);
-  job.skipQuestions();
 });
 let out = 0;
 await step('write', async () => {

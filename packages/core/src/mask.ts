@@ -287,8 +287,8 @@ export class Masker {
   private patterns(): { text: string; caseSensitive: boolean; value: Rep }[] {
     const out: { text: string; caseSensitive: boolean; value: Rep }[] = [];
     const g = this.opts.groups;
-    const add = (texts: Iterable<string>, rep: Rep, caseSensitive = rep.ambiguous) => {
-      for (const t of texts) if (t.trim()) out.push({ text: t, caseSensitive, value: rep });
+    const add = (texts: Iterable<string>, rep: Rep) => {
+      for (const t of texts) if (t.trim()) out.push({ text: t, caseSensitive: rep.ambiguous, value: rep });
     };
     for (const [k, v] of this.customMap) {
       const orig = this.opts.customWords.find((w) => nameKey(w) === k)!;
@@ -343,7 +343,7 @@ export class Masker {
         // Wolf alone is the surname of Sabine Wolf when the job names it more often as a surname than as a first name
         const asLast = this.reg.last.get(t.key);
         if (asLast && asLast.decision !== 'keep' && asLast.mentions > t.mentions && this.lastMap.has(t.key)) continue;
-        add(withGenitive(this.spellingsOf('first', t.text)), { kind: 'first', to, ambiguous: t.ambiguous && !t.everywhere }, t.ambiguous);
+        add(withGenitive(this.spellingsOf('first', t.text)), { kind: 'first', to, ambiguous: t.ambiguous });
       }
       // a company written exactly so wins over a derived spelling of a surname: Kahler IT AG and Anselm Kähler
       const orgWords = g.org ? new Set(this.reg.activeOrgs().flatMap((o) => o.distinctive.map((d) => d.toLowerCase()))) : new Set<string>();
@@ -352,7 +352,7 @@ export class Masker {
         if (!to) continue;
         const own = t.text.toLowerCase();
         const forms = this.spellingsOf('last', t.text).filter((sp) => sp.toLowerCase() === own || !orgWords.has(sp.toLowerCase()));
-        add(withGenitive(forms), { kind: 'last', to, ambiguous: t.ambiguous && !t.everywhere }, t.ambiguous);
+        add(withGenitive(forms), { kind: 'last', to, ambiguous: t.ambiguous });
       }
       for (const whole of this.reg.phrases.values()) {
         // the particles go with the name: van den Berg → Moorbach
@@ -540,7 +540,7 @@ export class Masker {
           ? h.pattern.value.strict
             ? readsAsInitialsStrict(text, h.start, h.end, this.knownInitials)
             : readsAsInitials(text, h.start, h.end)
-          : !h.pattern.value.ambiguous || marked(marks, h.start, h.end) || mentioned(text, h.start),
+          : !h.pattern.value.ambiguous || marked(marks, h.start, h.end),
       );
     const edits: (Edit & { core?: string; tail?: string })[] = [];
     const all = fixed.sort((a, b) => a.start - b.start);
@@ -873,11 +873,6 @@ function mergeMarks(text: string, edits: (Edit & { core?: string; tail?: string 
     } else out.push(e);
   }
   return out.map(({ start, end, text, group }) => ({ start, end, text, group }));
-}
-
-/** @Poppy: a known name right after an @ is a person mentioned, whatever the word means. */
-function mentioned(text: string, start: number): boolean {
-  return text[start - 1] === '@' && !/[\p{L}\p{N}._-]/u.test(text[start - 2] ?? '');
 }
 
 /**

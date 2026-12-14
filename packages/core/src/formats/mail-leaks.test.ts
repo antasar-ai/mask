@@ -20,7 +20,6 @@ async function mask(files: JobFile[]) {
   for (const f of [NOTES, ...files]) await job.scanFile(f);
   // the notes name the people; the model finds them there, and the masker wherever else they stand
   await job.classify(namesModel(['Jürgen Müller', 'Klaus Krause', 'Petra Lehmann', 'Petra Łukasik']));
-  job.skipQuestions();
   const out = new Map<string, Uint8Array>();
   for (const f of files) {
     const r = await job.writeFile(f);

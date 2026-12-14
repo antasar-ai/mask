@@ -198,7 +198,6 @@ function saveReport(saved: Saved) {
     row('Replacements', `${st.style === 'realistic' ? 'realistic names' : 'placeholders'}${st.markStandIns ? ', bracketed [[ ]]' : ''}`),
     row('Custom words masked', `${st.hideOn ? words(st.hide).length : 0} words`),
     row('Words kept unchanged', `${st.keepOn ? words(st.keep).length : 0} words`),
-    row('Review uncertain matches', st.careful ? 'yes' : 'no'),
     row('Review decisions', `${a.mask} masked, ${a.keep} kept, ${a.added} added`),
     row('Files', `${saved.files.length} read, ${saved.summary.written} masked and verified, ${skipped} excluded`),
     row('Replacements', saved.summary.replacements),

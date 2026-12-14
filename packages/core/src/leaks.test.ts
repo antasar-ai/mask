@@ -26,7 +26,6 @@ async function run(files: JobFile[], opts: Partial<JobOptions> = {}, model?: Ner
   const job = new MaskJob(lex, registry(), { seed: 'test', ...opts });
   for (const f of files) await job.scanFile(f);
   await job.classify(model);
-  job.skipQuestions();
   const out = new Map<string, Uint8Array>();
   for (const f of files) {
     const r = await job.writeFile(f);
@@ -343,7 +342,6 @@ describe('file and folder names', () => {
     await job.classify(undefined);
     // as the model registers it when it reads the title as an ID
     job.reg.addLiteral('id', 'Akte_2026-04-07_137', note.path);
-    job.skipQuestions();
     const r = await job.writeFile(note);
     expect(job.files.get(note.path)!.detail).toBeUndefined();
     expect(r!.path).toBe('Protokolle/[id].txt');

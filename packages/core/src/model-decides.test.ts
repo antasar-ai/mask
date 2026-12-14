@@ -1,6 +1,6 @@
 // The model decides who is a person or a company; no rule on the word lists does. A name that is also a word
-// (Koch, Will, Grant) is replaced where the model marked it, or wherever it stands capitalised when the model marked
-// most of those places; never in lower case ("please grant", "we will"). The fake model answers as the real one
+// (Koch, Will, Grant) is replaced only where the model marked it, so "please grant" and "we will" stay. The fake
+// model answers as the real one
 // (bardsai EU PII v3, int8) did when the job read these files; probes/traps.ts runs them with the real model.
 
 import { readFileSync } from 'node:fs';
@@ -68,7 +68,6 @@ async function mask(model: NerModel | undefined) {
   const job = new MaskJob(lexicon(), new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]), { seed: 'traps', markStandIns: false });
   for (const f of files) await job.scanFile(f);
   await job.classify(model);
-  job.skipQuestions();
   const out = new Map<string, string>();
   for (const f of files) {
     const r = await job.writeFile(f);

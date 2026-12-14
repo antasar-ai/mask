@@ -250,34 +250,6 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
     if (!had) scanner.marks.set(key, marks);
     else for (const m of marks) if (!had.some((h) => h.start === m.start && h.end === m.end)) had.push(m);
   }
-  byMajority(scanner);
-}
-
-/** Share of its capitalised places the model must mark a name that is also a word in, for it to be replaced in all of them. */
-const MAJORITY = 0.5;
-
-/**
- * A name that is also a word (Herbst, Klinke) is replaced wherever it stands when the model marked it as a person in
- * most of the places it stands (capitalised, as a word of its own): "Status from Herbst's view" goes with the five
- * places the model marked. "Rolle", marked once in nineteen, stays a word.
- */
-function byMajority(scanner: Scanner): void {
-  const toks = [...scanner.reg.first.values(), ...scanner.reg.last.values()].filter((t) => t.ambiguous);
-  if (!toks.length) return;
-  const byText = new Map(toks.map((t) => [t.text, t]));
-  const re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(${[...byText.keys()].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?=['’]?s?(?![\\p{L}\\p{M}\\p{N}]))`, 'gu');
-  const seen = new Map<string, number>();
-  const named = new Map<string, number>();
-  for (const { text, key, at } of scanner.texts) {
-    const marks = scanner.marks.get(key);
-    for (const m of text.matchAll(re)) {
-      const w = m[1]!;
-      seen.set(w, (seen.get(w) ?? 0) + 1);
-      const a = m.index - at;
-      if (marks?.some((k) => k.label === 'person' && k.start <= a && a + w.length <= k.end)) named.set(w, (named.get(w) ?? 0) + 1);
-    }
-  }
-  for (const [w, t] of byText) if ((named.get(w) ?? 0) >= MAJORITY * (seen.get(w) ?? 0) && (named.get(w) ?? 0) > 0) t.everywhere = true;
 }
 
 /** Soft person spans next to a sure one become part of it: only whitespace or a hyphen between them. */

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import type { Entry, FileResult, Question } from '@antasar/mask-core';
+import type { Entry, FileResult } from '@antasar/mask-core';
 import { Done, type Saved } from './finish.tsx';
 import { How } from './how.tsx';
 import { next, TRANSITIONS, type Flow, type FlowEvent } from './flow.ts';
@@ -45,10 +45,9 @@ export interface Ui {
   fail: (e: unknown) => void;
 }
 
-/** The scan and what was decided since: answers to the questions, names typed in the check. */
+/** The scan and what was decided since: names kept or masked in the check, names typed there. */
 export interface Scan {
   summary: Summary;
-  questions: Question[];
   skipped: FileResult[];
   pictures: Set<string>;
   usedModel: boolean;

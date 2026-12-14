@@ -340,7 +340,6 @@ function Options({ ui, files, ruled, settings, setSettings, previous, setPreviou
         <Switch label="Reuse previous recovery key" hint="Load an earlier .antasar key to keep replacements consistent across runs." checked={reuse} onChange={(on) => (setReuse(on), on || setPrevious(undefined))}>
           <KeySlot ui={ui} value={previous} onChange={setPrevious} empty="The .antasar file from an earlier run" />
         </Switch>
-        <Switch label="Review uncertain matches" hint="Manually confirm edge cases. Off: masked automatically." checked={settings.careful} onChange={(on) => set({ careful: on })} />
       </div>
     </section>
   );

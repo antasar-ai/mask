@@ -132,9 +132,6 @@ t('scan', t0);
 t0 = performance.now();
 await job.classify(model);
 t('classify', t0);
-const questions = job.questions();
-console.log(`questions: ${questions.length}${questions.length ? ` (${questions.slice(0, 8).map((q) => q.text).join(', ')})` : ''}`);
-job.skipQuestions();
 
 t0 = performance.now();
 rmSync(out, { recursive: true, force: true });

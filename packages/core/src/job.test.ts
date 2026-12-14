@@ -20,7 +20,6 @@ async function run(files: JobFile[], opts: Partial<JobOptions> = {}, model?: Ner
   const job = new MaskJob(testLexicon(), registry(), opts);
   for (const f of files) await job.scanFile(f);
   await job.classify(model);
-  job.skipQuestions();
   const out = new Map<string, string>();
   for (const f of files) {
     const r = await job.writeFile(f);
@@ -94,7 +93,6 @@ describe('MaskJob', () => {
     const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
     for (const f of files) await job.scanFile(f);
     await job.classify(namesModel(['Anna Müller', 'Anna Mueller']));
-    job.skipQuestions();
     // the second file is looked at first, before anything is written
     const shown = (await job.preview(files[2]!)).outPath;
     const written = new Map<string, string>();
@@ -279,7 +277,6 @@ describe('surnames with particles', () => {
     const note = 'Morgen geht es den Berg hinauf. Der Berg ist steil. Danach informiert van den Berg das Team.';
     await job.scanFile(file('b.txt', note));
     await job.classify(namesModel(['van den Berg']));
-    job.skipQuestions();
     const out = fromUtf8((await job.writeFile(file('b.txt', note)))!.bytes);
     expect(out).toContain('den Berg hinauf');
     expect(out).not.toContain('van den Berg das');
@@ -398,7 +395,6 @@ describe('a surname inside a city name', () => {
     const text = 'Herr Limbach lädt nach Limbach-Oberfrohna ein.';
     await job.scanFile(file('a.txt', text));
     await job.classify(namesModel(['Herr Limbach']));
-    job.skipQuestions();
     const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
     expect(out).toContain('Limbach-Oberfrohna');
     expect(out).not.toMatch(/Herr Limbach/);
@@ -476,7 +472,6 @@ describe('stand-ins that make sense', () => {
     const job = new MaskJob(lex(), registry(), opts);
     await job.scanFile(file('a.txt', text));
     await job.classify(namesModel(people));
-    job.skipQuestions();
     return { job, out: fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes) };
   }
 
@@ -517,7 +512,6 @@ describe('stand-ins that make sense', () => {
     const text = 'Paul Best, Eva May\nTeam. Best Practices sind dokumentiert.\nMay 2026 ist der Termin.\nPaul will update the board before May.\nBest Practices gelten weiter.\nBest regards,\nHerr Best\n';
     await job.scanFile(file('a.txt', text));
     await job.classify(namesModel(['Paul Best', 'Eva May', 'Paul', 'Herr Best']));
-    job.skipQuestions();
     const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
     expect(out).toContain('Team. Best Practices sind');
     expect(out).toContain('\nMay 2026 ist');
@@ -532,7 +526,6 @@ describe('stand-ins that make sense', () => {
     const text = 'Rolf Klinke, Max Koch\n§ 4 KLINKE hat das Risiko gesetzt.\n4. Koch berichtet.\nNr. 7 Klinke prüft.\nDas kostet 5 Mark.\n';
     await job.scanFile(file('a.txt', text));
     await job.classify(namesModel(['Rolf Klinke', 'Max Koch', 'KLINKE', 'Klinke', 'Koch']));
-    job.skipQuestions();
     const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
     expect(out).not.toMatch(/klinke|Koch/i);
     expect(out).toContain('kostet 5 Mark.');
@@ -550,7 +543,6 @@ describe('stand-ins that make sense', () => {
     const name = 'Wolf Sabine - Statusbericht.txt';
     await job.scanFile(file(name, text));
     await job.classify(namesModel(['Sabine Wolf', 'Wolf Sabine']));
-    job.skipQuestions();
     const out = fromUtf8((await job.writeFile(file(name, text)))!.bytes);
     expect(out).not.toMatch(/sabine|wolf/i);
     const [, f, l] = /^(\p{L}+) (\p{L}+) kommt/u.exec(out)!;
@@ -570,14 +562,12 @@ describe('stand-ins that make sense', () => {
 });
 
 describe('a name that is also a word', () => {
-  it('goes only where the model marked it, and everywhere once the model marked most of its uses', async () => {
+  it('goes only where the model marked it, however often the model marked it elsewhere', async () => {
     const cook = namesModel(['Max Koch']);
-    const few = 'Der Koch in der Kantine kocht. Der Koch hat frei. Max Koch prüft.\n';
-    const one = (await run([file('a.txt', few)], { markStandIns: false }, cook)).out.get('a.txt')!;
-    expect(one).toMatch(/^Der Koch in der Kantine kocht\. Der Koch hat frei\. \p{L}+ \p{L}+ prüft\.\n$/u);
-    expect(one).not.toContain('Max Koch');
-    const most = 'Max Koch prüft. Max Koch meldet sich. Der Koch kocht.\n';
-    expect((await run([file('a.txt', most)], { markStandIns: false }, cook)).out.get('a.txt')).not.toContain('Koch');
+    const text = 'Max Koch prüft. Max Koch meldet sich. Der Koch kocht.\n';
+    const out = (await run([file('a.txt', text)], { markStandIns: false }, cook)).out.get('a.txt')!;
+    expect(out).toMatch(/^\p{L}+ \p{L}+ prüft\. \p{L}+ \p{L}+ meldet sich\. Der Koch kocht\.\n$/u);
+    expect(out).not.toContain('Max Koch');
   });
 });
 

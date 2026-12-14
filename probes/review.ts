@@ -58,7 +58,6 @@ if (!noModel) {
 const job = new MaskJob(lex, new HandlerRegistry([...handlers, ...textFamilyHandlers, textFallbackHandler]), { seed: 'review', threshold });
 for (const f of files) await job.scanFile(f);
 await job.classify(model);
-job.skipQuestions();
 
 const word = (t: string) => t.split(/[\s-]+/).some((w) => lex.isOrdinary(w) || lex.isCity(w));
 const rows: { kind: string; text: string; mentions: number; files: number; word: boolean; sources: string; where: string }[] = [];

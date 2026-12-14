@@ -12,7 +12,6 @@ export interface Settings {
   keepOn: boolean;
   style: 'realistic' | 'placeholder';
   markStandIns: boolean;
-  careful: boolean;
   ai: boolean;
   /** Where the AI model should run; the graphics card only when the system check found it usable (runOn). */
   device: Device;
@@ -32,7 +31,6 @@ export const DEFAULTS: Settings = {
   keepOn: false,
   style: 'realistic',
   markStandIns: true,
-  careful: false,
   ai: true,
   device: 'gpu',
   skip: '',
@@ -92,7 +90,6 @@ export function jobOptions(s: Settings): Partial<JobOptions> {
     markStandIns: s.markStandIns,
     customWords: s.hideOn ? words(s.hide) : [],
     neverMask: s.keepOn ? words(s.keep) : [],
-    ...(s.careful ? { minMentions: 1, maxQuestions: 50, threshold: 0.2 } : {}),
   };
 }
 

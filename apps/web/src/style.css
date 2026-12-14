@@ -1844,54 +1844,6 @@ label.node {
   padding: 8px;
 }
 
-.ask {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 28px;
-  background: var(--paper);
-  box-shadow: var(--shadow-2);
-  animation: rise 0.3s var(--ease-out);
-  transition: opacity 0.18s, transform 0.18s;
-}
-.ask.out-mask {
-  opacity: 0;
-  transform: translateX(-32px) rotate(-1.5deg);
-}
-.ask.out-keep {
-  opacity: 0;
-  transform: translateX(32px) rotate(1.5deg);
-}
-.ask-q {
-  color: var(--mute);
-}
-.term {
-  font: 400 24px/30px var(--font-display);
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-}
-.ask blockquote {
-  padding-left: 12px;
-  border-left: 2px solid var(--fog-3);
-  color: var(--ink-2);
-}
-mark.point {
-  background: var(--fog);
-  font-weight: 500;
-}
-.ask .row {
-  margin-top: 8px;
-}
-.ask .btn {
-  flex: 1;
-}
-.asked {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 20px;
-  background: var(--fog-1);
-}
 .search {
   display: flex;
   align-items: center;

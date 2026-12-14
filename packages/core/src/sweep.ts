@@ -41,7 +41,7 @@ export function leakMatcher(reg: Register, groups: Record<MaskGroup, boolean>, e
   const lex = reg.lex;
   if (groups.person) {
     for (const t of reg.activeTokens('last')) {
-      if (t.ambiguous || t.text.length < 4 || t.decision === 'ask') continue;
+      if (t.ambiguous || t.text.length < 4) continue;
       for (const s of spellings(t.text)) pats.push({ text: s, caseSensitive: false, value: t.text });
     }
     const masked = (m: Map<string, { decision: string }>, k: string) => {

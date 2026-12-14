@@ -57,11 +57,8 @@ for (const f of files) {
 }
 await job.classify(model);
 
-const questions = job.questions();
-const badQ = questions.filter((q) => !isPlanted(q.text));
 const entries = job.entries(100000);
 const wrong = entries.filter((e) => e.decision !== 'keep' && !isPlanted(e.text));
 const words = wrong.reduce((n, e) => n + e.mentions, 0);
-console.log(`questions ${questions.length}, not names ${badQ.length}: ${badQ.map((q) => q.text).join(', ')}`);
 console.log(`entries ${entries.length}, replaced but not planted ${wrong.length} (${words} mentions)`);
 for (const e of wrong.sort((a, b) => b.mentions - a.mentions).slice(0, 60)) console.log(`  ${String(e.mentions).padStart(4)}  ${e.kind.padEnd(5)} ${e.text}`);

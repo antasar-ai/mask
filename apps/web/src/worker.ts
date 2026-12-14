@@ -461,7 +461,6 @@ async function write(out: FileSystemDirectoryHandle | undefined, zipName: string
 
 async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, password: string | undefined, writers: number | undefined, leaveOut: Set<string>, check: () => void): Promise<FromWorker> {
   const j = job!;
-  j.skipQuestions();
   check();
   const sink = out ? undefined : await zipSink(zipName);
   const dirs = new Map<string, Promise<FileSystemDirectoryHandle>>();
@@ -704,7 +703,7 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
     case 'scan': {
       const { job: j, ...r } = await scan(m.files, m.options, m.device, m.previous);
       const files = [...j.files.values()];
-      return { reply: { type: 'scanned', summary: j.summary(), questions: j.questions(), skipped: files.filter((f) => f.status === 'skipped'), overview: j.overview(), ...r } };
+      return { reply: { type: 'scanned', summary: j.summary(), skipped: files.filter((f) => f.status === 'skipped'), overview: j.overview(), ...r } };
     }
     case 'decide':
       job!.answer(m.key, m.decision);

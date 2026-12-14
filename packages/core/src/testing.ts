@@ -102,7 +102,7 @@ export async function rewriteWith(handler: FormatHandler, bytes: Uint8Array, map
  * rewrites the files in reverse order, the scanning job records the outcomes in input order).
  * newJob must return a job with its own lexicon and handlers each time, like a fresh worker.
  */
-export async function writeBothWays(newJob: () => MaskJob, files: JobFile[], decide: (job: MaskJob) => void = (j) => j.skipQuestions(), model?: NerModel) {
+export async function writeBothWays(newJob: () => MaskJob, files: JobFile[], decide: (job: MaskJob) => void = () => {}, model?: NerModel) {
   const scanned = async () => {
     const j = newJob();
     for (const f of files) await j.scanFile(f);

@@ -7,7 +7,7 @@ import { extOf } from './formats/encoding.ts';
 import { IMAGE_EXT, isSystemFile, MAX_FILE_SIZE, VIDEO_EXT } from './formats/media.ts';
 import type { Lexicon } from './lexicon.ts';
 import { Masker, type MaskOptions, type RestoreEntry } from './mask.ts';
-import { Register, type Context, type Decision, type RegisterSnapshot } from './register.ts';
+import { Register, type Decision, type RegisterSnapshot } from './register.ts';
 import type { RestoreData } from './restore.ts';
 import { parsePersonName } from './detect/names.ts';
 import { nameKey } from './text/normalize.ts';
@@ -28,8 +28,6 @@ export interface JobOptions {
   markStandIns: boolean;
   customWords: string[];
   neverMask: string[];
-  maxQuestions: number;
-  minMentions: number;
   /** Mask when the model is at least this sure, 0..1. */
   threshold: number;
   /** Seed for picking substitutes. Default: a new random seed per job, so the same real name does not
@@ -54,8 +52,6 @@ export const DEFAULT_OPTIONS: JobOptions = {
   style: 'realistic',
   customWords: [],
   neverMask: [],
-  maxQuestions: 20,
-  minMentions: 3,
   markStandIns: true,
   threshold: 0.3,
   maxFileSize: MAX_FILE_SIZE,
@@ -112,16 +108,6 @@ export interface PreviewSegment {
   record?: string;
   /** Where the segment sits in the file (Segment.loc), e.g. "ppt/slides/slide3.xml#p2": the preview groups slides and pages by it. */
   loc?: string;
-}
-
-export interface Question {
-  key: string;
-  kind: 'first' | 'last' | 'org';
-  text: string;
-  mentions: number;
-  files: number;
-  contexts: Context[];
-  modelScore?: number;
 }
 
 
@@ -271,16 +257,8 @@ export class MaskJob {
     if (model) await classifyFullText(this.scanner, model, this.options.threshold, onProgress, started);
   }
 
-  questions(): Question[] {
-    const out: Question[] = [];
-    for (const [kind, map] of [['first', this.reg.first], ['last', this.reg.last]] as const) {
-      for (const t of map.values()) if (t.decision === 'ask') out.push({ key: `${kind}:${t.key}`, kind, text: t.text, mentions: t.mentions, files: t.files.size, contexts: t.contexts.slice(0, 3), modelScore: t.modelScore });
-    }
-    for (const o of this.reg.orgs.values()) if (o.decision === 'ask') out.push({ key: `org:${o.key}`, kind: 'org', text: o.name, mentions: o.mentions, files: o.files.size, contexts: o.contexts.slice(0, 3) });
-    return out.sort((a, b) => b.mentions - a.mentions).slice(0, this.options.maxQuestions);
-  }
-
-  answer(key: string, decision: Exclude<Decision, 'ask'>) {
+  /** The user's call on a name in the review: keep it as it is, or mask it after all. */
+  answer(key: string, decision: Decision) {
     const [kind, k] = key.split(/:(.*)/s) as [string, string];
     const e = kind === 'first' ? this.reg.first.get(k) : kind === 'last' ? this.reg.last.get(k) : this.reg.orgs.get(k);
     if (!e) return;
@@ -312,11 +290,6 @@ export class MaskJob {
     }
     if (!this.options.customWords.includes(t)) this.options.customWords = [...this.options.customWords, t];
     return 'word';
-  }
-
-  /** Every question not answered falls back to the default: mask. */
-  skipQuestions() {
-    for (const q of this.questions()) this.answer(q.key, 'mask');
   }
 
   getMasker(): Masker {

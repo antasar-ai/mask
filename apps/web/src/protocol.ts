@@ -1,7 +1,7 @@
 // Messages between the page and the worker that does all reading, detecting and writing. A request may
 // carry an id; the answer to it carries the same id (see call() in App.tsx). Progress has no id.
 
-import type { Edit, Entry, FileOutcome, FileResult, JobOptions, LexiconFiles, MaskJob, PreviewSegment, Question, WriteSnapshot } from '@antasar/mask-core';
+import type { Edit, Entry, FileOutcome, FileResult, JobOptions, LexiconFiles, MaskJob, PreviewSegment, WriteSnapshot } from '@antasar/mask-core';
 
 export interface InputFile {
   path: string;
@@ -69,7 +69,7 @@ export type FromWorker = { id?: number } & (
   | { type: 'model'; device: Device; gpuError?: string }
   | { type: 'progress'; phase: Phase; done: number; total: number; detail?: string }
   /** pictures: files with pictures inside, whose content nobody checked. */
-  | ({ type: 'scanned'; summary: Summary; questions: Question[]; skipped: FileResult[]; pictures: string[]; overview: Overview } & ModelUse)
+  | ({ type: 'scanned'; summary: Summary; skipped: FileResult[]; pictures: string[]; overview: Overview } & ModelUse)
   | { type: 'entries'; entries: Entry[]; overview: Overview }
   | { type: 'added'; added: Added[]; entries: Entry[]; overview: Overview }
   | { type: 'preview'; path: string; outPath: string; segments: PreviewSegment[]; more: boolean }

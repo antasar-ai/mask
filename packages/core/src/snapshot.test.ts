@@ -95,7 +95,6 @@ describe('MaskJob.fromSnapshot', () => {
       const model = namesModel(people, ['Helix Logistik GmbH']);
       const { one, coordinator, helper, single, parallel } = await writeBothWays(() => new MaskJob(testLexicon(), handlers(), options), files, (j) => {
         j.addName('Lehmann');
-        j.skipQuestions();
       }, model);
 
       expect(single.filter(Boolean).length).toBeGreaterThanOrEqual(7);

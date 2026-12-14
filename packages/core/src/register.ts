@@ -7,7 +7,7 @@ import { isParticle } from './detect/names.ts';
 import { nameKey, own } from './text/normalize.ts';
 import type { MaskGroup, SegmentKind } from './types.ts';
 
-export type Decision = 'mask' | 'keep' | 'ask';
+export type Decision = 'mask' | 'keep';
 /**
  * The files an entry occurs in: how many, and the paths of the first 64. A name in every file of a
  * 20 GB folder must not keep every path. Files are scanned one after the other, so a repeat of the
@@ -53,18 +53,15 @@ export interface NameToken {
   role: 'first' | 'last';
   /** First names: gender for the substitute. */
   gender?: 'm' | 'f' | 'u';
-  /** Also an ordinary word (Mark, Koch): replaced only where it reads as a name, as written (never "please grant"). */
+  /** Also an ordinary word (Mark, Koch): replaced only where the model marked it as a name. */
   ambiguous: boolean;
-  /** An ambiguous name the model marked in most places it stands capitalised: replaced in all of them. */
-  everywhere?: boolean;
   confidence: number;
-  modelScore?: number;
   sources: Set<Source>;
   mentions: number;
   files: FileTally;
   contexts: Context[];
   decision: Decision;
-  /** Set when the user answered a question about it. */
+  /** Set when the user decided it in the review. */
   answered?: boolean;
   /** Every spelling seen: Gülsoy from a header, guelsoy from an address. */
   variants: Set<string>;
@@ -308,7 +305,7 @@ export class Register {
   /**
    * Everything writing reads, as plain data that survives postMessage. Map and Set order is kept: the
    * masker hands out substitutes in that order (pairs by mentions, then insertion; streets, initials).
-   * File tallies and contexts are left out: they feed the review screen, never a written file.
+   * File tallies and contexts are left out: they tell where a name was found, never go into a written file.
    */
   snapshot(): RegisterSnapshot {
     const token = ({ files: _f, contexts: _c, ...t }: NameToken): TokenData => ({ ...t, sources: new Set(t.sources), variants: new Set(t.variants) });
