@@ -585,8 +585,6 @@ export const canPickFolder = typeof window !== 'undefined' && 'showDirectoryPick
 /** A ZIP is built whole in the browser's own storage before it downloads, so it needs its size free twice over. */
 export const ZIP_MAX = 2e9;
 export const zipFits = (bytes: number, free: number | undefined) => bytes <= ZIP_MAX && (free === undefined || bytes * 2 <= free);
-/** The most a ZIP may hold here. */
-export const zipLimit = (free: number | undefined) => Math.min(ZIP_MAX, free === undefined ? ZIP_MAX : free / 2);
 
 /** Room left in the browser's own storage, once known. */
 export function useFreeSpace(): number | undefined {
