@@ -91,27 +91,6 @@ export function ascii(p: Pdfium, s: string): number {
   return ptr;
 }
 
-/** Reads a UTF-16LE string of `bytes` bytes, without a trailing NUL. */
-export function readWide(p: Pdfium, ptr: number, bytes: number): string {
-  let s = '';
-  for (let i = 0; i + 1 < bytes; i += 2) {
-    const c = p.m.HEAPU8[ptr + i]! | (p.m.HEAPU8[ptr + i + 1]! << 8);
-    if (c === 0) break;
-    s += String.fromCharCode(c);
-  }
-  return s;
-}
-
-/** Calls a PDFium getter that fills a UTF-16 buffer and returns the bytes needed (with the NUL). */
-export function getWide(p: Pdfium, get: (buf: number, len: number) => number): string {
-  const need = get(0, 0);
-  if (need <= 2) return '';
-  return withMem(p, need, (buf) => {
-    get(buf, need);
-    return readWide(p, buf, need);
-  });
-}
-
 // ---------------------------------------------------------------- documents
 
 export const FPDF_ERR_PASSWORD = 4;

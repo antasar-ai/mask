@@ -185,10 +185,10 @@ function ModelCard({ settings, probe, model, progress, onModel, onDetails }: Set
     title = 'Checking this computer';
     text = 'Finding the right AI model';
   } else if (!on) {
-    // only a site without the model files gets here: masking then uses word lists alone
+    // only a site without the model files gets here: the model decides every name and company, so masking can't start
     tile = <Pict name="off" tint={5} />;
     title = 'No AI model on this site';
-    text = 'Without it, names inside sentences can slip through.';
+    text = 'Masking needs it to find names and companies, so it can’t start here.';
   } else if (model.state === 'loading') {
     tile = busy(3);
     const going = dl && dl.done < dl.total;
@@ -201,9 +201,11 @@ function ModelCard({ settings, probe, model, progress, onModel, onDetails }: Set
         <Icon name="warn" size={20} />
       </span>
     );
-    title = 'The download stopped';
-    // the title already says it: no second "The download stopped." underneath
-    text = explain(model.error ?? '').text.replace(/^The download stopped\. /, '');
+    // the title says what stopped: no second "The download stopped." underneath
+    const why = explain(model.error ?? '').text;
+    const download = why.startsWith('The download stopped. ');
+    title = download ? 'The download stopped' : 'Local AI couldn’t start';
+    text = download ? why.replace('The download stopped. ', '') : why;
     action = (
       <button className="btn sm" onClick={onModel}>
         Try again
@@ -223,7 +225,7 @@ function ModelCard({ settings, probe, model, progress, onModel, onDetails }: Set
       : short
         ? `Needs ${mb(bytes)}. This browser has only ${mb(probe.free!)} free.`
         : on === 'cpu' && memory !== undefined && memory < 4
-          ? `This device reports ${memory} GB of memory. The model may not start here; masking then uses word lists alone.`
+          ? `This device reports ${memory} GB of memory. The model may not start here, and masking needs it.`
           : `Detects names in running text. ${bytes ? `${mb(bytes)}, one-time` : 'One-time download'}, runs locally.`;
     action = (
       <button className="btn pri sm" disabled={!online} onClick={onModel}>
@@ -340,7 +342,6 @@ function Options({ ui, files, ruled, settings, setSettings, previous, setPreviou
         <Switch label="Reuse previous recovery key" hint="Load an earlier .antasar key to keep replacements consistent across runs." checked={reuse} onChange={(on) => (setReuse(on), on || setPrevious(undefined))}>
           <KeySlot ui={ui} value={previous} onChange={setPrevious} empty="The .antasar file from an earlier run" />
         </Switch>
-        <Switch label="Review uncertain matches" hint="Manually confirm edge cases. Off: masked automatically." checked={settings.careful} onChange={(on) => set({ careful: on })} />
       </div>
     </section>
   );
@@ -365,6 +366,8 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan }: 
   const c = counts(files, unpicked, ruled);
   const bytes = read.reduce((n, f) => n + f.file.size, 0);
   const on = runOn(settings, probe);
+  // ?ai=off turns the model off for tests; otherwise no model means no masking
+  const noModel = settings.ai && !!probe && !on;
   const fresh = on && probe && !probe[on].cached;
   const ai = !probe ? 'Checking this computer' : !on ? 'Not on this site' : fresh ? (probe[on].bytes ? `Downloads first, ${mb(probe[on].bytes)}` : 'Downloads first') : <Ready>Ready</Ready>;
   const gone = removes(settings);
@@ -402,7 +405,7 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan }: 
       />
       {stuck && <Note tone="risk">{tooBig(bytes)}</Note>}
       {files.length ? (
-        <button className="btn pri big" disabled={!probe || !read.length || stuck || (!!previous && previous.state !== 'ok')} onClick={onScan}>
+        <button className="btn pri big" disabled={!probe || noModel || !read.length || stuck || (!!previous && previous.state !== 'ok')} onClick={onScan}>
           Start masking
         </button>
       ) : (

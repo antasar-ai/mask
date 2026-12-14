@@ -12,7 +12,6 @@ export interface Settings {
   keepOn: boolean;
   style: 'realistic' | 'placeholder';
   markStandIns: boolean;
-  careful: boolean;
   ai: boolean;
   /** Where the AI model should run; the graphics card only when the system check found it usable (runOn). */
   device: Device;
@@ -32,7 +31,6 @@ export const DEFAULTS: Settings = {
   keepOn: false,
   style: 'realistic',
   markStandIns: true,
-  careful: false,
   ai: true,
   device: 'gpu',
   skip: '',
@@ -85,15 +83,13 @@ export const GROUPS: [MaskGroup, string, string, string][] = [
 
 export const words = (s: string) => s.split(/[,;\n]/).map((w) => w.trim()).filter(Boolean);
 
-export function jobOptions(s: Settings, basic: boolean): Partial<JobOptions> {
+export function jobOptions(s: Settings): Partial<JobOptions> {
   return {
     groups: s.groups,
     style: s.style,
     markStandIns: s.markStandIns,
     customWords: s.hideOn ? words(s.hide) : [],
     neverMask: s.keepOn ? words(s.keep) : [],
-    detection: basic ? 'basic' : 'thorough',
-    ...(s.careful ? { minMentions: 1, maxQuestions: 50, threshold: 0.2 } : {}),
   };
 }
 

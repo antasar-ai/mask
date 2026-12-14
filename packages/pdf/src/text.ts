@@ -271,20 +271,6 @@ export function textOf(chars: (PdfChar | null)[], images: number): PdfText {
   return { blocks, chars: n, images };
 }
 
-/** Whether PDFium found characters it cannot map to Unicode (a font whose letters read as other letters). */
-export function unicodeErrors(p: Pdfium, page: number): number {
-  const tp = p.call('FPDFText_LoadPage', page);
-  if (!tp) return 0;
-  try {
-    const n = p.call('FPDFText_CountChars', tp);
-    let errors = 0;
-    for (let i = 0; i < n; i++) if (p.call('FPDFText_HasUnicodeMapError', tp, i) === 1) errors++;
-    return errors;
-  } finally {
-    p.call('FPDFText_ClosePage', tp);
-  }
-}
-
 /** The characters of block text [start, end), split per line. Offsets of line separators are skipped. */
 export function charsInRange(block: PdfBlock, start: number, end: number): { line: PdfLine; chars: PdfChar[] }[] {
   const out: { line: PdfLine; chars: PdfChar[] }[] = [];

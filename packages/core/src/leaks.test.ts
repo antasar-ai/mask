@@ -13,7 +13,7 @@ import { MaskJob, type JobFile, type JobOptions } from './job.ts';
 import { Lexicon } from './lexicon.ts';
 import { Masker } from './mask.ts';
 import { Register } from './register.ts';
-import { TEST_LEXICON, testLexicon } from './testing.ts';
+import { namesModel, TEST_LEXICON, testLexicon } from './testing.ts';
 import type { NerModel } from './detect/classify.ts';
 
 const registry = () => new HandlerRegistry([xlsxHandler, zipHandler, ...textFamilyHandlers, textFallbackHandler]);
@@ -26,7 +26,6 @@ async function run(files: JobFile[], opts: Partial<JobOptions> = {}, model?: Ner
   const job = new MaskJob(lex, registry(), { seed: 'test', ...opts });
   for (const f of files) await job.scanFile(f);
   await job.classify(model);
-  job.skipQuestions();
   const out = new Map<string, Uint8Array>();
   for (const f of files) {
     const r = await job.writeFile(f);
@@ -98,7 +97,8 @@ describe('register literals', () => {
       },
     });
     const csv = `Issue key,Comment\nPHX-8,"25/Jan/26 11:09 AM;${acc};Feedback kommt"\n`;
-    const { text } = await run([file('jira.json', json), file('ado.json', ado), file('jira.csv', csv)]);
+    const model = namesModel(['Anna Müller', 'Rolf Zimmermann', 'Sabine Brandt', 'Katrin Lehmann']);
+    const { text } = await run([file('jira.json', json), file('ado.json', ado), file('jira.csv', csv)], {}, model);
     const all = text('jira.json') + text('ado.json') + text('jira.csv');
     for (const leak of [acc, 'rzimm', 'JIRAUSER10101', 'sbrandt', '0f1e2d3c-4b5a', 'aad.MDAw', 'Katrin', 'Lehmann', 'Müller', 'Zimmermann']) expect(all, leak).not.toContain(leak);
     expect(text('jira.json')).toContain('[~accountid:[[id]]]');
@@ -110,9 +110,9 @@ describe('register literals', () => {
 });
 
 describe('header cells and column cues', () => {
-  it('finds names in a header row', async () => {
+  it('masks the names the model finds in a header row', async () => {
     const csv = 'Aufgabe;Anna Lehmann;Rolf Zimmermann\nTestdaten;x;\nAbnahme;;x\n';
-    const { text } = await run([file('matrix.csv', csv)]);
+    const { text } = await run([file('matrix.csv', csv)], {}, namesModel(['Anna Lehmann', 'Rolf Zimmermann']));
     expect(text('matrix.csv')).not.toMatch(/Lehmann|Zimmermann/);
     expect(text('matrix.csv')).toMatch(/^Aufgabe;/);
   });
@@ -149,7 +149,7 @@ describe('header cells and column cues', () => {
 describe('Turkish dotless i', () => {
   it('replaces a name with ı written in capitals', () => {
     const reg = new Register(testLexicon());
-    reg.addName(undefined, 'Kılınç', 'field', 0.95);
+    reg.addName(undefined, 'Kılınç', 'model', 0.95);
     expect(masker(reg).maskText('KILINÇ hat das Risiko gesetzt.')).not.toContain('KILIN');
   });
 });
@@ -172,12 +172,11 @@ describe('English possessives', () => {
 });
 
 describe('month abbreviations in dates', () => {
-  it('are no name candidates and are not replaced', async () => {
+  it('are not replaced when a person has that first name', async () => {
     const lex = new Lexicon({ ...TEST_LEXICON, firstNames: [...TEST_LEXICON.firstNames, { n: 'Jan', g: 'm' }] });
     const csv = 'Key,Created,Comment\nPHX-1,25/Jan/26 11:09,Jan Lehmann prüft das am 3. Jan 2026\nPHX-2,03-Mar-2026,Mar 5 2026 erledigt\n';
-    const { job, text } = await run([file('jira.csv', csv)], {}, undefined, lex);
-    expect([...job.scanner.candidates.keys()]).not.toContain('mar');
-    expect(job.scanner.candidates.get('jan')?.mentions ?? 0).toBeLessThanOrEqual(1);
+    const { job, text } = await run([file('jira.csv', csv)], {}, namesModel(['Jan Lehmann']), lex);
+    expect(job.reg.first.has('jan')).toBe(true);
     const out = text('jira.csv');
     expect(out).toContain('25/Jan/26 11:09');
     expect(out).toContain('3. Jan 2026');
@@ -187,10 +186,11 @@ describe('month abbreviations in dates', () => {
 
 describe('seed', () => {
   const csv = 'Name,Rolle\nAnna Lehmann,PL\nRolf Zimmermann,Architekt\n';
+  const people = ['Anna Lehmann', 'Rolf Zimmermann', 'Anna van der Berg', 'Jonas Weber'];
   const subs = async (opts: Partial<JobOptions>) => {
     const job = new MaskJob(testLexicon(), registry(), opts);
     await job.scanFile(file('a.csv', csv));
-    await job.classify(undefined);
+    await job.classify(namesModel(people));
     return { job, text: job.getMasker().maskText('Anna Lehmann, Rolf Zimmermann') };
   };
 
@@ -212,7 +212,7 @@ describe('seed', () => {
     const twin = `${was('Anna')} ${was('Lehmann')}`;
     const job = new MaskJob(testLexicon(), registry(), { previous: data.entries, previousSeed: data.seed });
     await job.scanFile(file('a.csv', `${csv}${twin},QA\n`));
-    await job.classify(undefined);
+    await job.classify(namesModel([...people, twin]));
     const out = job.getMasker().maskText(`Anna Lehmann, ${twin}`);
     expect(out).not.toContain(was('Lehmann'));
     // everyone else keeps the earlier stand-in
@@ -222,10 +222,10 @@ describe('seed', () => {
   const followUp = async (style: 'realistic' | 'placeholder', csv1: string, csv2: string) => {
     const one = new MaskJob(testLexicon(), registry(), { style, seed: 'one' });
     await one.scanFile(file('a.csv', csv1));
-    await one.classify(undefined);
+    await one.classify(namesModel(people));
     const two = new MaskJob(testLexicon(), registry(), { style, seed: 'two', previous: one.restoreData().entries });
     await two.scanFile(file('a.csv', csv2));
-    await two.classify(undefined);
+    await two.classify(namesModel(people));
     return [one.getMasker(), two.getMasker()] as const;
   };
 
@@ -270,7 +270,8 @@ describe('mail addresses', () => {
 
 describe('company names', () => {
   it('replace a hyphenated company word whole, so the file passes its check', async () => {
-    const { job, text } = await run([file('a.txt', 'Vertrag mit der Nordwerk-Flux AG.\nAnsprechpartner bei Nordwerk-Flux ist Jens Wolter.\n')]);
+    const model = namesModel(['Jens Wolter'], ['Nordwerk-Flux AG', 'Nordwerk-Flux']);
+    const { job, text } = await run([file('a.txt', 'Vertrag mit der Nordwerk-Flux AG.\nAnsprechpartner bei Nordwerk-Flux ist Jens Wolter.\n')], {}, model);
     expect(job.files.get('a.txt')!.status).toBe('written');
     expect(text('a.txt')).not.toMatch(/Nordwerk|Flux/);
     expect(text('a.txt')).toMatch(/der \[\[\p{Lu}\p{Ll}+ AG\]\]\.\nAnsprechpartner bei \[\[\p{Lu}\p{Ll}+\]\]/u);
@@ -278,7 +279,7 @@ describe('company names', () => {
 
   it('leave a date before the name out of it, in the text and in the file name', async () => {
     const name = '202404-Dienstvertrag Wolkenbank AG.txt';
-    const { job } = await run([file(name, 'Siehe 202404-Dienstvertrag Wolkenbank AG.')]);
+    const { job } = await run([file(name, 'Siehe 202404-Dienstvertrag Wolkenbank AG.')], {}, namesModel([], ['Wolkenbank AG']));
     expect([...job.reg.orgs.values()].map((o) => o.name)).toEqual(['Wolkenbank AG']);
     expect(job.files.get(name)!.status).toBe('written');
     expect(job.files.get(name)!.outPath).toMatch(/^202404-Dienstvertrag \p{Lu}\p{Ll}+ AG\.txt$/u);
@@ -299,7 +300,7 @@ describe('company names', () => {
 describe('file and folder names', () => {
   it('masks a surname glued into a file name and keeps the separators', async () => {
     const team = file('team.csv', 'Name\nAnna Lehmann\n');
-    const { job } = await run([team, file('Protokolle/BerichtLehmann_2026.txt', 'x'), file('AzureDevOps_workitems.txt', 'y')]);
+    const { job } = await run([team, file('Protokolle/BerichtLehmann_2026.txt', 'x'), file('AzureDevOps_workitems.txt', 'y')], {}, namesModel(['Anna Lehmann', 'Lehmann']));
     const out = job.files.get('Protokolle/BerichtLehmann_2026.txt')!.outPath!;
     expect(out).toMatch(/^Protokolle\/Bericht\p{Lu}\p{Ll}+_2026\.txt$/u);
     expect(out).not.toContain('Lehmann');
@@ -308,7 +309,7 @@ describe('file and folder names', () => {
 
   it('masks a glued name in a file name inside a ZIP the same way as at the top', async () => {
     const zip = zipSync({ 'ProtokollLehmann.txt': utf8('x'), 'Lehmann_Vertrag.txt': utf8('y') });
-    const { job, out } = await run([file('team.csv', 'Name\nAnna Lehmann\n'), file('Protokolle/ProtokollLehmann.txt', 'x'), file('akte.zip', zip)]);
+    const { job, out } = await run([file('team.csv', 'Name\nAnna Lehmann\n'), file('Protokolle/ProtokollLehmann.txt', 'x'), file('akte.zip', zip)], {}, namesModel(['Anna Lehmann', 'Lehmann']));
     const top = job.files.get('Protokolle/ProtokollLehmann.txt')!.outPath!.split('/')[1]!;
     const names = Object.keys(unzipSync(out.get('akte.zip')!));
     expect(names).toContain(top);
@@ -318,7 +319,7 @@ describe('file and folder names', () => {
   it('refuses a ZIP whose entry name still holds a glued name', async () => {
     const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
     await job.scanFile(file('team.csv', 'Name\nAnna Lehmann\n'));
-    await job.classify(undefined);
+    await job.classify(namesModel(['Anna Lehmann']));
     const m = job.getMasker();
     m.fileName = (p: string) => p; // a masker that forgets file names
     expect(await job.writeFile(file('akte.zip', zipSync({ 'ProtokollLehmann.txt': utf8('x') })))).toBeNull();
@@ -327,10 +328,9 @@ describe('file and folder names', () => {
 
   it('does not split product words that are never masked', async () => {
     const lex = new Lexicon({ ...TEST_LEXICON, firstNames: [...TEST_LEXICON.firstNames, { n: 'Dev', g: 'm' }], neverMask: [...TEST_LEXICON.neverMask, 'Azure DevOps', 'DevOps'] });
-    const { job } = await run([file('03 Azure DevOps/AzureDevOps_export.txt', 'Die Pipeline läuft.'), file('DevOpsPlan.txt', 'z')], {}, undefined, lex);
-    // the file names do not make "Dev" a name
+    // a model that marks Dev wherever it reads it as a word of its own: the file names must not split it off
+    const { job } = await run([file('03 Azure DevOps/AzureDevOps_export.txt', 'Die Pipeline läuft.'), file('DevOpsPlan.txt', 'z')], {}, namesModel(['Dev']), lex);
     expect(job.reg.first.has('dev')).toBe(false);
-    expect(job.scanner.candidates.has('dev')).toBe(false);
     expect(job.files.get('03 Azure DevOps/AzureDevOps_export.txt')!.outPath).toBe('03 Azure DevOps/AzureDevOps_export.txt');
     expect(job.files.get('DevOpsPlan.txt')!.outPath).toBe('DevOpsPlan.txt');
   });
@@ -342,7 +342,6 @@ describe('file and folder names', () => {
     await job.classify(undefined);
     // as the model registers it when it reads the title as an ID
     job.reg.addLiteral('id', 'Akte_2026-04-07_137', note.path);
-    job.skipQuestions();
     const r = await job.writeFile(note);
     expect(job.files.get(note.path)!.detail).toBeUndefined();
     expect(r!.path).toBe('Protokolle/[id].txt');
@@ -353,7 +352,7 @@ describe('file and folder names', () => {
     const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
     const team = file('team.csv', 'Name\nAnna Lehmann\n');
     await job.scanFile(team);
-    await job.classify(undefined);
+    await job.classify(namesModel(['Anna Lehmann']));
     // a path the masker got wrong must not be written
     job.outPath = (p: string) => `Lehmann/${p}`;
     expect(await job.writeFile(team)).toBeNull();
@@ -364,7 +363,7 @@ describe('file and folder names', () => {
     const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
     const team = file('team.csv', 'Name\nAnna Lehmann\n');
     await job.scanFile(team);
-    await job.classify(undefined);
+    await job.classify(namesModel(['Anna Lehmann']));
     job.outPath = (p: string) => `Lehmann/${p}`;
     expect(await job.writeFile(team)).toBeNull();
     expect(job.files.get('team.csv')).toMatchObject({ status: 'skipped', reason: 'unsafe', held: true });
@@ -377,7 +376,7 @@ describe('file and folder names', () => {
     const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
     const files = [file('a.csv', 'Name\nAnna Lehmann\n'), file('b.csv', 'Name\nAnna Lehmann, Max Krause\n'), file('c.csv', 'Name\nAnna Lehmann\n')];
     for (const f of files) await job.scanFile(f);
-    await job.classify(undefined);
+    await job.classify(namesModel(['Anna Lehmann', 'Max Krause']));
     job.outPath = (p: string) => `Lehmann/${p}`;
     job.holdTotal = 60;
     for (const f of files) expect(await job.writeFile(f)).toBeNull();
@@ -389,7 +388,7 @@ describe('file and folder names', () => {
   it('scans each folder once', async () => {
     const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
     for (let i = 0; i < 50; i++) await job.scanFile(file(`Lehmann/n${i}.txt`, 'x'));
-    expect(job.scanner.candidates.get('lehmann')?.mentions).toBe(1);
+    expect(job.scanner.texts.filter((t) => t.kind === 'file-name' && t.text === 'Lehmann')).toHaveLength(1);
   });
 
   it('skips system files at top level', async () => {
@@ -406,10 +405,10 @@ describe('file and folder names', () => {
     // the substitute Lehmann gets with this seed, written in lower case: a later entry that is not renamed
     const probe = new MaskJob(testLexicon(), registry(), { seed: 'test' });
     await probe.scanFile(team);
-    await probe.classify(undefined);
+    await probe.classify(namesModel(['Anna Lehmann', 'Lehmann']));
     const sub = probe.getMasker().maskText('Lehmann').toLowerCase();
     const zip = zipSync({ '.DS_Store': utf8('Lehmann'), '__MACOSX/._a.txt': utf8('x'), 'docs/._a.txt': utf8('x'), 'docs/a.txt': utf8('ok'), 'Lehmann.txt': utf8('1'), [`${sub}.txt`]: utf8('2') });
-    const { out } = await run([team, file('pack.zip', zip)]);
+    const { out } = await run([team, file('pack.zip', zip)], {}, namesModel(['Anna Lehmann', 'Lehmann']));
     const names = Object.keys(unzipSync(out.get('pack.zip')!));
     expect(names.sort()).toEqual([`${sub}.txt`, 'docs/a.txt', `${sub.charAt(0).toUpperCase()}${sub.slice(1)} (2).txt`].sort());
   });

@@ -54,19 +54,9 @@ export const STREET_PREPOSITIONS = ['Am', 'An der', 'An den', 'Auf der', 'Auf de
 
 export const capitalise = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
-// ---- titles, greetings and closings ----------------------------------------------------------------------
+// ---- titles ----------------------------------------------------------------------
 
 export const MALE_TITLES = ['Herr', 'Herrn', 'Hr.', 'Mr', 'Mr.'];
 export const FEMALE_TITLES = ['Frau', 'Fr.', 'Mrs', 'Mrs.', 'Ms', 'Ms.', 'Miss'];
 /** Before a name: Herrn Weber, Dr. Anna Berg. */
 export const TITLES = [...MALE_TITLES, ...FEMALE_TITLES, 'Dr.', 'Prof.'];
-/** Before a name: Hallo Anna, Liebe Frau Berg, Thank you Jonas. */
-export const GREETINGS = ['Hallo', 'Hi', 'Hey', 'Moin', 'Servus', 'Grüezi', 'Gruezi', 'Liebe', 'Lieber', 'Liebes', 'Dear', 'Hello', 'Guten Morgen', 'Guten Tag', 'Guten Abend', 'Danke', 'Thanks', 'Thank you'];
-const GRUESSE = ['grüße', 'grüsse', 'gruesse'];
-/** The noun of a closing; a word before it starts a phrase, not a name: "Best regards", "Koch Grüße". */
-export const REGARDS = [...GRUESSE, 'regards'];
-/** Before Grüße: Viele Grüße, Mit freundlichen Grüßen. */
-const GRUESSE_BEFORE = ['viele', 'beste', 'liebe', 'freundliche', 'herzliche', 'schöne', 'sonnige', 'mit freundlichen', 'mit besten', 'freundlichen'];
-/** A closing line, before the name that signs it. */
-export const CLOSINGS = [...REGARDS, 'gruß', 'gruss', 'vg', 'lg', 'bg', 'mfg', 'best regards', 'kind regards', 'warm regards', 'best', 'cheers', 'thanks', 'danke', 'thx', 'ciao', 'bis bald'];
-export const CLOSING = String.raw`(?:${anyOf(GRUESSE_BEFORE)}\s+${anyOf(GRUESSE)}n?|${anyOf(CLOSINGS)})`;

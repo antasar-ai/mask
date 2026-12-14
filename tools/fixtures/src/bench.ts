@@ -1,8 +1,12 @@
 // The benchmark: generate a corpus, mask it the way the app does, then let the independent leak
 // checker search the output for every planted value.
 //
-//   node tools/fixtures/src/bench.ts [--seed 1] [--scale 1] [--no-model] [--dtype q8|fp16|q4f16|fp32] [--threshold 0.3] [--min-person 0.99]
-//     [--max-leaks 0] [--min-keep 1]   (CI: fail on any leak or any lost keep term)
+//   node tools/fixtures/src/bench.ts [--seed 1] [--scale 1] [--oracle | --no-model] [--dtype q8|fp16|q4f16|fp32] [--threshold 0.3]
+//     [--min-person 0.99] [--max-leaks 0] [--min-keep 1]   (CI: fail on any leak or any lost keep term)
+//
+//   The real model by default (models/). --oracle: a stand-in that marks exactly the people and companies planted in
+//   the corpus, as a perfect model would: what is left is the masker's part (CI runs it, without the model download).
+//   --no-model: fixed shapes only (emails, phones, IBANs, IDs, codenames); names leak by design.
 //
 // Exits 1 when a target is missed. Output goes to fixtures-out/ (gitignored).
 
@@ -23,6 +27,7 @@ import {
   type NerModel,
 } from '@antasar/mask-core';
 import { formatReport, leakCheck } from './leakcheck.ts';
+import { oracle } from './oracle.ts';
 import type { GroundTruth } from './truth.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -33,7 +38,8 @@ const arg = (name: string, def?: string) => {
 const seed = arg('seed', '1')!;
 const scale = arg('scale', '1')!;
 const threshold = Number(arg('threshold', '0.3'));
-const useModel = !process.argv.includes('--no-model');
+const useOracle = process.argv.includes('--oracle');
+const useModel = !useOracle && !process.argv.includes('--no-model');
 const corpus = join(ROOT, `fixtures-out/s${seed}-x${scale}`);
 const out = join(ROOT, `fixtures-out/masked-s${seed}-x${scale}`);
 const t = (label: string, t0: number) => console.log(`${label.padEnd(10)} ${((performance.now() - t0) / 1000).toFixed(1)} s`);
@@ -108,9 +114,11 @@ if (useModel) {
   t('model', t0);
 }
 
+if (useOracle) model = oracle(truth);
+
 // The user types the project codenames into "Also mask these words".
 // a fixed masking seed, so two runs on the same corpus write the same output
-const job = new MaskJob(lex, new HandlerRegistry(handlers), { seed: `bench-${seed}`, threshold, customWords: truth.codenames ?? [], detection: model ? 'thorough' : 'basic' });
+const job = new MaskJob(lex, new HandlerRegistry(handlers), { seed: `bench-${seed}`, threshold, customWords: truth.codenames ?? [] });
 const jobFile = (path: string) => {
   const full = join(corpus, path);
   return { path, size: statSync(full).size, read: async () => new Uint8Array(readFileSync(full)) };
@@ -124,9 +132,6 @@ t('scan', t0);
 t0 = performance.now();
 await job.classify(model);
 t('classify', t0);
-const questions = job.questions();
-console.log(`questions: ${questions.length}${questions.length ? ` (${questions.slice(0, 8).map((q) => q.text).join(', ')})` : ''}`);
-job.skipQuestions();
 
 t0 = performance.now();
 rmSync(out, { recursive: true, force: true });

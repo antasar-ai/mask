@@ -50,18 +50,15 @@ if (!process.argv.includes('--no-model')) {
   const { PiiModel } = await import(join(ROOT, 'packages/model/src/index.ts'));
   model = await PiiModel.load({ localModelPath: join(ROOT, 'models') + '/' });
 }
-const job = new MaskJob(lex, new HandlerRegistry([...handlers, ...textFamilyHandlers, textFallbackHandler]), { customWords: truth.codenames ?? [], detection: model ? 'thorough' : 'basic' });
+const job = new MaskJob(lex, new HandlerRegistry([...handlers, ...textFamilyHandlers, textFallbackHandler]), { customWords: truth.codenames ?? [] });
 for (const f of files) {
   const full = join(corpus, f);
   await job.scanFile({ path: f, size: statSync(full).size, read: async () => new Uint8Array(readFileSync(full)) });
 }
 await job.classify(model);
 
-const questions = job.questions();
-const badQ = questions.filter((q) => !isPlanted(q.text));
 const entries = job.entries(100000);
 const wrong = entries.filter((e) => e.decision !== 'keep' && !isPlanted(e.text));
 const words = wrong.reduce((n, e) => n + e.mentions, 0);
-console.log(`questions ${questions.length}, not names ${badQ.length}: ${badQ.map((q) => q.text).join(', ')}`);
 console.log(`entries ${entries.length}, replaced but not planted ${wrong.length} (${words} mentions)`);
 for (const e of wrong.sort((a, b) => b.mentions - a.mentions).slice(0, 60)) console.log(`  ${String(e.mentions).padStart(4)}  ${e.kind.padEnd(5)} ${e.text}`);

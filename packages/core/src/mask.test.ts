@@ -47,11 +47,22 @@ describe('made-up initials', () => {
   it('use a third letter once every pair of letters is taken by real initials', () => {
     const reg = new Register(testLexicon());
     const L = 'BDFGHKLMNPRSTVWZ';
-    for (const a of L) for (const b of L) reg.initials.add(a + b);
+    for (const a of L) for (const b of L) reg.addName(`${a}ano`, `${b}ellar`, 'model', 0.95);
     const m = new Masker(reg, { groups: { person: true, org: true, address: true, ids: true, amount: false }, style: 'realistic', customWords: [] }, 'seed');
     const subs = [...m.initialsMap.values()];
-    expect(subs.length).toBeGreaterThan(200);
-    expect(subs.every((s) => s.length === 3)).toBe(true);
+    expect(subs.length).toBe(256);
+    // every pair of these letters is someone's real initials: a made-up substitute takes three
+    const real = (s: string) => s.length === 2 && [...s].every((c) => L.includes(c));
+    expect(subs.some(real)).toBe(false);
+    expect(subs.some((s) => s.length === 3)).toBe(true);
     expect(new Set(subs).size).toBe(subs.length);
+  });
+
+  it('come only from people the model is sure of', () => {
+    const reg = new Register(testLexicon());
+    reg.addName('Anna', 'Berg', 'model', 0.95);
+    reg.addName('Lena', 'Kraus', 'model', 0.6);
+    const m = new Masker(reg, { groups: { person: true, org: true, address: true, ids: true, amount: false }, style: 'realistic', customWords: [] }, 'seed');
+    expect([...m.initialsMap.keys()]).toEqual(['AB']);
   });
 });

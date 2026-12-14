@@ -24,11 +24,9 @@ const files = readdirSync(dir)
     const bytes = new Uint8Array(readFileSync(join(dir, path)));
     return { path, size: bytes.length, read: async () => bytes };
   });
-const job = new MaskJob(lex, new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]), { seed: 'traps', markStandIns: false, detection: model ? 'thorough' : 'basic' });
+const job = new MaskJob(lex, new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]), { seed: 'traps', markStandIns: false });
 for (const f of files) await job.scanFile(f);
 await job.classify(model);
-console.log(`questions (masked unless answered): ${job.questions().map((q) => q.text).join(', ') || '-'}`);
-job.skipQuestions();
 
 let words = 0;
 let changed = 0;

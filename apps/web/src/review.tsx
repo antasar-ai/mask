@@ -1,11 +1,11 @@
 // After the scan, one page: what was found, what could not be checked, a look at any file before and after, the
 // words the app is not sure about, where the copy goes, more options (names, the recovery key), and a summary.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type MouseEvent, type PointerEvent, type ReactNode, type SetStateAction } from 'react';
-import type { Entry, PreviewSegment, Question } from '@antasar/mask-core';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent, type ReactNode, type SetStateAction } from 'react';
+import type { Entry, PreviewSegment } from '@antasar/mask-core';
 import type { Scan, Ui } from './App.tsx';
 import { Boundary } from './fallback.tsx';
-import { canPickFolder, Choice, Confirm, en, explain, FilePicker, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, suggestPassword, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
+import { canPickFolder, Choice, Confirm, en, FilePicker, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, suggestPassword, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
 import { Empty, NoPreview, Preview } from './preview.tsx';
 import type { Added, InputFile } from './protocol.ts';
 import { shown, words, type Settings } from './settings.ts';
@@ -65,7 +65,6 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
   const showNames = () => (p.onNames(), (opened.current = scan.version), setNames(true));
   const [more, setMore] = useState(scan.added > 0);
   const [leaving, setLeaving] = useState(false);
-  const open = scan.questions.filter((q) => !scan.answers[q.key]).length;
   const found = scan.overview.reduce((n, r) => n + r.count, 0);
   const gone = scan.skipped.length + leaveOut.length;
   // no folder chosen above: the save button asks for one
@@ -74,17 +73,10 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
     <div className="page">
       <h1 tabIndex={-1}>{scan.overview.length ? 'Review before saving' : 'No personal data found'}</h1>
       {p.error}
-      {!scan.usedModel && (
-        <Note tone="watch">
-          Local AI couldn’t start, so names in prose may be missed. Spot-check a few files below.
-          {scan.modelError && <span className="meta block">{explain(scan.modelError).text}</span>}
-        </Note>
-      )}
       {scan.usedModel && scan.gpuError && <Note tone="watch">Switched from GPU to CPU. Same accuracy, slower speed.</Note>}
       <Numbers scan={scan} files={files.length - scan.skipped.length} onDetails={scan.overview.length ? showNames : undefined} />
       <NotChecked skipped={scan.skipped} pics={pics} drop={dropPics} setDrop={setDropPics} />
       <Check {...p} version={names ? opened.current : scan.version} />
-      {scan.questions.length > 0 && <Questions scan={scan} onAnswer={p.onDecide} />}
       <section className="sect">
         <h2>Where to save</h2>
         <div className="choices" role="radiogroup" aria-label="Where to save">
@@ -133,7 +125,6 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
           rows={[
             ['Files', `${plural(out, 'file', 'files')} masked${gone ? `, ${en(gone)} excluded` : ''}`],
             ['Replaced', found ? plural(found, 'name or detail', 'names and details') : 'Nothing'],
-            ...(scan.questions.length ? ([['Questions', open ? `${en(open)} open, masked if skipped` : <Ready>All answered</Ready>]] as [string, ReactNode][]) : []),
             ['Recovery key', keep.on ? <Ready>{keep.password ? 'With password' : 'Without password'}</Ready> : 'None'],
             ['Saved to', where],
           ]}
@@ -384,84 +375,6 @@ function Check({ ui, files, scan, settings, version }: Parameters<typeof Review>
       </div>
       {settings.keepOn && words(settings.keep).length > 0 && <p className="meta">Unchanged as you asked: {words(settings.keep).join(', ')}.</p>}
     </section>
-  );
-}
-
-/** The words the app is not sure about, one card at a time. Skipped ones are masked. */
-function Questions({ scan, onAnswer }: { scan: Scan; onAnswer: (key: string, d: 'mask' | 'keep') => void }) {
-  const list = scan.questions;
-  const first = list.findIndex((q) => !scan.answers[q.key]);
-  const [at, setAt] = useState(first < 0 ? list.length : first);
-  const [gone, setGone] = useState<'mask' | 'keep' | ''>('');
-  const answered = list.filter((q) => scan.answers[q.key]);
-  const answer = (d: 'mask' | 'keep') => {
-    onAnswer(list[at]!.key, d);
-    setGone(d);
-    setTimeout(() => (setGone(''), setAt(at + 1)), 180);
-  };
-  return (
-    <section className="sect">
-      <h2>
-        Confirm {plural(list.length, 'uncertain match', 'uncertain matches')}. <span>Decide what to mask or keep. Skipped items are masked.</span>
-      </h2>
-      {at < list.length ? (
-        <>
-          <Ask key={list[at]!.key} q={list[at]!} out={gone} onAnswer={answer} />
-          <div className="row between">
-            <button className="link sm" disabled={at === 0} onClick={() => setAt(at - 1)}>
-              <Icon name="back" size={14} />
-              Previous
-            </button>
-            <span className="meta num">
-              {at + 1} of {list.length}
-            </span>
-            <button className="link sm" onClick={() => setAt(list.length)}>
-              Mask remaining
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="asked">
-          <Icon name="check" size={20} />
-          <span className="grow">
-            {answered.length === list.length ? 'All answered' : `${en(answered.length)} answered, ${en(list.length - answered.length)} masked`}: {en(answered.filter((q) => scan.answers[q.key] === 'keep').length)} kept as they are.
-          </span>
-          <button className="link sm" onClick={() => setAt(0)}>
-            Change answers
-          </button>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function Ask({ q, out, onAnswer }: { q: Question; out: string; onAnswer: (d: 'mask' | 'keep') => void }) {
-  // the next card appears under the pointer: a double click or a quick second click must not answer it too
-  const shownAt = useRef(Date.now());
-  const answer = (e: MouseEvent, d: 'mask' | 'keep') => e.detail <= 1 && Date.now() - shownAt.current > 400 && onAnswer(d);
-  return (
-    <div className={`ask ${out ? `out-${out}` : ''}`}>
-      <p className="ask-q">{q.kind === 'org' ? 'Mask as company?' : 'Mask as person?'}</p>
-      <span className="term">{q.text}</span>
-      {q.contexts.slice(0, 2).map((c, i) => (
-        <blockquote key={i}>
-          …{c.text.slice(Math.max(0, c.at - 70), c.at).replace(/^\S*\s/, '')}
-          <mark className="point">{c.text.slice(c.at, c.at + q.text.length)}</mark>
-          {c.text.slice(c.at + q.text.length, c.at + q.text.length + 70).replace(/\s\S*$/, '')}…
-        </blockquote>
-      ))}
-      <span className="meta">
-        {plural(q.mentions, 'time', 'times')} in {plural(q.files, 'file', 'files')}
-      </span>
-      <div className="row">
-        <button className="btn pri" autoFocus onClick={(e) => answer(e, 'mask')}>
-          Mask
-        </button>
-        <button className="btn" onClick={(e) => answer(e, 'keep')}>
-          Keep
-        </button>
-      </div>
-    </div>
   );
 }
 

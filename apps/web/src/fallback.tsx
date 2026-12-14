@@ -1,8 +1,10 @@
-// The pages for when the app itself cannot go on: an error it did not expect, a browser that cannot run it, and an
-// address that does not exist (404.html). And Boundary, which keeps an error in one part of a screen to that part.
+// The pages for when the app itself cannot go on: an error it did not expect, a browser that cannot run it, a local AI
+// that cannot run, and an address that does not exist (404.html). And Boundary, which keeps an error in one part of a
+// screen to that part.
 
-import { Component, type ReactNode } from 'react';
-import { Icon, Mark, Pict, Wordmark, type IconName } from './parts.tsx';
+import { Component, useEffect, useRef, type ReactNode } from 'react';
+import { explain, Icon, IN_PARTS, Mark, Pict, Wordmark, type IconName } from './parts.tsx';
+import { Benefits, Explain } from './start.tsx';
 
 declare const __VERSION__: string;
 
@@ -22,7 +24,7 @@ export class Boundary extends Component<{ fallback: (error: Error) => ReactNode;
 }
 
 /** The page frame without the app: the wordmark back to the start, and the footer. */
-function Plain({ children }: { children: ReactNode }) {
+function Plain({ children, lone = true }: { children: ReactNode; lone?: boolean }) {
   return (
     <>
       <header className="top">
@@ -31,7 +33,7 @@ function Plain({ children }: { children: ReactNode }) {
         </a>
       </header>
       <main>
-        <div className="page lone">{children}</div>
+        <div className={lone ? 'page lone' : 'page'}>{children}</div>
       </main>
       <footer className="page-foot">
         <Mark />
@@ -64,35 +66,101 @@ export function Crashed({ error }: { error: Error }) {
           Reload page
         </button>
       </div>
-      <details className="fold">
-        <summary>
-          <Icon name="info" size={14} />
-          <span>Technical details</span>
-          <Icon name="chevron" size={14} className="caret" />
-        </summary>
-        <div className="fold-body">
-          <code className="trace">{error.message || String(error)}</code>
-          <span className="meta">Antasar Mask {__VERSION__}</span>
-        </div>
-      </details>
+      <Details message={error.message || String(error)} />
     </Plain>
+  );
+}
+
+/** The browser's own words and the version, folded away: for a bug report. */
+function Details({ message }: { message: string }) {
+  return (
+    <details className="fold">
+      <summary>
+        <Icon name="info" size={14} />
+        <span>Technical details</span>
+        <Icon name="chevron" size={14} className="caret" />
+      </summary>
+      <div className="fold-body">
+        <code className="trace">{message}</code>
+        <span className="meta">Antasar Mask {__VERSION__}</span>
+      </div>
+    </details>
   );
 }
 
 /** A browser without what the app needs: WebAssembly (off in Lockdown Mode on iPhone, iPad and Mac) and workers. */
 export const supported = () => typeof WebAssembly === 'object' && typeof Worker === 'function';
 
+/** The start page as far as it needs no worker stays behind, so it is clear where this is. */
 export function Unsupported() {
   return (
-    <Plain>
-      <Tile icon="laptop" />
-      <h1 tabIndex={-1}>This browser can’t run Antasar Mask</h1>
-      <p className="lead">Masking runs inside the browser and needs WebAssembly and background workers. This browser doesn’t have them, or has them turned off.</p>
-      <ul className="lone-list">
-        <li>Use a current version of Chrome, Edge, Firefox or Safari.</li>
-        <li>On iPhone, iPad or Mac, Lockdown Mode turns WebAssembly off. You can exclude this site in its settings.</li>
-      </ul>
+    <Plain lone={false}>
+      <h1>Anonymize project files on your device</h1>
+      <Explain />
+      <Benefits />
+      <Blocked title="This browser can’t run Antasar Mask">
+        <Tile icon="laptop" />
+        <h1>This browser can’t run Antasar Mask</h1>
+        <p className="lead">Masking runs inside the browser and needs WebAssembly and background workers. This browser doesn’t have them, or has them turned off.</p>
+        <ul className="lone-list">
+          <li>Use a current version of Chrome, Edge, Firefox or Safari.</li>
+          <li>On iPhone, iPad or Mac, Lockdown Mode turns WebAssembly off. You can exclude this site in its settings.</li>
+        </ul>
+      </Blocked>
     </Plain>
+  );
+}
+
+/**
+ * The AI model could not download, start or run. It decides every name and company, so masking does not go on
+ * without it. Inside the app's frame: the files and settings stay for Try again.
+ */
+export function NoAi({ error, behind, onRetry, onBack }: { error: string; behind: ReactNode; onRetry: () => void; onBack: () => void }) {
+  // the browser's reason in plain words when it is one the user can act on; anything else stays in the details
+  const why = explain(error).text.replace(`, or ${IN_PARTS}`, '');
+  const known = /^The (download stopped|browser ran out of memory|browser has no space)/.test(why);
+  return (
+    <>
+      {behind}
+      <Blocked title="Local AI can’t run here" onEscape={onBack}>
+        <Tile icon="laptop" />
+        <h1>Local AI can’t run here</h1>
+        <p className="lead">Antasar Mask needs its AI model to find names and companies, so it doesn’t mask without it. Your files are untouched and nothing was saved.</p>
+        {known && <p>{why}</p>}
+        <ul className="lone-list">
+          <li>Close other tabs and programs, then try again.</li>
+          <li>Use a current Chrome or Edge on a computer with at least 4 GB of memory.</li>
+          <li>The model downloads once, then runs offline. Check your connection for the first time.</li>
+        </ul>
+        <div className="row">
+          <button className="btn pri" onClick={onRetry}>
+            Try again
+          </button>
+          <button className="btn" onClick={onBack}>
+            Back to setup
+          </button>
+        </div>
+        <Details message={error} />
+      </Blocked>
+    </>
+  );
+}
+
+/**
+ * A page that can't go on: what was on screen stays in view behind, and the message rises over its lower half. A modal
+ * dialog, so everything behind is inert; Escape takes the way back when there is one.
+ */
+function Blocked({ title, onEscape, children }: { title: string; onEscape?: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current!;
+    if (!d.open) d.showModal();
+    d.focus();
+  }, []);
+  return (
+    <dialog ref={ref} className="blocked" tabIndex={-1} aria-label={title} onCancel={(e) => (e.preventDefault(), onEscape?.())}>
+      <div className="blocked-body">{children}</div>
+    </dialog>
   );
 }
 

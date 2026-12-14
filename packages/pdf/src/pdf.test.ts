@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import * as mu from 'mupdf';
 import { HandlerRegistry, MaskJob, SkipFileError, applyEdits, encode1252 } from '@antasar/mask-core';
-import { collectSegments, rewriteWith, testLexicon, writeBothWays } from '@antasar/mask-core/testing';
+import { collectSegments, namesModel, rewriteWith, testLexicon, writeBothWays } from '@antasar/mask-core/testing';
 import type { FormatHandler, Segment } from '@antasar/mask-core';
 import { PdfEngineError, pdfHandler } from './index.ts';
 import { loadPdfium } from './pdfium.ts';
@@ -544,8 +544,9 @@ describe('write workers', () => {
       { path: 'Berichte/report.pdf', size: pdf.length, read: async () => pdf },
       { path: 'Berichte/notes.txt', size: txt.length, read: async () => txt },
     ];
-    const newJob = () => new MaskJob(testLexicon(), new HandlerRegistry([pdfHandler, txtHandler]), { seed: 'parity', detection: 'basic' });
-    const { one, helper, single, parallel } = await writeBothWays(newJob, files);
+    const newJob = () => new MaskJob(testLexicon(), new HandlerRegistry([pdfHandler, txtHandler]), { seed: 'parity' });
+    const model = namesModel(['Max Mustermann', 'Erika Musterfrau', 'Jürgen Weiß', 'Max Müller', 'Max', 'Müller']);
+    const { one, helper, single, parallel } = await writeBothWays(newJob, files, undefined, model);
     expect(one.files.get('Berichte/report.pdf')?.status).toBe('written');
     expect(rawText(single[0]!.bytes)).not.toContain('Mustermann');
     expect(parallel).toEqual(single);

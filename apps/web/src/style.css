@@ -1844,54 +1844,6 @@ label.node {
   padding: 8px;
 }
 
-.ask {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 28px;
-  background: var(--paper);
-  box-shadow: var(--shadow-2);
-  animation: rise 0.3s var(--ease-out);
-  transition: opacity 0.18s, transform 0.18s;
-}
-.ask.out-mask {
-  opacity: 0;
-  transform: translateX(-32px) rotate(-1.5deg);
-}
-.ask.out-keep {
-  opacity: 0;
-  transform: translateX(32px) rotate(1.5deg);
-}
-.ask-q {
-  color: var(--mute);
-}
-.term {
-  font: 400 24px/30px var(--font-display);
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-}
-.ask blockquote {
-  padding-left: 12px;
-  border-left: 2px solid var(--fog-3);
-  color: var(--ink-2);
-}
-mark.point {
-  background: var(--fog);
-  font-weight: 500;
-}
-.ask .row {
-  margin-top: 8px;
-}
-.ask .btn {
-  flex: 1;
-}
-.asked {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 20px;
-  background: var(--fog-1);
-}
 .search {
   display: flex;
   align-items: center;
@@ -2447,6 +2399,44 @@ a.brand {
 }
 .lone {
   padding-top: 48px;
+}
+/* a page that can't go on: the page stays in view, faded, and the message rises over its lower half */
+dialog.blocked {
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+  min-height: 50vh;
+  max-height: 85vh;
+  margin: 0;
+  padding: 40px 24px 32px;
+  overflow: auto;
+  box-shadow: 0 -1px 0 var(--fog-3);
+}
+dialog.blocked[open] {
+  display: block;
+  animation: sheet 0.45s var(--ease-out);
+}
+dialog.blocked::backdrop {
+  background: linear-gradient(to bottom, transparent 15%, color-mix(in srgb, var(--paper) 85%, transparent) 50%);
+  animation: fade-in 0.45s var(--ease-out);
+}
+.blocked-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: var(--col);
+  margin: 0 auto;
+}
+@keyframes sheet {
+  from {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
 }
 .lone-list {
   margin: 0;

@@ -1,7 +1,7 @@
 node_modules/
 dist/
 .DS_Store
-models/
+/models
 .out/
 fixtures-out/
 test-results/

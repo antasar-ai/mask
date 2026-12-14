@@ -20,12 +20,12 @@ Brackets mark every replacement so an AI knows what was masked and restore is ex
 
 ## How it works
 
-1. **Scan.** Pattern rules (email, phone, IBAN, IDs), person columns, mail headers and name lists propose candidates.
-2. **Classify.** The [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3) (ModernBERT, Apache-2.0) reads each file and decides what is a person or company. It runs on WebGPU (fp16, 420 MB) where available and falls back to WebAssembly (int8, 309 MB). The model downloads once and is cached.
-3. **Ask.** Frequent names the model is unsure about become quick review questions (at most 20).
+1. **Scan.** Patterns find only what has a fixed shape: email addresses (and the name in them), phone numbers, IBANs, IDs, logins and @mentions, streets with a house number.
+2. **Classify.** The [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3) (ModernBERT, Apache-2.0) reads every piece of text (running text, table cells with their column name, document properties, file names) and decides what is a person or a company. No word list or column rule decides a name. It runs on WebGPU (fp16, 420 MB) where available and falls back to WebAssembly (int8, 309 MB); it downloads once and is cached. When it can't download, start or run, nothing is masked: the app says why and what to try.
+3. **Replace.** A name that means nothing else (Okonkwo) is replaced wherever it stands. A name that is also a word or a place (Koch, Herbst) is replaced only where the model marked it. Initials (MK) are replaced for people the model is sure of, where they stand as initials.
 4. **Write and verify.** Every match is replaced consistently across all files. Each written file is reopened and checked three ways: valid format, idempotent second pass, and a raw byte/path search for any leaked original value. Files that fail are left out and listed.
 
-Each run also writes a CSV report with the version, settings, review answers and per-file outcomes under their masked names. It contains no real names and no substitutes.
+Each run also writes a CSV report with the version, settings, review decisions and per-file outcomes under their masked names. It contains no real names and no substitutes.
 
 ## Nothing leaves your browser
 
@@ -69,13 +69,14 @@ To self-host, serve `apps/web/dist` with the headers from [`apps/web/security.ts
 
 ```bash
 pnpm test                     # unit tests
-pnpm bench --no-model         # masks a generated project folder and runs an independent leak checker
+pnpm bench --oracle           # masks a generated project folder and runs an independent leak checker (--oracle: a stand-in
+                              # that marks exactly the planted people and companies; without it, the real model in models/)
 pnpm e2e                      # full app in headless Chromium: folder in, ZIP out, leak check, restore
-node probes/model-eval.ts     # model and rules against labelled German and English sentences
+node probes/model-eval.ts     # the model against labelled German and English sentences
 node probes/precision.ts      # checks for false positives (non-names replaced or asked about)
 ```
 
-CI runs type checks, unit tests, the leak benchmark across six generated folders plus one 8× larger (any leak fails CI), and the browser e2e test. [`tools/fixtures`](tools/fixtures) generates the synthetic project folders (Jira/DevOps exports, status reports, emails, contracts, slides and budgets) with every planted value recorded.
+CI runs type checks, unit tests, the leak benchmark with the oracle across six generated folders plus one 8× larger (any leak fails CI), and the browser e2e test. [`tools/fixtures`](tools/fixtures) generates the synthetic project folders (Jira/DevOps exports, status reports, emails, contracts, slides and budgets) with every planted value recorded.
 
 ## Licences
 

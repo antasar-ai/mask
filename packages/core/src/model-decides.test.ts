@@ -1,10 +1,7 @@
-// The model decides who is a person or a company. Rules on running text (a known first name before a capitalised
-// word, "Last, First", a sign-off) and legal forms only propose: what the model reads as no name stays. The fake
-// model answers as the real one (bardsai EU PII v3, int8) did when the job read these files; probes/traps.ts runs
-// them with the real model.
-// Once someone is known (Mark Young, from the mail header), their surname is replaced wherever it reads as a name,
-// "Young teams" too: the model misses such a surname on its own ("Freund ist informiert"), so it cannot decide
-// there. The leak benchmark showed that: 194 leaks at scale 8 when it did, 1 when it did not.
+// The model decides who is a person or a company; no rule on the word lists does. A name that is also a word
+// (Koch, Will, Grant) is replaced only where the model marked it, so "please grant" and "we will" stay. The fake
+// model answers as the real one
+// (bardsai EU PII v3, int8) did when the job read these files; probes/traps.ts runs them with the real model.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -68,10 +65,9 @@ const oracle: NerModel = {
 
 async function mask(model: NerModel | undefined) {
   const files = ['status.txt', 'mail.eml', 'tickets.csv'].map(trap);
-  const job = new MaskJob(lexicon(), new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]), { seed: 'traps', markStandIns: false, detection: model ? 'thorough' : 'basic' });
+  const job = new MaskJob(lexicon(), new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]), { seed: 'traps', markStandIns: false });
   for (const f of files) await job.scanFile(f);
   await job.classify(model);
-  job.skipQuestions();
   const out = new Map<string, string>();
   for (const f of files) {
     const r = await job.writeFile(f);
@@ -107,10 +103,13 @@ describe('the model decides', () => {
   });
 
 
-  it('still masks by the lists alone when no model runs', async () => {
+  it('masks only fixed shapes when no model runs: names stay, phones and addresses go', async () => {
     const out = await mask(undefined);
     const status = out.get('status.txt')!;
-    for (const name of ['Becker', 'Öztürk', 'Brandt']) expect(status, name).not.toContain(name);
-    expect(status).toContain('Der Koch in der Kantine');
+    expect(status).toContain('Sabine Becker');
+    expect(status).not.toContain('069 4711 2233');
+    // the sender's name comes from the address itself (mark.young@): masked in the header and the address
+    expect(out.get('mail.eml')).not.toContain('mark.young@');
+    expect(out.get('mail.eml')).toContain('Hi Grace');
   });
 });

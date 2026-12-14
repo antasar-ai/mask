@@ -102,7 +102,7 @@ for (const lang of langs) {
   }
 
   // 2. the whole chain: one job over all examples, each example one file
-  const job = new MaskJob(lex, new HandlerRegistry([...textFamilyHandlers, textFallbackHandler]), { threshold, detection: model ? 'thorough' : 'basic' });
+  const job = new MaskJob(lex, new HandlerRegistry([...textFamilyHandlers, textFallbackHandler]), { threshold });
   for (const e of examples) {
     const b = utf8(e.text);
     await job.scanFile({ path: `${e.id}.txt`, size: b.length, read: async () => b });
@@ -110,8 +110,6 @@ for (const lang of langs) {
   const t1 = performance.now();
   await job.classify(model);
   const classifyMs = performance.now() - t1;
-  const questions = job.questions();
-  job.skipQuestions();
   const masker = job.getMasker();
   const byLabel: Record<string, { gold: number; masked: number }> = {};
   let initials = 0;
@@ -145,7 +143,7 @@ for (const lang of langs) {
       else if (g.label === 'person' && misses.length < 25) misses.push(`${e.text.slice(g.start, g.end)}  «${e.text.slice(Math.max(0, g.start - 30), g.end + 20).replace(/\n/g, ' ')}»`);
     }
   }
-  console.log(`rules + ${model ? 'model' : 'no model'} + masker (threshold ${threshold}, classify ${Math.round(classifyMs)} ms, ${questions.length} questions)`);
+  console.log(`rules + ${model ? 'model' : 'no model'} + masker (threshold ${threshold}, classify ${Math.round(classifyMs)} ms)`);
   for (const [label, b] of Object.entries(byLabel)) console.log(`  ${label.padEnd(8)} gold ${String(b.gold).padStart(4)}  masked ${pct(b.masked, b.gold).padStart(6)}`);
   console.log(`  initials only    gold ${String(initials).padStart(4)}  masked ${pct(initialsMasked, initials).padStart(6)} (not counted above)`);
   console.log(`  replacements outside gold spans: ${falseEdits} of ${edits} (${pct(falseEdits, edits)})`);

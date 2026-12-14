@@ -7,7 +7,7 @@ import { emlHandler } from './formats/eml.ts';
 import { fromUtf8, utf8 } from './formats/encoding.ts';
 import { MaskJob, scanContent, type JobFile, type JobOptions } from './job.ts';
 import { readRestoreFile, Restorer, writeRestoreFile } from './restore.ts';
-import { TEST_LEXICON, testLexicon } from './testing.ts';
+import { namesModel, TEST_LEXICON, testLexicon } from './testing.ts';
 import { Lexicon } from './lexicon.ts';
 
 const registry = () => new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]);
@@ -20,7 +20,6 @@ async function run(files: JobFile[], opts: Partial<JobOptions> = {}, model?: Ner
   const job = new MaskJob(testLexicon(), registry(), opts);
   for (const f of files) await job.scanFile(f);
   await job.classify(model);
-  job.skipQuestions();
   const out = new Map<string, string>();
   for (const f of files) {
     const r = await job.writeFile(f);
@@ -45,24 +44,10 @@ Max Koch
 Helix Logistik GmbH | Hauptstraße 12, 80331 München
 `;
 
+/** What the model marks in CSV and MAIL ("Zimmermann, Rolf" as one name). */
+const PEOPLE = namesModel(['Anna Müller', 'Zimmermann, Rolf', 'Zimmermann', 'Max Koch', 'Sabine Brandt', 'Anna'], ['Helix Logistik GmbH']);
+
 describe('readField', () => {
-  it('reads person, org and address columns', () => {
-    expect(readField('Assignee').cls).toBe('person');
-    expect(readField('Verantwortlich').cls).toBe('person');
-    expect(readField('fields.assignee.displayName').cls).toBe('person');
-    expect(readField('Kunde').cls).toBe('org');
-    expect(readField('Straße').cls).toBe('address');
-    expect(readField('Summary').cls).toBeUndefined();
-    expect(readField('fields.summary').cls).toBeUndefined();
-  });
-  it('takes a JSON name key as a person only under a person key', () => {
-    expect(readField('value[].fields.System.AssignedTo.displayName').cls).toBe('person');
-    expect(readField('issues[].fields.comment.comments[].author.name').cls).toBe('person');
-    expect(readField('issues[].fields.status.name').cls).toBeUndefined();
-    expect(readField('issues[].fields.priority.name').cls).toBeUndefined();
-    expect(readField('issues[].fields.components[].name').cls).toBeUndefined();
-    expect(readField('fields.storyPoints.name').cls).toBeUndefined();
-  });
   it('reads the cue of a header as written and of a JSON path by its last key', () => {
     expect(readField('Pers.-Nr.').cue).toBe('id');
     expect(readField('employees[].phone').cue).toBe('phone');
@@ -71,9 +56,9 @@ describe('readField', () => {
   });
 });
 
-describe('MaskJob without the model', () => {
-  it('finds people, companies and contact data and replaces them everywhere', async () => {
-    const { job, out } = await run([file('export/jira.csv', CSV), file('mails/status.txt', MAIL)]);
+describe('MaskJob', () => {
+  it('replaces the people and companies the model marks, and contact data, everywhere', async () => {
+    const { job, out } = await run([file('export/jira.csv', CSV), file('mails/status.txt', MAIL)], {}, PEOPLE);
     const csv = out.get('export/jira.csv')!;
     const mail = out.get('mails/status.txt')!;
     for (const leak of ['Müller', 'Zimmermann', 'Rolf', 'Anna', 'Brandt', 'Sabine', 'Helix', 'anna.mueller', '1234567', 'Hauptstraße']) {
@@ -87,8 +72,6 @@ describe('MaskJob without the model', () => {
     // the same person gets the same substitute in every file
     const assignee = csv.split('\n')[1]!.split(',')[2]!;
     expect(csv.split('\n')[2]!.split(',')[3]).toBe(assignee);
-    // "Der Koch in der Kantine" is a word, not a name
-    expect(mail).toContain('Der Koch in der Kantine');
     expect(mail).not.toMatch(/Max Koch/);
     // emails go to .example
     expect(csv).toMatch(/@[a-z-]+\.example/);
@@ -109,8 +92,7 @@ describe('MaskJob without the model', () => {
     const files = [file('team.csv', 'Name\nAnna Müller\n'), file('Anna_Müller.txt', 'a'), file('Anna_Mueller.txt', 'b')];
     const job = new MaskJob(testLexicon(), registry(), { seed: 'test' });
     for (const f of files) await job.scanFile(f);
-    await job.classify(undefined);
-    job.skipQuestions();
+    await job.classify(namesModel(['Anna Müller', 'Anna Mueller']));
     // the second file is looked at first, before anything is written
     const shown = (await job.preview(files[2]!)).outPath;
     const written = new Map<string, string>();
@@ -121,14 +103,14 @@ describe('MaskJob without the model', () => {
   });
 
   it('keeps a never-mask phrase whole even when a part of it is a name', async () => {
-    const { out } = await run([file('team.csv', 'Name\nAnna Live\n'), file('plan.txt', 'Der Go-Live ist im Mai. Anna Live plant ihn.\n')]);
+    const { out } = await run([file('team.csv', 'Name\nAnna Live\n'), file('plan.txt', 'Der Go-Live ist im Mai. Anna Live plant ihn.\n')], {}, namesModel(['Anna Live']));
     expect(out.get('plan.txt')).toContain('Der Go-Live ist');
     expect(out.get('plan.txt')).not.toContain('Anna Live');
   });
 
-  it('does not read a company in a person column as a person', async () => {
+  it('does not read a company the model marks in a person column as a person', async () => {
     const csv = 'Key,Empfänger,Betrag\nPO-1,Pfeiler Handel Ltd.,1200\nPO-2,Anna Müller,300\n';
-    const { job, out } = await run([file('po.csv', csv)]);
+    const { job, out } = await run([file('po.csv', csv)], {}, namesModel(['Anna Müller'], ['Pfeiler Handel Ltd.']));
     expect(job.reg.last.has('ltd')).toBe(false);
     expect(job.reg.first.has('handel')).toBe(false);
     expect(out.get('po.csv')).toContain('Ltd.');
@@ -137,7 +119,7 @@ describe('MaskJob without the model', () => {
 
   it('reads "de Bruijn" as a surname with a particle, not as a first name "de"', async () => {
     const csv = 'Key,Owner,Summary\nPLM-1,de Bruijn,Angebot de la Rue prüfen\nPLM-2,Shadi de Bruijn,Review\n';
-    const { job, out } = await run([file('jira.csv', csv)]);
+    const { job, out } = await run([file('jira.csv', csv)], {}, namesModel(['Shadi de Bruijn', 'de Bruijn']));
     expect(job.reg.first.has('de')).toBe(false);
     const text = out.get('jira.csv')!;
     expect(text).not.toContain('Bruijn');
@@ -146,33 +128,33 @@ describe('MaskJob without the model', () => {
 
   it('catches names in addresses and usernames that dropped special letters', async () => {
     const csv = 'Key,Assignee,Description\nPLM-1,Øystein Reddy,Bitte ystein.reddy@sigma-robotics.de fragen.\nPLM-2,Radomil Çakır,@rcakr bitte testen. Emeran Łukasik prüft.\nPLM-3,Emeran Łukasik,Konfiguration von eukasik angepasst.\n';
-    const { out } = await run([file('jira.csv', csv)]);
+    const { out } = await run([file('jira.csv', csv)], {}, namesModel(['Øystein Reddy', 'Radomil Çakır', 'Emeran Łukasik']));
     const text = out.get('jira.csv')!;
     for (const leak of ['ystein', 'Reddy', 'reddy', 'rcakr', 'Çakır', 'Łukasik', 'eukasik', 'ukasik']) expect(text, leak).not.toContain(leak);
     expect(text).toContain('PLM-3');
   });
 
   it('keeps words the user marked as never mask', async () => {
-    const { out } = await run([file('a.txt', 'Hallo Anna,\nbitte Brandt informieren.\nViele Grüße\nMax Koch')], { neverMask: ['Brandt'] });
+    const { out } = await run([file('a.txt', 'Hallo Anna,\nbitte Brandt informieren.\nViele Grüße\nMax Koch')], { neverMask: ['Brandt'] }, namesModel(['Anna', 'Brandt', 'Max Koch']));
     expect(out.get('a.txt')).toContain('Brandt');
     expect(out.get('a.txt')).not.toContain('Anna');
   });
 
   it('masks custom words and file names', async () => {
-    const { out } = await run([file('Phoenix/Statusbericht_Mueller.txt', 'Projekt Phoenix: Herr Müller übernimmt.')], { customWords: ['Phoenix'] });
+    const { out } = await run([file('Phoenix/Statusbericht_Mueller.txt', 'Projekt Phoenix: Herr Müller übernimmt.')], { customWords: ['Phoenix'] }, namesModel(['Müller', 'Mueller']));
     const [path, text] = [...out.entries()][0]!;
     expect(path).not.toMatch(/Phoenix|Mueller/);
     expect(text).not.toMatch(/Phoenix|Müller/);
   });
 
   it('uses placeholders when asked', async () => {
-    const { out } = await run([file('a.csv', 'Name,Rolle\nAnna Müller,PL\nRolf Zimmermann,Architekt\n')], { style: 'placeholder' });
+    const { out } = await run([file('a.csv', 'Name,Rolle\nAnna Müller,PL\nRolf Zimmermann,Architekt\n')], { style: 'placeholder' }, namesModel(['Anna Müller', 'Rolf Zimmermann']));
     expect(out.get('a.csv')).toMatch(/Person_00\d/);
     expect(out.get('a.csv')).not.toMatch(/Müller|Zimmermann/);
   });
 
   it('writes a restore file that puts names back', async () => {
-    const { job, out } = await run([file('a.csv', CSV)]);
+    const { job, out } = await run([file('a.csv', CSV)], {}, PEOPLE);
     const bytes = await writeRestoreFile(job.restoreData(), 'geheim');
     await expect(readRestoreFile(bytes, 'falsch')).rejects.toThrow('Wrong password');
     const data = await readRestoreFile(bytes, 'geheim');
@@ -184,7 +166,7 @@ describe('MaskJob without the model', () => {
   it('puts initials back too', async () => {
     const csv = 'Name,Kürzel\nAnna Müller,AM\nRolf Zimmermann,RZ\n';
     const text = 'Protokoll: (AM)\nRZ: prüft das Budget.\n';
-    const { job, out } = await run([file('team.csv', csv), file('notes.txt', text)]);
+    const { job, out } = await run([file('team.csv', csv), file('notes.txt', text)], {}, namesModel(['Anna Müller', 'Rolf Zimmermann']));
     expect(out.get('notes.txt')).not.toMatch(/\bAM\b|\bRZ\b/);
     const back = new Restorer(job.restoreData().entries).restore(out.get('notes.txt')!).text;
     expect(back).toBe(text);
@@ -233,24 +215,21 @@ describe('MaskJob with a model', () => {
     expect(out.get('a.txt')).toBe(text);
   });
 
-  it('never treats a compound with a short tail as a name, even when the model is unsure', async () => {
+  it('keeps what the model is less sure of than the threshold', async () => {
     const unsure: NerModel = {
       id: 'unsure',
-      detect: async (texts) => texts.map((t) => [...t.matchAll(/Monatsabo/g)].map((m) => ({ start: m.index, end: m.index + 9, label: 'person', score: 0.3 }))),
+      detect: async (texts) => texts.map((t) => [...t.matchAll(/Monatsabo/g)].map((m) => ({ start: m.index, end: m.index + 9, label: 'person', score: 0.25 }))),
     };
-    const lex = new Lexicon({ ...TEST_LEXICON, dictionary: [...TEST_LEXICON.dictionary, 'monat'] });
-    const job = new MaskJob(lex, registry());
     const text = 'Monatsabo je Benutzer: 20 Euro. Das Kundenportal und das Werkzeugpaket sind fertig.';
-    await job.scanFile(file('a.txt', text));
-    await job.classify(unsure);
-    job.skipQuestions();
-    expect(fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes)).toBe(text);
+    expect((await run([file('a.txt', text)], { threshold: 0.3 }, unsure)).out.get('a.txt')).toBe(text);
+    expect((await run([file('a.txt', text)], { threshold: 0.2 }, unsure)).out.get('a.txt')).not.toContain('Monatsabo');
   });
 
-  it('leaves the name in basic detection without the model', async () => {
-    const text = 'Das Review mit Quaschning ist verschoben.';
-    const { out } = await run([file('a.txt', text)], { detection: 'basic' }, fake);
-    expect(out.get('a.txt')).toContain('Quaschning');
+  it('masks no name without the model, but emails and phones still', async () => {
+    const text = 'Das Review mit Quaschning ist verschoben. Kontakt: q.service@contoso.de, Tel. 089 1234567';
+    const o = (await run([file('a.txt', text)])).out.get('a.txt')!;
+    expect(o).toContain('Das Review mit Quaschning ist verschoben.');
+    expect(o).not.toMatch(/contoso|1234567/);
   });
 });
 
@@ -294,11 +273,10 @@ describe('surnames with particles', () => {
     lex.dictionary = [...lex.dictionary, 'berg', 'hinauf', 'geht', 'es', 'den'];
     const { Lexicon } = await import('./lexicon.ts');
     const job = new MaskJob(new Lexicon(lex), registry(), {});
-    const text = 'Name,Rolle\nEmilio van den Berg,PL\n';
-    const note = 'Morgen geht es den Berg hinauf. Danach informiert van den Berg das Team.';
-    for (const f of [file('a.csv', text), file('b.txt', note)]) await job.scanFile(f);
-    await job.classify(undefined);
-    job.skipQuestions();
+    // Berg is a word more often than a name here, so it goes only where the model marked it
+    const note = 'Morgen geht es den Berg hinauf. Der Berg ist steil. Danach informiert van den Berg das Team.';
+    await job.scanFile(file('b.txt', note));
+    await job.classify(namesModel(['van den Berg']));
     const out = fromUtf8((await job.writeFile(file('b.txt', note)))!.bytes);
     expect(out).toContain('den Berg hinauf');
     expect(out).not.toContain('van den Berg das');
@@ -310,7 +288,7 @@ describe('surnames with particles', () => {
 describe('adding a missed name in the review', () => {
   it('masks a person the scan did not find, and a word that is not a name', async () => {
     const lex = testLexicon();
-    const job = new MaskJob(lex, registry(), { detection: 'basic' });
+    const job = new MaskJob(lex, registry());
     const note = 'Rinaldis Team übernimmt die Datenmigration. Projekt Falkenauge startet.';
     await job.scanFile(file('a.txt', note));
     await job.classify(undefined);
@@ -367,21 +345,20 @@ describe('a file that cannot be read when saving', () => {
 });
 
 describe('text budget', () => {
-  it('says when the kept text is only part of the folder, and then reads candidates in more contexts', async () => {
+  it('says when the kept text is only part of the folder, and the model reads only that part', async () => {
     const texts = ['Der Termin mit Zorbas ist am Montag.', 'Zorbas kommt später.', 'Bitte Zorbas fragen.', 'Mit Zorbas abgestimmt.', 'Zorbas prüft das.', 'Laut Zorbas geht das.', 'Zorbas ist krank.'];
-    const contexts = async (budget: number) => {
+    const read = async (budget: number) => {
       const job = new MaskJob(testLexicon(), registry(), { fullTextBudget: budget });
       for (const [i, t] of texts.entries()) await job.scanFile(file(`${i}.txt`, t));
-      const read: number[] = [];
-      const ner = { id: 'fake', detect: async (ts: string[]) => (read.push(ts.length), ts.map(() => [])) };
-      await job.classify(ner as never);
-      return { partial: job.scanner.partial, last: read.at(-1)! };
+      let chars = 0;
+      const ner: NerModel = { id: 'fake', detect: async (ts) => ((chars += ts.join('').length), ts.map(() => [])) };
+      await job.classify(ner);
+      return { partial: job.scanner.partial, chars };
     };
-    // the candidate pass is the last call: 3 contexts per candidate after a whole read, 6 after a partial one
-    const whole = await contexts(10_000);
-    const part = await contexts(30);
+    const whole = await read(10_000);
+    const part = await read(30);
     expect([whole.partial, part.partial]).toEqual([false, true]);
-    expect(part.last).toBeGreaterThan(whole.last);
+    expect(part.chars).toBeLessThan(whole.chars);
   });
 });
 
@@ -417,8 +394,7 @@ describe('a surname inside a city name', () => {
     const job = new MaskJob(new Lexicon(lex as never), registry());
     const text = 'Herr Limbach lädt nach Limbach-Oberfrohna ein.';
     await job.scanFile(file('a.txt', text));
-    await job.classify(undefined);
-    job.skipQuestions();
+    await job.classify(namesModel(['Herr Limbach']));
     const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
     expect(out).toContain('Limbach-Oberfrohna');
     expect(out).not.toMatch(/Herr Limbach/);
@@ -438,9 +414,10 @@ describe('a company named like a person without the umlaut', () => {
 describe('stand-ins marked [[like this]]', () => {
   const text = 'Max Müller prüft das. Müllers Team liefert, Herr Müller meldet sich: max.mueller@contoso-it.de\n';
   const csv = 'Key;Summary;Assignee\nPRJ-1;Müller prüft;Max Müller\n';
+  const max = namesModel(['Max Müller', 'Müller', 'Müllers']);
 
   it('marks everything replaced in text and cells, emails too, and puts the real text back exactly', async () => {
-    const { job, out } = await run([file('a.txt', text), file('a.csv', csv)]);
+    const { job, out } = await run([file('a.txt', text), file('a.csv', csv)], {}, max);
     const t = out.get('a.txt')!;
     expect(t).toMatch(/^\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\] prüft das\. \[\[\p{Lu}\p{L}+\]\](?:s|') Team liefert, Herr \[\[\p{Lu}\p{L}+\]\] meldet sich: \[\[[a-z]+\.[a-z]+@[\w-]+\.example\]\]\n$/u);
     expect(out.get('a.csv')).toMatch(/^Key;Summary;Assignee\nPRJ-1;\[\[\p{Lu}\p{L}+\]\] prüft;\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\]\n$/u);
@@ -451,7 +428,7 @@ describe('stand-ins marked [[like this]]', () => {
 
   it('marks phones, IDs and initials as [[phone]], [[id]], [[TK]]; restore keeps the placeholder', async () => {
     const note = 'Max Müller (MM) ist unter +49 30 1234567 erreichbar, IBAN DE89 3704 0044 0532 0130 00.\nMM prüft.\n';
-    const { job, out } = await run([file('a.txt', note), file('b.csv', 'Name;Kürzel\nMax Müller;MM\n')]);
+    const { job, out } = await run([file('a.txt', note), file('b.csv', 'Name;Kürzel\nMax Müller;MM\n')], {}, max);
     const t = out.get('a.txt')!;
     expect(t).toMatch(/^\[\[\p{Lu}\p{L}+ \p{Lu}\p{L}+\]\] \(\[\[[A-Z]{2}\]\]\) ist unter \[\[phone\]\] erreichbar, IBAN \[\[iban\]\]\.\n\[\[[A-Z]{2}\]\] prüft\.\n$/u);
     const r = new Restorer(job.restoreData().entries);
@@ -462,7 +439,7 @@ describe('stand-ins marked [[like this]]', () => {
 
   it('marks a host name whole and leaves links unmarked, so they still work', async () => {
     const note = 'Max Müller (max.mueller@contoso-it.de) betreut contoso-it.de. Mehr unter contoso-it.de/team, https://contoso-it.de/login und www.contoso-it.de.\n';
-    const { job, out } = await run([file('a.txt', note)]);
+    const { job, out } = await run([file('a.txt', note)], {}, max);
     const t = out.get('a.txt')!;
     expect(t).toMatch(/betreut \[\[([\w-]+)\.de\]\]\. Mehr unter \1\.de\/team, https:\/\/\1\.de\/login und www\.\1\.de\.\n$/u);
     expect(t).not.toContain('contoso');
@@ -470,7 +447,7 @@ describe('stand-ins marked [[like this]]', () => {
   });
 
   it('puts names back into an AI answer with or without the marks, and leaves unknown marks alone', async () => {
-    const { job, out } = await run([file('a.txt', text)]);
+    const { job, out } = await run([file('a.txt', text)], {}, max);
     const full = /\[\[(\p{Lu}\p{L}+ \p{Lu}\p{L}+)\]\]/u.exec(out.get('a.txt')!)![1]!;
     const [first, last] = full.split(' ');
     const r = new Restorer(job.restoreData().entries);
@@ -480,10 +457,10 @@ describe('stand-ins marked [[like this]]', () => {
   });
 
   it('marks nothing twice when a masked file is masked again, and nothing at all when switched off', async () => {
-    const once = (await run([file('a.txt', text)])).out.get('a.txt')!;
-    const twice = (await run([file('a.txt', once)])).out.get('a.txt')!;
+    const once = (await run([file('a.txt', text)], {}, max)).out.get('a.txt')!;
+    const twice = (await run([file('a.txt', once)], {}, max)).out.get('a.txt')!;
     expect(twice).not.toMatch(/\[\[\[|\]\]\]/);
-    const plain = (await run([file('a.txt', text)], { markStandIns: false })).out.get('a.txt')!;
+    const plain = (await run([file('a.txt', text)], { markStandIns: false }, max)).out.get('a.txt')!;
     expect(plain).not.toContain('[[');
     expect(plain).not.toMatch(/Müller/);
   });
@@ -491,16 +468,15 @@ describe('stand-ins marked [[like this]]', () => {
 
 describe('stand-ins that make sense', () => {
   const lex = () => new Lexicon({ ...TEST_LEXICON, surnames: [...TEST_LEXICON.surnames, { n: 'Kloß' }] });
-  async function mask(text: string, opts: Partial<JobOptions> = {}) {
+  async function mask(text: string, people: string[], opts: Partial<JobOptions> = {}) {
     const job = new MaskJob(lex(), registry(), opts);
     await job.scanFile(file('a.txt', text));
-    await job.classify(undefined);
-    job.skipQuestions();
+    await job.classify(namesModel(people));
     return { job, out: fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes) };
   }
 
   it('keeps a list of people a list, and "Last, First" in that order', async () => {
-    const { job, out } = await mask('Teilnehmer: Müller, Anna Schmidt, Max Hoffmann, Sabine Lehmann\nProtokoll: Lehmann, Sabine\n');
+    const { job, out } = await mask('Teilnehmer: Müller, Anna Schmidt, Max Hoffmann, Sabine Lehmann\nProtokoll: Lehmann, Sabine\n', ['Müller', 'Anna Schmidt', 'Max Hoffmann', 'Sabine Lehmann', 'Lehmann, Sabine']);
     expect(out).toMatch(/^Teilnehmer: \[\[\p{L}+\]\], \[\[\p{L}+ \p{L}+\]\], \[\[\p{L}+ \p{L}+\]\], \[\[\p{L}+ \p{L}+\]\]\nProtokoll: \[\[\p{L}+, \p{L}+\]\]\n$/u);
     expect([...job.reg.pairs.values()].map((p) => `${p.first} ${p.last}`)).not.toContain('Anna Müller');
     const sabine = /\[\[(\p{L}+) (\p{L}+)\]\]\nProtokoll/u.exec(out)!;
@@ -508,14 +484,14 @@ describe('stand-ins that make sense', () => {
   });
 
   it('replaces Al- names whole, and fixes the apostrophe genitive', async () => {
-    const { out } = await mask("Anna Al-Müller meldet sich. Herr Al-Müller ist da. Max Kloß ist zurück; Kloß' Vorschlag steht.\n", { markStandIns: false });
+    const { out } = await mask("Anna Al-Müller meldet sich. Herr Al-Müller ist da. Max Kloß ist zurück; Kloß' Vorschlag steht.\n", ['Anna Al-Müller', 'Al-Müller', 'Max Kloß', 'Kloß'], { markStandIns: false });
     expect(out).not.toMatch(/Al-|Müller|Kloß/);
     expect(out).toMatch(/; \p{L}+(?:s|') Vorschlag steht/u);
     expect(out).not.toMatch(/[^sßxz]' Vorschlag/);
   });
 
   it('leaves reply prefixes and abbreviations alone, and gives initials that fit the stand-in', async () => {
-    const { job, out } = await mask('Anna Wagner (AW) und Rolf Brandt (RB) schreiben.\n\nBetreff: AW: Statusbericht\nRB: Passt so.\nVerantwortlich: AW\n', { markStandIns: false });
+    const { job, out } = await mask('Anna Wagner (AW) und Rolf Brandt (RB) schreiben.\n\nBetreff: AW: Statusbericht\nRB: Passt so.\nVerantwortlich: AW\n', ['Anna Wagner', 'Rolf Brandt'], { markStandIns: false });
     expect(out).toContain('\n\nBetreff: AW: Statusbericht\n');
     expect(out).not.toContain('RB: Passt');
     expect(job.outPath('AW_ Statusbericht Anna Wagner.eml')).toMatch(/^AW_ Statusbericht \p{L}+ \p{L}+\.eml$/u);
@@ -532,10 +508,10 @@ describe('stand-ins that make sense', () => {
       dictionary: [...TEST_LEXICON.dictionary, 'best', 'may', 'regards', 'practices'],
     });
     const job = new MaskJob(words, registry(), { markStandIns: false });
-    const text = 'Paul Best, Eva May\nTeam. Best Practices sind dokumentiert.\nMay 2026 ist der Termin.\nPaul will update the board before May.\nBest regards,\nHerr Best\n';
+    // Best and May are words more often than names here: they go only where the model marked them
+    const text = 'Paul Best, Eva May\nTeam. Best Practices sind dokumentiert.\nMay 2026 ist der Termin.\nPaul will update the board before May.\nBest Practices gelten weiter.\nBest regards,\nHerr Best\n';
     await job.scanFile(file('a.txt', text));
-    await job.classify(undefined);
-    job.skipQuestions();
+    await job.classify(namesModel(['Paul Best', 'Eva May', 'Paul', 'Herr Best']));
     const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
     expect(out).toContain('Team. Best Practices sind');
     expect(out).toContain('\nMay 2026 ist');
@@ -549,8 +525,7 @@ describe('stand-ins that make sense', () => {
     const job = new MaskJob(words, registry(), { markStandIns: false });
     const text = 'Rolf Klinke, Max Koch\n§ 4 KLINKE hat das Risiko gesetzt.\n4. Koch berichtet.\nNr. 7 Klinke prüft.\nDas kostet 5 Mark.\n';
     await job.scanFile(file('a.txt', text));
-    await job.classify(undefined);
-    job.skipQuestions();
+    await job.classify(namesModel(['Rolf Klinke', 'Max Koch', 'KLINKE', 'Klinke', 'Koch']));
     const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
     expect(out).not.toMatch(/klinke|Koch/i);
     expect(out).toContain('kostet 5 Mark.');
@@ -567,8 +542,7 @@ describe('stand-ins that make sense', () => {
     const text = 'Sabine Wolf kommt.\nFrage an @sabine.wolf, sabine_wolf und sabine-wolf.\n';
     const name = 'Wolf Sabine - Statusbericht.txt';
     await job.scanFile(file(name, text));
-    await job.classify(undefined);
-    job.skipQuestions();
+    await job.classify(namesModel(['Sabine Wolf', 'Wolf Sabine']));
     const out = fromUtf8((await job.writeFile(file(name, text)))!.bytes);
     expect(out).not.toMatch(/sabine|wolf/i);
     const [, f, l] = /^(\p{L}+) (\p{L}+) kommt/u.exec(out)!;
@@ -577,19 +551,31 @@ describe('stand-ins that make sense', () => {
     expect(job.getMasker().maskText('Wolf')).toBe(l);
   });
 
-  it('takes the gender of a stand-in from the greeting', async () => {
-    const { job } = await mask('Lieber Quirin, danke.\nLiebe Ewelina, danke.\n');
+  it('takes the gender of a stand-in from Herr and Frau', async () => {
+    // without the hint, Nikola would read as a woman's name and Margit as a man's (by the last letter)
+    const { job } = await mask('Nikola Brenner und Margit Ostrander kommen. Herr Brenner fragt, Frau Ostrander antwortet.\n', ['Nikola Brenner', 'Margit Ostrander', 'Brenner', 'Ostrander']);
     const m = job.getMasker();
     const pools = job.reg.lex.data.substitutes.firstNames;
-    expect(pools.m).toContain(m.firstMap.get('quirin'));
-    expect(pools.f).toContain(m.firstMap.get('ewelina'));
+    expect(pools.m).toContain(m.firstMap.get('nikola'));
+    expect(pools.f).toContain(m.firstMap.get('margit'));
+  });
+});
+
+describe('a name that is also a word', () => {
+  it('goes only where the model marked it, however often the model marked it elsewhere', async () => {
+    const cook = namesModel(['Max Koch']);
+    const text = 'Max Koch prüft. Max Koch meldet sich. Der Koch kocht.\n';
+    const out = (await run([file('a.txt', text)], { markStandIns: false }, cook)).out.get('a.txt')!;
+    expect(out).toMatch(/^\p{L}+ \p{L}+ prüft\. \p{L}+ \p{L}+ meldet sich\. Der Koch kocht\.\n$/u);
+    expect(out).not.toContain('Max Koch');
   });
 });
 
 describe('email addresses that fit their stand-in', () => {
   it('gives initials and double first names of the stand-in, keeps example domains, and keeps threads', async () => {
     const text = 'Anna Schmidt <a.schmidt@contoso.de>, Max Hoffmann <mhoffmann@contoso.de>, Anna-Lena Krause <anna-lena.krause@contoso.de>, test@example.com\n';
-    const { job, out } = await run([file('a.txt', text)], { markStandIns: false });
+    const model = namesModel(['Anna Schmidt', 'Max Hoffmann', 'Anna-Lena Krause']);
+    const { job, out } = await run([file('a.txt', text)], { markStandIns: false }, model);
     const o = out.get('a.txt')!;
     expect(job.files.get('a.txt')!.detail ?? '').toBe('');
     const people = [...o.matchAll(/(\p{L}+(?:-\p{L}+)?) (\p{L}+) <([^>]+)>/gu)].map((m) => ({ first: m[1]!, last: m[2]!, local: m[3]!.split('@')[0]! }));
@@ -603,7 +589,7 @@ describe('email addresses that fit their stand-in', () => {
 
     const eml = 'Message-ID: <AB12.anna.schmidt@contoso.de>\r\nIn-Reply-To: <XY99@contoso.de>\r\nFrom: Anna Schmidt <a.schmidt@contoso.de>\r\nSubject: Test\r\n\r\nHallo\r\n';
     const reply = 'Message-ID: <CD34@contoso.de>\r\nIn-Reply-To: <AB12.anna.schmidt@contoso.de>\r\nFrom: Max Hoffmann <mhoffmann@contoso.de>\r\nSubject: AW: Test\r\n\r\nDanke\r\n';
-    const two = await run([file('a.eml', eml), file('b.eml', reply)]);
+    const two = await run([file('a.eml', eml), file('b.eml', reply)], {}, model);
     const a = two.out.get('a.eml')!;
     const b = two.out.get('b.eml')!;
     const id = /^Message-ID: <([^>]+)>/m.exec(a)![1]!;
@@ -626,7 +612,6 @@ describe('the same job however it is spread over threads', () => {
   const state = (job: MaskJob) =>
     JSON.stringify({
       reg: job.reg.snapshot(),
-      candidates: [...job.scanner.candidates.values()].map((c) => ({ ...c, files: [...c.files] })),
       texts: job.scanner.texts,
       partial: job.scanner.partial,
       files: [...job.files.values()],

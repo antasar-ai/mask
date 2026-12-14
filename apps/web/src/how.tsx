@@ -374,7 +374,7 @@ const SECTIONS: Section[] = [
     title: 'Before you share',
     rows: [
       ['compare', COMPARE, 'Check a few files side by side before saving. If a name was missed, add it once to replace it in every file.'],
-      ['questions', QUESTION, 'When the app is not sure if a word like “Mark” is a name, it masks it by default. Turn on “Ask me about unsure words” to decide yourself.'],
+      ['questions', QUESTION, 'A word like “Mark” is masked only where the AI model reads it as a name. Every replacement is listed before you save, and you can keep any of them.'],
       ['key', KEY, 'The recovery key puts real names back later, for example in an AI’s answer. Protect it with a password and keep it separate from the masked copy.'],
     ],
   },

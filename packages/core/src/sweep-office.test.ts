@@ -10,7 +10,7 @@ import { testLexicon } from './testing.ts';
 const groups = { person: true, org: true, address: true, ids: true, amount: false };
 const sweep = (bytes: Uint8Array, ...lasts: string[]) => {
   const reg = new Register(testLexicon());
-  for (const l of lasts) reg.addName(undefined, l, 'field', 0.95);
+  for (const l of lasts) reg.addName(undefined, l, 'model', 0.95);
   return rawSweep(bytes, { leaks: leakMatcher(reg, groups), protector: new Matcher([]) }).map((l) => `${l.text} in ${l.part}`);
 };
 const utf16 = (s: string) => new Uint8Array([...s].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8]));

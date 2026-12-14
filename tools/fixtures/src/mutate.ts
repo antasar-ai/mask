@@ -7,14 +7,14 @@
 // public MaskJob API and is checked against fixed invariants (see check()). Failures are grouped by operator and
 // invariant, and one of each group is shrunk to a short reproduction.
 //
-//   node tools/fixtures/src/mutate.ts             full run: every operator on every seed, three detection modes,
-//                                                 markStandIns on and off (about 24,000 runs, 5 to 6 minutes)
+//   node tools/fixtures/src/mutate.ts             full run: every operator on every seed with the oracle model,
+//                                                 markStandIns on and off
 //   node tools/fixtures/src/mutate.ts --quick     the CI subset, one run per operator variant (about 5 seconds;
 //                                                 mutate.test.ts runs the same against a list of known defects)
 //     --only <text>     operators, variants or seeds whose id contains the text (comma-separated: any of them)
-//     --modes basic,oracle    basic: lists only; oracle: a fake model that labels exactly the planted people.
-//                             silent (a model that finds nothing) on request: where the model reads the text it
-//                             decides, so silent shows only what headers, fields, titles and mentions catch
+//     --modes oracle          oracle: a fake model that labels exactly the planted people and companies.
+//                             silent (a model that finds nothing) on request: the model decides every name, so
+//                             silent shows only what fixed shapes catch (emails and the names in them, mentions)
 //     --options '{"style":"placeholder"}'   JobOptions for every run, passed through as given (with markStandIns
 //                                           in it, the markStandIns sweep is off)
 //     --json <file>     every failing run as JSON      --no-shrink      --verbose (print every failing run)
@@ -70,7 +70,7 @@ export function loadEnv(): Env {
   return { lex: new Lexicon(parseLexiconFiles(files)), registry };
 }
 
-export type Mode = 'basic' | 'silent' | 'oracle';
+export type Mode = 'silent' | 'oracle';
 export type Options = Record<string, unknown>;
 
 // ---- people and planted values ----------------------------------------------------------------------------------
@@ -1040,9 +1040,14 @@ export function quickMutants(all: Mutant[]): Mutant[] {
 
 const SILENT: NerModel = { id: 'silent', detect: async (texts) => texts.map(() => []) };
 
-/** A fake model that labels exactly the planted people's names, as one span per name, never inside an email. */
+/**
+ * A fake model that labels exactly the planted people's names, as one span per name, and the planted companies with
+ * the words up to their legal form (Helix Logistik GmbH), never inside an email or a host name.
+ */
 function oracle(people: Person[], keep: string[]): NerModel {
   const words = [...new Set(people.flatMap((p) => [p.first, ...surnameWords(p.last)]))].filter((w) => w.length > 1);
+  const orgs = LITERALS.filter((l) => l.kind === 'org').map((l) => l.value);
+  const orgRe = new RegExp(`(?<![\\p{L}\\p{N}@.-])(?:${orgs.join('|')})(?:(?:[ \\t]+\\p{Lu}[\\p{L}&]*){0,2}[ \\t]+(?:GmbH|AG|SE|KG))?(?![\\p{L}\\p{N}]|[.-][\\p{L}\\p{N}])`, 'gu');
   const re = new RegExp(`(?<![\\p{L}\\p{N}@._])(?:${words.map(variantSource).join('|')})(?:s|'s|’s)?(?![\\p{L}\\p{N}@]|[._][\\p{L}\\p{N}])`, 'giu');
   // one name runs on along its line, as the model reads it: never across a line break or into the next cell
   const join = /^(?:[ \t-]+|[ \t]+(?:(?:van|von|der|den|de|la|dos|da|del|zu)[ \t]+)+)$/i;
@@ -1059,7 +1064,8 @@ function oracle(people: Person[], keep: string[]): NerModel {
             spans.push({ start: m.index - (lead?.[0].length ?? 0), end: m.index + m[0].length, label: 'person', score: 0.95 });
           }
         }
-        return spans;
+        for (const m of t.matchAll(orgRe)) spans.push({ start: m.index, end: m.index + m[0].length, label: 'org', score: 0.95 });
+        return spans.sort((a, b) => a.start - b.start);
       });
     },
   };
@@ -1074,14 +1080,13 @@ interface JobRun {
 async function runJob(env: Env, docs: Doc[], mode: Mode, opts: Options, people: Person[], keep: string[], extra: Partial<JobOptions> = {}): Promise<JobRun> {
   const ins = new Map<string, Uint8Array>();
   for (const d of docs) ins.set(d.path, await build(d));
-  const job = new MaskJob(env.lex, env.registry, { seed: 'mutate', ...opts, ...extra, detection: mode === 'basic' ? 'basic' : 'thorough' } as Partial<JobOptions>);
+  const job = new MaskJob(env.lex, env.registry, { seed: 'mutate', ...opts, ...extra } as Partial<JobOptions>);
   const file = (path: string) => {
     const bytes = ins.get(path)!;
     return { path, size: bytes.length, read: async () => bytes };
   };
   for (const d of docs) await job.scanFile(file(d.path));
-  await job.classify(mode === 'basic' ? undefined : mode === 'silent' ? SILENT : oracle(people, keep));
-  job.skipQuestions();
+  await job.classify(mode === 'silent' ? SILENT : oracle(people, keep));
   const outs = new Map<string, { path: string; bytes: Uint8Array } | null>();
   for (const d of docs) outs.set(d.path, await job.writeFile(file(d.path)));
   return { job, ins, outs };
@@ -1836,7 +1841,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const extra = arg('options') ? (JSON.parse(arg('options')!) as Options) : undefined;
   const cfg: Config = {
     quick: flag('quick'),
-    modes: (arg('modes') ?? 'basic,oracle').split(',') as Mode[],
+    modes: (arg('modes') ?? 'oracle').split(',') as Mode[],
     optionSets: defaultOptionSets(extra),
     only: arg('only'),
     shrink: !flag('no-shrink'),
