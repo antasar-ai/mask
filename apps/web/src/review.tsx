@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, t
 import type { Entry, PreviewSegment } from '@antasar/mask-core';
 import type { Scan, Ui } from './App.tsx';
 import { Boundary } from './fallback.tsx';
-import { canPickFolder, Choice, Confirm, en, explain, FilePicker, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, suggestPassword, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
+import { canPickFolder, Choice, Confirm, en, FilePicker, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, suggestPassword, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
 import { Empty, NoPreview, Preview } from './preview.tsx';
 import type { Added, InputFile } from './protocol.ts';
 import { shown, words, type Settings } from './settings.ts';
