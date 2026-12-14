@@ -84,10 +84,12 @@ part of every file.
 
 ## Hosting
 
-A static site. On Cloudflare (`apps/web/wrangler.jsonc`): the built app as static assets, the model (over the
-25 MiB asset limit) in R2, served by `apps/web/worker/index.ts`, which also sets the security headers (CSP
-`connect-src 'self'`, cross-origin isolation). Upload the model with `apps/web/scripts/upload-large.sh`, then
-`npx wrangler deploy` in `apps/web`.
+A static site at mask.antasar.com. On Cloudflare (`apps/web/wrangler.jsonc`): the built app as static assets, the
+model (over the 25 MiB asset limit) in R2, served by `apps/web/worker/index.ts`. The Worker runs for `/models/*`
+only; every other file gets the same security headers (CSP `connect-src 'self'`, cross-origin isolation, HSTS)
+from the `_headers` file the build writes from `apps/web/security.ts`. No workers.dev address, no preview links.
+Upload the model with `apps/web/scripts/upload-large.sh`, then `pnpm build` and `npx wrangler deploy` in `apps/web`.
+`npx wrangler dev --local` after `scripts/upload-large.sh --local` runs the same Worker on this computer.
 
 ## PDF engine
 

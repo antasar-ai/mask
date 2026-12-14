@@ -9,7 +9,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
-import { CSP, SECURITY_HEADERS } from './security.ts';
+import { CSP, headersFile, SECURITY_HEADERS } from './security.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const edition = process.env.MASK_EDITION === 'enterprise' ? 'enterprise' : 'standard';
@@ -83,6 +83,8 @@ function localAssets(): Plugin {
       // Cloudflare static assets stop at 25 MiB: the model comes from R2 (worker/index.ts). Vite's own copy of the
       // runtime is never loaded, as the app passes the runtime itself.
       this.emitFile({ type: 'asset', fileName: '.assetsignore', source: 'assets/ort-wasm-*.wasm\n*.map\n' });
+      // the Worker runs for the model only (wrangler.jsonc): every other file gets its headers from here
+      this.emitFile({ type: 'asset', fileName: '_headers', source: headersFile() });
     },
   };
 }
