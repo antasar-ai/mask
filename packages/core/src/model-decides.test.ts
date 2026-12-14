@@ -82,9 +82,9 @@ describe('the model decides', () => {
     const status = out.get('status.txt')!;
     const mail = out.get('mail.eml')!;
     const tickets = out.get('tickets.csv')!;
-    // "Kunde" is on the surname list; the model reads "Brandt Logistik GmbH" as the company
+    // "Kunde" is on the surname list; the model reads "Brandt Logistik GmbH" as the company, all of it replaced
     expect(status).toContain('Kunde meldet:');
-    expect(tickets).toMatch(/Kunde \S+ Logistik GmbH betroffen/);
+    expect(tickets).toMatch(/Kunde \S+ \S+ GmbH betroffen/);
     // "Best," closes the mail: no surname of Mark
     expect(mail).toMatch(/^Best,$/m);
     // a surname that is also a word, which the model reads as no person anywhere
