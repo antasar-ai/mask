@@ -776,7 +776,7 @@ textarea {
   gap: 12px;
   cursor: pointer;
 }
-:is(.viewer-bar, .result) .toggle {
+.viewer-bar .toggle {
   color: var(--ink-2);
   font-size: 13px;
 }
@@ -2071,7 +2071,7 @@ mark.point {
   letter-spacing: -0.012em;
 }
 
-/* ---- done, restore, paste ----------------------------------------------------------------------------------- */
+/* ---- done, restore ----------------------------------------------------------------------------------- */
 
 /* the job done: the result in a box on top, then the recovery key and what comes next as plain rows */
 .page > .done-hero {
@@ -2292,12 +2292,6 @@ button.slot {
   background: var(--paper);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.result-foot {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
 }
 .result > .result-text:last-child {
   margin-bottom: 16px;

@@ -735,14 +735,6 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
       const bytes = held.slice().buffer;
       return { reply: { type: 'held', name: job!.savedPath(m.path).split('/').pop()!, bytes }, transfer: [bytes] };
     }
-    case 'paste': {
-      const file = new File([m.text], 'pasted.txt', { type: 'text/plain' });
-      const { job: j, ...r } = await scan([{ path: 'pasted.txt', file }], m.options, m.device);
-      const added = m.add.map(add);
-      j.skipQuestions();
-      const edits = j.getMasker().edits(m.text, j.options.markStandIns);
-      return { reply: { type: 'pasted', edits, overview: j.overview(), added, usedModel: r.usedModel, modelError: r.modelError, device: r.device, gpuError: r.gpuError } };
-    }
     case 'key':
       try {
         return { reply: { type: 'key', state: 'ok', created: (await readKey(m.key)).created } };

@@ -1,13 +1,7 @@
 // The home page below the drop zone: what the app does, in one mail before and after, and why it is safe.
-// And Paste text: one text masked with the same settings, and the AI's answer put back while the tab is open.
 
 import { useState } from 'react';
-import type { Edit } from '@antasar/mask-core';
-import type { Progress, Ui } from './App.tsx';
-import { AddName, changed } from './review.tsx';
-import { applied, Bar, explain, Icon, mb, Note, Result, Spinner, useReveal, type IconName } from './parts.tsx';
-import type { FromWorker, Probe } from './protocol.ts';
-import { jobOptions, prompt, runOn, type Settings } from './settings.ts';
+import { Icon, type IconName } from './parts.tsx';
 
 /** The example: a file as a pictogram, grey lines for the ordinary text and chips for the personal data. */
 type Bit = { icon: IconName; was: string; now: string; lead?: number };
@@ -101,116 +95,5 @@ export function Benefits() {
         ))}
       </ul>
     </section>
-  );
-}
-
-type Pasted = Extract<FromWorker, { type: 'pasted' }> & { text: string };
-
-/** Text instead of files: it takes the place of the file box on the home page, with the same settings. */
-export function Paste({ ui, settings, probe, progress }: { ui: Ui; settings: Settings; probe: Probe | null; progress: Progress }) {
-  const [text, setText] = useState('');
-  const [names, setNames] = useState<string[]>([]);
-  const [out, setOut] = useState<Pasted | null>(null);
-  const [mode, setMode] = useState<'before' | 'after'>('after');
-  const [answer, setAnswer] = useState('');
-  const [back, setBack] = useState<{ text: string; edits: Edit[] } | null>(null);
-  const [busy, setBusy] = useState<'' | 'mask' | 'back'>('');
-  const device = runOn(settings, probe);
-  const mask = async (add: string[]) => {
-    ui.toast('');
-    ui.dispatch({ type: 'dismiss' });
-    setBusy('mask');
-    try {
-      const r = await ui.call({ type: 'paste', text, options: jobOptions(settings, !device), device: device ?? 'cpu', add });
-      setNames(add);
-      setOut({ ...r, text });
-      setBack(null);
-      return r;
-    } catch (e) {
-      ui.fail(e);
-    } finally {
-      setBusy('');
-    }
-  };
-  const dl = progress.model;
-  const loading = busy === 'mask' && dl && !progress.prepare;
-  const masked = out && out.edits.length > 0;
-  const result = useReveal<HTMLDivElement>(out);
-  const restored = useReveal<HTMLDivElement>(back);
-  return (
-    <section id="files" className="paste" aria-label="Text">
-      <div className="composer">
-        <textarea autoFocus aria-label="Text to mask" placeholder="Paste an email, meeting notes, or table" value={text} onChange={(e) => (setText(e.target.value), setOut(null))} />
-        <div className="composer-bar">
-          <span className="meta">{loading ? `Downloading the AI model: ${mb(dl.done)} of ${mb(dl.total)}` : device && probe && !probe[device].cached ? `First run downloads the local AI model (${mb(probe[device].bytes)}).` : ''}</span>
-          <button className="btn pri" disabled={!text.trim() || !!busy} onClick={() => mask(names)}>
-            {busy === 'mask' && <Spinner />}
-            Mask text
-          </button>
-        </div>
-        {loading && <Bar done={dl.done} total={dl.total} label="AI model download" />}
-      </div>
-      {out && (
-        <>
-          {!out.usedModel && (
-            <Note tone="watch">
-              Local AI didn’t run, so names in prose may be missed. Spot-check before sharing.
-              {out.modelError && <span className="meta block">{explain(out.modelError).text}</span>}
-            </Note>
-          )}
-          <div ref={result}>
-            <Result title={masked ? changed(out.overview) : 'No personal data found'} text={out.text} edits={out.edits} mode={mode} onMode={setMode} onCopy={() => ui.copy(applied(out.text, out.edits))}>
-              <footer className="result-foot">
-                <AddName where="this text" disabled={!!busy} onAdd={async (t) => (await mask([...names, ...t]))?.added.slice(names.length) ?? []} />
-                {masked && (
-                  <div className="row between">
-                    <span className="meta">Include this prompt in your AI chat so replacements stay restorable.</span>
-                    <button className="btn sm" onClick={() => ui.copy(prompt(out.edits.some((e) => e.text.startsWith('[['))), 'Prompt copied')}>
-                      <Icon name="copy" size={14} />
-                      Copy AI prompt
-                    </button>
-                  </div>
-                )}
-              </footer>
-            </Result>
-          </div>
-          {masked && (
-            <div className="composer">
-              <textarea aria-label="AI response" placeholder="Paste the AI response to restore real names" value={answer} onChange={(e) => (setAnswer(e.target.value), setBack(null))} />
-              <div className="composer-bar">
-                <span className="meta">Active while this tab stays open.</span>
-                <button
-                  className="btn pri"
-                  disabled={!answer.trim() || !!busy}
-                  onClick={async () => {
-                    setBusy('back');
-                    await ui.call({ type: 'unmask', text: answer }).then((r) => setBack({ text: answer, edits: r.edits }), ui.fail);
-                    setBusy('');
-                  }}
-                >
-                  {busy === 'back' && <Spinner />}
-                  Restore names
-                </button>
-              </div>
-            </div>
-          )}
-          {back && (
-            <div ref={restored}>
-              <Result title={back.edits.length ? 'Restored text' : 'No masked names found in this response'} text={back.text} edits={back.edits} onCopy={() => ui.copy(applied(back.text, back.edits))} />
-            </div>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
-/** Back to where this page was opened from. */
-export function BackLink({ ui, label = 'Back' }: { ui: Ui; label?: string }) {
-  return (
-    <button className="link back" onClick={() => ui.dispatch({ type: 'back' })}>
-      <Icon name="back" size={14} />
-      {label}
-    </button>
   );
 }

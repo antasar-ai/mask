@@ -53,7 +53,6 @@ export type ToWorker = { id?: number } & (
   | { type: 'forget'; name: string }
   /** The masked bytes of a file that failed a check, for Save anyway. */
   | { type: 'held'; path: string }
-  | { type: 'paste'; text: string; options: Partial<JobOptions>; device: Device; add: string[] }
   | { type: 'key'; key: KeyInput }
   | { type: 'unmask'; text: string; key?: KeyInput }
   | { type: 'unmask-file'; file: File; key?: KeyInput }
@@ -77,7 +76,6 @@ export type FromWorker = { id?: number } & (
   /** zipFile: name of the ZIP in the origin's private storage (OPFS); zip: the ZIP itself, where OPFS is missing. */
   /** writers: write workers started, files they wrote, files written here after a writer failed. */
   | { type: 'written'; summary: Summary; files: FileResult[]; zipFile?: string; zip?: Blob; restore?: ArrayBuffer; writers: WriterStats }
-  | ({ type: 'pasted'; edits: Edit[]; overview: Overview; added: Added[] } & ModelUse)
   | ({ type: 'key' } & KeyState)
   | { type: 'unmasked'; edits: Edit[] }
   | { type: 'unmasked-file'; name: string; bytes: ArrayBuffer; count: number }
@@ -86,7 +84,7 @@ export type FromWorker = { id?: number } & (
   | { type: 'error'; message: string }
 );
 
-/** The answer to each request, for call(): a scan answers 'scanned', a paste 'pasted'. Any request can fail with 'error'. */
+/** The answer to each request, for call(): a scan answers 'scanned', a write 'written'. Any request can fail with 'error'. */
 export type Reply = {
   probe: 'probe';
   model: 'model';
@@ -99,7 +97,6 @@ export type Reply = {
   stop: 'done';
   forget: 'done';
   held: 'held';
-  paste: 'pasted';
   key: 'key';
   unmask: 'unmasked';
   'unmask-file': 'unmasked-file';

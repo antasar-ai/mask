@@ -7,7 +7,7 @@ import type { Scan, Ui } from './App.tsx';
 import { Boundary } from './fallback.tsx';
 import { canPickFolder, Choice, Confirm, en, explain, FilePicker, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, suggestPassword, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
 import { Empty, NoPreview, Preview } from './preview.tsx';
-import type { Added, InputFile, Overview } from './protocol.ts';
+import type { Added, InputFile } from './protocol.ts';
 import { shown, words, type Settings } from './settings.ts';
 
 /** Per kind in the overview: one and many. */
@@ -21,9 +21,6 @@ const KINDS: Record<string, [string, string]> = {
   words: ['own word', 'own words'],
 };
 const kindName = (kind: string, n: number) => KINDS[kind]?.[n === 1 ? 0 : 1] ?? kind;
-
-/** 3 people, 2 email addresses: what a text or folder has that changes. */
-export const changed = (o: Overview) => o.map((r) => `${en(r.count)} ${kindName(r.kind, r.count)}`).join(', ');
 
 /** The size of the masked copy: the chosen files without the ones left out. */
 export const copySize = (files: InputFile[], skipped: { path: string }[]) => {
@@ -485,7 +482,7 @@ export function Pictures({ list, children }: { list: string[]; children?: ReactN
 }
 
 /** Names the scan missed, as chips: each says how often it was found, or why it was not taken. */
-export function AddName({ where, disabled, onAdd }: { where: string; disabled?: boolean; onAdd: (texts: string[]) => Promise<Added[]> }) {
+export function AddName({ where, onAdd }: { where: string; onAdd: (texts: string[]) => Promise<Added[]> }) {
   const [text, setText] = useState('');
   const [taken, setTaken] = useState<Added[]>([]);
   const [said, setSaid] = useState('');
@@ -493,7 +490,7 @@ export function AddName({ where, disabled, onAdd }: { where: string; disabled?: 
     a.refused === 'word' ? `“${a.text}” is an ordinary word, so it stays. Type the full name.` : a.refused === 'short' ? `“${a.text}” is too short to mask safely.` : `“${a.text}” is not in ${where}.`;
   const add = async () => {
     const list = words(text);
-    if (!list.length || disabled) return;
+    if (!list.length) return;
     setText('');
     const r = await onAdd(list);
     const ok = r.filter((a) => !a.refused && (a.count || a.partial));
@@ -513,7 +510,6 @@ export function AddName({ where, disabled, onAdd }: { where: string; disabled?: 
           type="text"
           aria-label="A name the app missed"
           placeholder={taken.length ? 'Add more' : 'Type a name, then Enter'}
-          disabled={disabled}
           value={text}
           onChange={(e) => (setText(e.target.value), setSaid(''))}
           onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void add())}

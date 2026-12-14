@@ -360,11 +360,14 @@ test('the AI model loads, runs on this computer and finds a name in a sentence',
   // a surname no word list knows, in the middle of a sentence
   const text = 'Gestern hat Frau Okonkwo-Brandtner das Budget für Phase 2 freigegeben.';
   await page.getByLabel('Text to mask').fill(text);
-  await page.getByRole('button', { name: 'Mask text' }).click();
-  const result = page.locator('.result .result-text');
-  await expect(result).toBeVisible({ timeout: 240_000 });
-  await expect(page.getByText(/Local AI didn’t run/)).toBeHidden();
-  await expect(result).not.toContainText('Okonkwo');
+  // pasted text is one more file, paste.txt: set up, scan and check as with any other
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: SETUP })).toBeVisible();
+  await page.getByRole('button', { name: 'Start masking' }).click();
+  await expect(page.getByRole('heading', { name: CHECK })).toBeVisible({ timeout: 240_000 });
+  await expect(page.getByText(/Local AI couldn’t start/)).toBeHidden();
+  await page.getByRole('button', { name: 'View all replacements' }).click();
+  await expect(page.getByRole('dialog', { name: 'All replacements' })).toContainText('Okonkwo');
 });
 
 test('the page refuses to load anything from elsewhere', async ({ page }) => {
