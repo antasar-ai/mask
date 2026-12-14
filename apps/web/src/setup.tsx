@@ -9,7 +9,7 @@ import type { Device, InputFile, Probe } from './protocol.ts';
 import { KeySlot } from './restore.tsx';
 import { tooBig } from './review.tsx';
 import { runOn, shown, words, type Settings } from './settings.ts';
-import { Benefits, Explain } from './start.tsx';
+import { Benefits, Explain, Maker } from './start.tsx';
 import { counts, FileTree, picked } from './tree.tsx';
 
 /**
@@ -72,6 +72,7 @@ export function Setup(p: SetupProps) {
           </nav>
           <Explain onHow={() => p.ui.dispatch({ type: 'how' })} />
           <Benefits />
+          <Maker />
         </>
       ) : (
         <>

@@ -53,7 +53,7 @@ test('an address the site does not have shows the not-found page', async ({ page
 
 test('How it works opens at its own address, from the link below the slider and typed in', async ({ page }) => {
   await page.goto('/?ai=off');
-  await page.getByRole('button', { name: 'How it works and what to expect' }).click();
+  await page.getByRole('link', { name: 'How it works and what to expect' }).click();
   await expect(page.getByRole('heading', { name: 'What happens to your files' })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/how-it-works');
   await page.goBack();

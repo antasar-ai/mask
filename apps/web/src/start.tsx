@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import type { Ui } from './App.tsx';
-import { Icon, type IconName } from './parts.tsx';
+import { Icon, Wordmark, type IconName } from './parts.tsx';
 
 /** The example: a file as a pictogram, grey lines for the ordinary text and chips for the personal data. */
 type Bit = { icon: IconName; was: string; now: string; lead?: number };
@@ -61,9 +61,18 @@ export function Explain({ onHow }: { onHow?: () => void }) {
         <input type="range" min={0} max={100} value={x ?? 50} aria-label="Slide between the original and the masked file" onChange={(e) => setX(+e.target.value)} onPointerDown={(e) => setX(Math.round((100 * (e.clientX - e.currentTarget.getBoundingClientRect().left)) / e.currentTarget.offsetWidth))} />
       </div>
       {onHow && (
-        <button className="link sm how-link" onClick={onHow}>
+        // a real link, so a search engine finds the page and a new tab opens it; a plain click stays in the app
+        <a
+          className="link sm how-link"
+          href="/how-it-works"
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
+            e.preventDefault();
+            onHow();
+          }}
+        >
           How it works and what to expect
-        </button>
+        </a>
       )}
     </section>
   );
@@ -101,6 +110,34 @@ export function Benefits() {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** The end of the home page: back up to the files, and who makes this. */
+export function Maker() {
+  return (
+    <>
+      <div className="row center home-end">
+        <button
+          className="btn pri"
+          onClick={() => {
+            scrollTo({ top: 0, behavior: 'smooth' });
+            document.querySelector<HTMLElement>('#files button')?.focus({ preventScroll: true });
+          }}
+        >
+          Mask files
+          <Icon name="arrow" size={16} />
+        </button>
+      </div>
+      <section className="maker" aria-label="About Antasar">
+        <Wordmark />
+        <p>Antasar builds AI agents that keep transformation programs on track. Built for European enterprises, with best-in-class privacy and data protection.</p>
+        <a className="link sm" href="https://antasar.com">
+          antasar.com
+          <Icon name="arrow" size={14} />
+        </a>
+      </section>
+    </>
   );
 }
 

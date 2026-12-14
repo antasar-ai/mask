@@ -15,6 +15,7 @@ import { copySize, Review, type CopyChoice, type Keep } from './review.tsx';
 import { DEFAULTS, jobOptions, runOn, skipRule, words, type Settings } from './settings.ts';
 import { Setup, type ModelState } from './setup.tsx';
 import { Saving, Scanning } from './work.tsx';
+import { HOME_TITLE, PAGES } from '../pages.ts';
 
 declare const __VERSION__: string;
 const SOURCE = 'https://github.com/antasar-ai/mask';
@@ -71,7 +72,7 @@ const UNCHECKED: Probe = { cpu: { bytes: 0, cached: false, missing: false }, gpu
 const STOPPED = 'Stopped';
 /** How it works has its own address, so it can be linked to and the browser's Back button leaves it. The build ships
  * a page for it (PAGES in vite.config.ts), so the address also opens it when typed, reloaded or offline. */
-const HOW = '/how-it-works';
+export const HOW = '/how-it-works';
 export const stopped = (e: unknown) => e instanceof Error && e.message === STOPPED;
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -204,6 +205,9 @@ export function App() {
       else history.replaceState(null, '', '/' + location.search);
       pushed.current = false;
     }
+  }, [step]);
+  useEffect(() => {
+    document.title = step === 'how' ? PAGES[HOW.slice(1)]!.title : HOME_TITLE;
   }, [step]);
   useEffect(() => {
     // the browser's Back and Forward buttons
