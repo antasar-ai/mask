@@ -295,24 +295,20 @@ describe('company names', () => {
     expect(job.files.get(name)!.outPath).toMatch(/^202404-Dienstvertrag \p{Lu}\p{Ll}+ AG\.txt$/u);
   });
 
-  it('keep a version the model calls a company (GPT-4o), and the file passes', async () => {
+  it('replace whatever the model calls a company, a version (GPT-4o) too, and the file passes', async () => {
     const model: NerModel = {
       id: 'orgs',
       detect: async (texts) => texts.map((t) => [...t.matchAll(/GPT-4o|Wolkenbank/g)].map((m) => ({ start: m.index, end: m.index + m[0].length, label: 'org', score: 0.9 }))),
     };
     const { job, text } = await run([file('a.txt', 'Wolkenbank testet GPT-4o im Projekt. GPT-4o ist schnell, sagt Wolkenbank.')], {}, model);
     expect(job.files.get('a.txt')!.status).toBe('written');
-    expect(text('a.txt')).toContain('testet GPT-4o im Projekt. GPT-4o ist');
-    expect(text('a.txt')).not.toContain('Wolkenbank');
+    expect(text('a.txt')).toMatch(/^\[\[\p{Lu}\p{Ll}+\]\] testet \[\[\p{Lu}\p{Ll}+\]\] im Projekt\./u);
   });
 
-  it('replace the capitals that name a company the model found (JFX 3rd-Party Hausbau), also alone', async () => {
-    const { job, text } = await run([file('a.txt', 'Auftrag an JFX 3rd-Party Hausbau. JFX liefert im Mai.')], {}, namesModel([], ['JFX 3rd-Party Hausbau']));
+  it('replace every word of a company the model found: JFX 3rd-Party Hausbau', async () => {
+    const { job, text } = await run([file('a.txt', 'Termin: JFX 3rd-Party Hausbau.')], {}, namesModel([], ['JFX 3rd-Party Hausbau']));
     expect(job.files.get('a.txt')!.status).toBe('written');
-    expect(text('a.txt')).not.toContain('JFX');
-    // the same stand-in alone, in capitals as JFX was written
-    const [, standIn] = /^Auftrag an \[\[(\p{Lu}\p{Ll}+) 3rd-Party \p{Lu}\p{Ll}+\]\]\. \[\[(\p{Lu}+)\]\] liefert im Mai\.$/u.exec(text('a.txt')) ?? [];
-    expect(text('a.txt')).toContain(`[[${standIn!.toUpperCase()}]] liefert`);
+    expect(text('a.txt')).toMatch(/^Termin: \[\[\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+\]\]\.$/u);
   });
 });
 

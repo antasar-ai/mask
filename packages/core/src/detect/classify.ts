@@ -270,33 +270,18 @@ function joinSoft(text: string, spans: NerSpan[], threshold: number): NerSpan[] 
 const STREET_END = new RegExp(`${anyOf([...STREET_WORDS, 'street', 'road', 'avenue', 'lane', 'drive', 'way'])}$`, 'i');
 
 /**
- * A company the model names. Its distinctive words get a stand-in, short capitals included (JFX in "JFX Hausbau":
- * the model said it is a company, and the capitals are what names it). Ordinary words (Logistik, Rechenzentrum),
- * cities, products on the never-mask list (SAP, IBM) and words with a digit (GPT-4o, S4HANA: versions and
- * products) stay: they carry the project's meaning.
+ * A company the model names. Whether it is one, the model decided: every word of it gets a stand-in, but the legal
+ * form (GmbH stays GmbH) and products on the never-mask list (SAP).
  */
 function addModelOrg(scanner: Scanner, surface: string, ctx: Context, score: number): void {
   const lex = scanner.lex;
-  // Quasar\Finance, Europe/Berlin: an area path or a time zone, not a company (a company the text names
-  // elsewhere is still replaced inside it)
-  if (/\S[\\/]\S/.test(surface)) return;
   // "Anthropic's team": the company is Anthropic
   surface = surface.replace(/['’]s(?=[^\p{L}\p{N}]*$)/u, '');
   // the legal form at the end, also of several words: UG (haftungsbeschränkt), GmbH & Co. KG
   let legal: string | undefined;
   for (const m of surface.matchAll(lex.legalFormRe)) if (m.index > 0 && !/[\p{L}\p{N}]/u.test(surface.slice(m.index + m[0].length))) legal = m[0];
   const words = (legal ? surface.slice(0, surface.lastIndexOf(legal)) : surface).split(/\s+/).map((w) => w.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '')).filter(Boolean);
-  if (!words.length) return;
-  // a company the model is sure of keeps a word that only reads as two ordinary ones (Northwind)
-  const ordinary = (w: string) => (score >= 0.9 ? lex.isCommonWord(w) : lex.isOrdinary(w));
-  const named = (w: string) => /^\p{Lu}\p{L}/u.test(w) && !w.endsWith('.') && !lex.isNeverMask(w) && !lex.isLegalForm(w) && !/\p{N}/u.test(w);
-  let distinctive = words.filter((w) => named(w) && !ordinary(w) && !lex.isCity(w));
-  // Plateau Handel OHG, Pfalz Solutions UG: a company of ordinary words or places is named by them; alone, the masker
-  // replaces them only where the model marked them ("das Plateau", "in der Pfalz" stay)
-  if (!distinctive.length && legal) distinctive = words.filter((w) => named(w) && !lex.isIndustryWord(w));
-  // "Middendorf-Hüls's team": a person the text names, not a company
-  const known = (w: string) => w.split('-').every((p) => scanner.reg.last.has(nameKey(p)) || scanner.reg.first.has(nameKey(p)));
-  if (!legal && distinctive.every((w) => known(w) || known(w.replace(/(?:['’]s?|s)$/u, '')))) return;
+  const distinctive = words.filter((w) => !lex.isNeverMask(w) && !lex.isLegalForm(w));
   if (distinctive.length) scanner.reg.addOrg(surface, distinctive, legal, 'model', score, ctx);
 }
 

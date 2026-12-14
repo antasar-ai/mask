@@ -67,7 +67,8 @@ describe('MaskJob', () => {
     // structure stays
     expect(csv.split('\n')[0]).toBe('Key,Summary,Assignee,Reporter,Description');
     expect(csv).toContain('PHX-101');
-    expect(csv).toContain('Logistik GmbH');
+    // the model marked Helix Logistik GmbH: all of it but the legal form is replaced
+    expect(csv).toMatch(/Die \[\[\S+ \S+ GmbH\]\] liefert/);
     expect(mail).toContain('80331 München');
     // the same person gets the same substitute in every file
     const assignee = csv.split('\n')[1]!.split(',')[2]!;
