@@ -94,4 +94,12 @@ The oracle marks exactly the people and companies [`tools/fixtures`](tools/fixtu
 
 ## Licences
 
-Code is licensed under [Apache-2.0](LICENSE). The AI model, libraries and word lists keep their own licences (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and [packages/core/data/SOURCES.md](packages/core/data/SOURCES.md)). Three word lists derived from Wiktionary are CC BY-SA 4.0. The build bundles every shipped licence into `licenses.txt`, linked from the app's footer.
+Code is source-available under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE) (FSL-1.1-ALv2), © Antasar GmbH.
+
+- **Allowed:** reading, auditing, running and changing the code for any purpose, including inside your company and for clients you mask files for.
+- **Not allowed:** offering it, or a modified version, to others as a commercial product or service that competes with Antasar Mask.
+- **Two years later:** each released version also becomes available under [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), with no restrictions on competing use.
+
+The name "Antasar" and the logo are not licensed for use in other products.
+
+The AI model, libraries and word lists keep their own licences (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and [packages/core/data/SOURCES.md](packages/core/data/SOURCES.md)). Three word lists derived from Wiktionary are CC BY-SA 4.0. The build bundles every shipped licence into `licenses.txt`, linked from the app's footer.

@@ -1,6 +1,6 @@
 # Third-party notices
 
-antasar Mask is licensed under Apache-2.0 ([LICENSE](LICENSE)). The app ships the components below. Each keeps its
+antasar Mask is licensed under FSL-1.1-ALv2 ([LICENSE](LICENSE)). The app ships the components below. Each keeps its
 own licence.
 
 ## AI model

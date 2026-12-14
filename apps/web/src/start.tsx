@@ -87,7 +87,7 @@ const BENEFITS: [IconName, string, string][] = [
   ['files', 'Works for most file types', 'Word, Excel, PowerPoint, PDF, Outlook, CSV, Jira, and ZIP.'],
   ['folder', 'Fast on large folders', 'Process entire project folders in one go, accelerated on your GPU.'],
   ['key', 'Restore real names anytime', 'Optional local recovery key puts real names back into AI answers.'],
-  ['code', 'Open source', 'Public source code your IT and security team can inspect.'],
+  ['code', 'Public source code', 'Your IT and security team can read every line.'],
 ];
 
 export function Benefits() {
