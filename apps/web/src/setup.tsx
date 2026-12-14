@@ -317,7 +317,7 @@ function Replace({ settings, setSettings }: SetupProps) {
       <h2>How to replace</h2>
       <div className="choices">
         <Choice type="radio" name="style" pict={['realistic', 1]} title="Realistic names" text={<Cycle at={at}>{<Example was={was} now={shown(settings, kind, real)} />}</Cycle>} checked={settings.style === 'realistic'} onChange={style('realistic')} />
-        <Choice type="radio" name="style" pict={['placeholder', 5]} title="Placeholders" text={<Cycle at={at}>{<Example was={was} now={ph} />}</Cycle>} checked={settings.style === 'placeholder'} onChange={style('placeholder')} />
+        <Choice type="radio" name="style" pict={['placeholder', 5]} title="Placeholders" text={<Cycle at={at}>{<Example was={was} now={shown(settings, kind, ph)} />}</Cycle>} checked={settings.style === 'placeholder'} onChange={style('placeholder')} />
       </div>
     </section>
   );
@@ -396,7 +396,7 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan }: 
             'Style',
             <>
               {settings.style === 'realistic' ? 'Realistic names' : 'Placeholders'}
-              <Example was="Max Müller" now={settings.style === 'realistic' ? shown(settings, 'person', 'Jonas Becker') : 'Person_001'} />
+              <Example was="Max Müller" now={settings.style === 'realistic' ? shown(settings, 'person', 'Jonas Becker') : shown(settings, 'person', 'Person_001')} />
             </>,
           ],
           ['Local AI', ai],
