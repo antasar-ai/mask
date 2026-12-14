@@ -1159,7 +1159,7 @@ export async function check(env: Env, m: Mutant, mode: Mode, opts: Options, deep
   }
 
   // 4. the restore file puts the original text back exactly (placeholders for phones and IDs aside)
-  const entries = (await readRestoreFile(await writeRestoreFile(job.restoreData()))).entries;
+  const entries = readRestoreFile(writeRestoreFile(job.restoreData())).entries;
   const restorer = new Restorer(entries);
   const words = nameWords(entries, m.people);
   const literals = planted.filter((v) => v.kind === 'phone' || v.kind === 'id').map((v) => v.value);
@@ -1225,7 +1225,7 @@ export async function check(env: Env, m: Mutant, mode: Mode, opts: Options, deep
 
   // 7. a follow-up job with this job's restore file
   if (m.followUp) {
-    const data = await readRestoreFile(await writeRestoreFile(job.restoreData()));
+    const data = readRestoreFile(writeRestoreFile(job.restoreData()));
     const next = m.followUp(standIn(subject));
     const run2 = await runJob(env, next.docs, mode, opts, next.people, m.keep, { previous: data.entries, previousSeed: data.seed });
     const masker2 = run2.job.getMasker();

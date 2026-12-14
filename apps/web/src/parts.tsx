@@ -75,17 +75,9 @@ const ICONS = {
       <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
     </>
   ),
-  eye: (
-    <>
-      <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
-      <circle cx="12" cy="12" r="3" />
-    </>
-  ),
-  eyeOff: <path d="M10.73 5.08a10.74 10.74 0 0 1 11.2 6.57 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-1.44 2.49M14.08 14.16a3 3 0 0 1-4.24-4.24M17.48 17.5a10.75 10.75 0 0 1-15.42-5.15 1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14M2 2l20 20" />,
   download: <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />,
   upload: <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />,
   clip: <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />,
-  retry: <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5" />,
   shuffle: <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22M18 2l4 4-4 4M2 6h1.9c1.5 0 2.9.9 3.6 2.2M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8M18 14l4 4-4 4" />,
   arrow: <path d="M5 12h14M12 5l7 7-7 7" />,
   user: (
@@ -732,8 +724,6 @@ export function explain(raw: string): { text: string; raw?: string } {
   if (/quota|no space|not enough space|disk.*full/i.test(raw)) return say('The browser has no space left to store this. Free some disk space, then try again.');
   if (/NotAllowedError|permission|not allowed|SecurityError/i.test(raw)) return say('The browser was not allowed to use that folder. Pick another folder, or download a ZIP instead.');
   if (/Failed to fetch|NetworkError|network|load failed|ERR_|Importing a module script failed/i.test(raw)) return say('The download stopped. Check your connection, then try again.');
-  if (/Wrong password/i.test(raw)) return say('That password is wrong. Check for typos and try again.');
-  if (/needs its password/i.test(raw)) return say('This recovery key is locked. Type its password.');
   if (/Not a restore file/i.test(raw)) return say('Not a recovery key. Those end in .antasar.');
   if (/out of memory|allocation failed|Array buffer allocation|could not allocate/i.test(raw)) return say(`The browser ran out of memory. Close other tabs, or ${IN_PARTS}.`);
   // a slip in the app's own code: the plain words first, the browser's underneath for a bug report
@@ -751,22 +741,6 @@ export function Problem({ message, actions, onClose }: { message: string; action
       {e.text}
       {e.raw && <span className="meta block">{e.raw}</span>}
     </Note>
-  );
-}
-
-/** A password shown as dots, with reveal and copy. */
-export function Secret({ value, onCopy }: { value: string; onCopy: () => void }) {
-  const [shown, setShown] = useState(false);
-  return (
-    <span className="secret">
-      <code>{shown ? value : '•'.repeat(Math.min(value.length, 14))}</code>
-      <button type="button" className="icon-btn" aria-label={shown ? 'Hide password' : 'Show password'} onClick={() => setShown(!shown)}>
-        <Icon name={shown ? 'eyeOff' : 'eye'} size={14} />
-      </button>
-      <button type="button" className="icon-btn" aria-label="Copy password" onClick={onCopy}>
-        <Icon name="copy" size={14} />
-      </button>
-    </span>
   );
 }
 
@@ -1059,30 +1033,18 @@ export function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
 }
 
-/**
- * Four groups of four letters and digits, 80 bits: easy to write down, far out of reach of guessing even
- * with the key file in hand. No 0, O, 1 or I to mix up. 32 signs, so a random byte's low 5 bits pick one evenly.
- */
-export function suggestPassword(): string {
-  const abc = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const r = crypto.getRandomValues(new Uint8Array(16));
-  return [...r].map((b, i) => (i && i % 4 === 0 ? '-' : '') + abc[b & 31]).join('');
-}
-
 /** report.docx → report (real names).docx */
 export function realNamesName(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot > 0 ? `${name.slice(0, dot)} (real names)${name.slice(dot)}` : `${name} (real names)`;
 }
 
-/** The part of a key file the screens keep: its name and bytes, the password typed, and what the worker said of it. */
-export type Key = { name: string; bytes: ArrayBuffer; password: string; state?: 'ok' | 'locked' | 'wrong' | 'invalid'; created?: string };
+/** The part of a key file the screens keep: its name and bytes, and what the worker said of it. */
+export type Key = { name: string; bytes: ArrayBuffer; state?: 'ok' | 'invalid'; created?: string };
 
 /** One line on a key file, as the slot shows it under its name. */
 export function keyLine(k: Key): string {
   if (k.state === 'ok') return `Created ${new Date(k.created!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}. Ready.`;
-  if (k.state === 'locked') return 'Password required.';
-  if (k.state === 'wrong') return 'Incorrect password.';
   if (k.state === 'invalid') return 'Invalid file. Select a .antasar recovery key.';
   return 'Checking';
 }

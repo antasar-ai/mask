@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { FileResult } from '@antasar/mask-core';
 import type { Ui } from './App.tsx';
 import { Pictures } from './review.tsx';
-import { download, en, explain, Icon, LeftOut, mb, Note, Pict, plural, REASON, Secret, today } from './parts.tsx';
+import { download, en, explain, Icon, LeftOut, mb, Note, Pict, plural, REASON, today } from './parts.tsx';
 import type { Device, Summary } from './protocol.ts';
 import { GROUPS, marks, prompt, words, type Settings } from './settings.ts';
 
@@ -16,7 +16,6 @@ export type Saved = {
   where: string;
   zip: boolean;
   restore?: ArrayBuffer;
-  password?: string;
   keySaved: boolean;
   /** Files the save step said would go into the copy; a file can still fail the check after writing. */
   planned: number;
@@ -104,15 +103,7 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
           <Pict name={saved.keySaved ? 'ready' : 'key'} tint={saved.keySaved ? 2 : 4} />
           <div className="grow">
             <strong>{saved.keySaved ? 'Recovery key downloaded' : 'Recovery key'}</strong>
-            <span className="meta block">Puts the real names back later. Keep it apart from the copy.</span>
-            {saved.password ? (
-              <div className="pw-line">
-                <span className="meta">Password</span>
-                <Secret value={saved.password} onCopy={() => ui.copy(saved.password!, 'Password copied')} />
-              </div>
-            ) : (
-              <span className="meta block">No password: anyone with the file can restore names.</span>
-            )}
+            <span className="meta block">Puts the real names back later. Anyone with it can read them, so keep it apart from the copy.</span>
           </div>
           <button className={saved.keySaved ? 'btn sm' : 'btn pri sm'} onClick={saveKey}>
             {!saved.keySaved && <Icon name="download" size={14} />}

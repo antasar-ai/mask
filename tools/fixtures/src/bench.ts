@@ -146,7 +146,7 @@ for (const f of files) {
 }
 t('write', t0);
 // the restore file never goes into the output folder
-writeFileSync(join(ROOT, `fixtures-out/restore-s${seed}-x${scale}.json`), await writeRestoreFile(job.restoreData()));
+writeFileSync(join(ROOT, `fixtures-out/restore-s${seed}-x${scale}.json`), writeRestoreFile(job.restoreData()));
 
 const s = job.summary();
 console.log(`\nfiles ${s.files}: ${s.written} written, ${s.skipped} skipped ${JSON.stringify(s.reasons)}`);

@@ -7,11 +7,11 @@ import { Done, type Saved } from './finish.tsx';
 import { How } from './how.tsx';
 import { next, TRANSITIONS, type Flow, type FlowEvent } from './flow.ts';
 import { warmOffline } from './offline.ts';
-import { canPickFolder, Confirm, distinctFiles, download, IN_PARTS, isSystemFile, Mark, mb, Modal, Problem, suggestPassword, today, useFreeSpace, useOnline, useToast, Wordmark, zipFits, type Key } from './parts.tsx';
+import { canPickFolder, Confirm, distinctFiles, download, IN_PARTS, isSystemFile, Mark, mb, Modal, Problem, today, useFreeSpace, useOnline, useToast, Wordmark, zipFits, type Key } from './parts.tsx';
 import { picked } from './tree.tsx';
 import { NO_AI, type Added, type Device, type FromWorker, type InputFile, type Overview, type Phase, type Probe, type Reply, type Summary, type ToWorker } from './protocol.ts';
 import { Restore } from './restore.tsx';
-import { copySize, Review, type CopyChoice, type Keep } from './review.tsx';
+import { copySize, Review, type CopyChoice } from './review.tsx';
 import { DEFAULTS, jobOptions, runOn, skipRule, words, type Settings } from './settings.ts';
 import { Setup, type ModelState } from './setup.tsx';
 import { Saving, Scanning } from './work.tsx';
@@ -103,7 +103,8 @@ export function App() {
   const [probe, setProbe] = useState<Probe | null>(null);
   const [progress, setProgress] = useState<Progress>({});
   const [scan, setScan] = useState<Scan | null>(null);
-  const [keep, setKeep] = useState<Keep>({ on: true, password: suggestPassword() });
+  /** Whether the save makes a recovery key. */
+  const [keep, setKeep] = useState(true);
   const [choice, setChoice] = useState<CopyChoice>({ folder: canPickFolder, dropPics: false });
   const [model, setModel] = useState<ModelState>({ state: 'idle' });
   const [about, setAbout] = useState(false);
@@ -301,7 +302,7 @@ export function App() {
     setScan(null);
     setProgress({});
     try {
-      const r = await call({ type: 'scan', files, options: jobOptions(settings), device, previous: previous && { bytes: previous.bytes, password: previous.password } });
+      const r = await call({ type: 'scan', files, options: jobOptions(settings), device, previous: previous && { bytes: previous.bytes } });
       setScan({ ...r, pictures: new Set(r.pictures), entries: null, answers: {}, added: 0, version: 0 });
       setChoice({ folder: canPickFolder, dropPics: settings.dropPictures });
       // the system check runs once: a model that ran is in the browser now
@@ -357,7 +358,6 @@ export function App() {
     const d = dest.current;
     // ?writers=N sets the number of write workers (0: one thread), for timing and tests
     const writers = new URLSearchParams(location.search).get('writers');
-    const password = keep.on && keep.password ? keep.password : undefined;
     const zipFile = d ? undefined : `masked-${Date.now()}.zip`;
     try {
       if (zipFile) {
@@ -366,7 +366,7 @@ export function App() {
         await held;
       }
       const out = d && (await d.parent.getDirectoryHandle(d.name, { create: true }));
-      const r = await call({ type: 'write', out, zip: zipFile, restore: keep.on, restorePassword: password, writers: writers ? Number(writers) : undefined, leaveOut: leaveOut.current });
+      const r = await call({ type: 'write', out, zip: zipFile, restore: keep, writers: writers ? Number(writers) : undefined, leaveOut: leaveOut.current });
       const name = `masked-${today()}.zip`;
       if (run !== saveRun.current) {
         // cancelled while the last steps ran: nothing is saved after all
@@ -385,7 +385,6 @@ export function App() {
         where: d ? `${d.parent.name} / ${d.name}` : `${name}, in your downloads`,
         zip: !d,
         restore: r.restore,
-        password,
         keySaved: false,
         planned: files.length - (scan?.skipped.length ?? 0) - leaveOut.current.length,
         run: { settings, model: !!scan?.usedModel, device: scan?.device, answers: { mask: a.filter((x) => x === 'mask').length, keep: a.filter((x) => x === 'keep').length, added: scan?.added ?? 0 } },
@@ -436,7 +435,7 @@ export function App() {
     setScan(null);
     setSaved(null);
     setProgress({});
-    setKeep({ on: true, password: suggestPassword() });
+    setKeep(true);
     dispatch({ type: 'reset' });
     showToast('Started over', {
       label: 'Undo',

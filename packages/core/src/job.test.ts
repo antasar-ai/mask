@@ -155,9 +155,7 @@ describe('MaskJob', () => {
 
   it('writes a restore file that puts names back', async () => {
     const { job, out } = await run([file('a.csv', CSV)], {}, PEOPLE);
-    const bytes = await writeRestoreFile(job.restoreData(), 'geheim');
-    await expect(readRestoreFile(bytes, 'falsch')).rejects.toThrow('Wrong password');
-    const data = await readRestoreFile(bytes, 'geheim');
+    const data = readRestoreFile(writeRestoreFile(job.restoreData()));
     const back = new Restorer(data.entries).restore(out.get('a.csv')!).text;
     expect(back).toContain('Zimmermann');
     expect(back).toContain('Müller');

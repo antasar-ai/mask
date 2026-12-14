@@ -65,12 +65,11 @@ async function mask(page: Page) {
   await expect(page.getByRole('heading', { name: CHECK })).toBeVisible({ timeout: 180_000 });
 }
 
-/** On the check: the copy goes into one ZIP (Chromium could pick a folder), with a recovery key locked by this password, or none. */
-async function asZip(page: Page, password: string | null) {
+/** On the check: the copy goes into one ZIP (Chromium could pick a folder), with a recovery key or without. */
+async function asZip(page: Page, key: boolean) {
   await page.getByText('One ZIP file', { exact: true }).click();
   await expect(page.getByRole('radio', { name: /^One ZIP file/ })).toBeChecked();
-  if (password === null) await tick(page, 'switch', 'Create recovery key', false);
-  else await page.getByLabel('Password for the key').fill(password);
+  await tick(page, 'switch', 'Create recovery key', key);
 }
 
 function node(...args: string[]) {
@@ -112,7 +111,7 @@ test('mask a folder, check the copy, restore the real names', async ({ page, bas
   await setUp(page, input, { hide: truth.codenames });
   await mask(page);
   await expect(page.getByRole('heading', { name: 'Preview' })).toBeVisible();
-  await asZip(page, 'correct horse battery');
+  await asZip(page, true);
   const zipDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save masked copy' }).click();
   const zip = join(WORK, 'masked.zip');
@@ -123,7 +122,9 @@ test('mask a folder, check the copy, restore the real names', async ({ page, bas
   await page.getByRole('button', { name: 'Download', exact: true }).click();
   const restore = join(WORK, 'restore.antasar');
   await (await restoreDownload).saveAs(restore);
-  expect(readFileSync(restore, 'utf8')).not.toContain(truth.codenames[0]!);
+  // no password: the file alone holds the pairs, the own words among them
+  const key = JSON.parse(readFileSync(restore, 'utf8')) as { entries: { original: string }[] };
+  expect(key.entries.map((e) => e.original)).toContain(truth.codenames[0]!);
 
   const reportDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: /^Audit report/ }).click();
@@ -169,8 +170,7 @@ test('mask a folder, check the copy, restore the real names', async ({ page, bas
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Restore real names' })).toBeVisible();
   await page.getByLabel('Recovery key', { exact: true }).setInputFiles(restore);
-  // the key is locked: a password field appears, and the key line says when the copy was made
-  await page.getByLabel('Password of the recovery key').fill('correct horse battery');
+  // the key line says when the copy was made
   await expect(page.getByText(/^Created .*Ready\.$/)).toBeVisible();
   await page.getByLabel('Text with replacements').fill(pairs.map((p) => p.after).join('\n'));
   await page.getByRole('button', { name: 'Restore names' }).click();
@@ -238,7 +238,7 @@ test('a cancelled save leaves nothing behind; saving again gives one ZIP, which 
   await setUp(page, input);
   await expect.poll(zips).toBe(0);
   await mask(page);
-  await asZip(page, 'correct horse battery');
+  await asZip(page, true);
 
   // the save is still running when Stop saving is clicked
   await hold(page, 'written');
@@ -315,7 +315,7 @@ test('write workers write the same files as one thread', async ({ page }) => {
     await setUp(page, input, { url: `/?ai=off&writers=${writers}`, hide: truth.codenames });
     await mask(page);
     // no recovery key: the done page then lets the next run start without asking
-    await asZip(page, null);
+    await asZip(page, false);
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Save masked copy' }).click();
     zips.push(join(dir, `writers-${writers}.zip`));

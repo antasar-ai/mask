@@ -67,7 +67,7 @@ await step('write', async () => {
 });
 let key = 0;
 await step('key data', async () => job.restoreData());
-await step('key file', async () => (key = (await writeRestoreFile(job.restoreData())).length));
+await step('key file', async () => (key = writeRestoreFile(job.restoreData()).length));
 clearInterval(sample);
 
 const s = job.scanner;

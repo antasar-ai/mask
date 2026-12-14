@@ -462,7 +462,7 @@ export class MaskJob {
   }
 
   restoreData(): RestoreData {
-    return { format: 'antasar-restore', version: 1, created: new Date().toISOString(), seed: this.seed, style: this.options.style, entries: this.getMasker().restoreEntries() };
+    return { format: 'antasar-restore', version: 2, created: new Date().toISOString(), seed: this.seed, style: this.options.style, entries: this.getMasker().restoreEntries() };
   }
 
   /** Everything found, with what it becomes, most mentioned first: the table behind "See all entries". */

@@ -11,14 +11,13 @@ export interface InputFile {
 export type Summary = ReturnType<MaskJob['summary']>;
 export type Overview = ReturnType<MaskJob['overview']>;
 
-/** A key file (the restore file) and its password: from an earlier run, or for putting names back. */
+/** A key file (the restore file): from an earlier run, or for putting names back. Having it is enough. */
 export interface KeyInput {
   bytes: ArrayBuffer;
-  password?: string;
 }
 
-/** What a key file is: ok (with the day it was made), locked without its password, the wrong password, or not a key file. */
-export type KeyState = { state: 'ok'; created: string } | { state: 'locked' | 'wrong' | 'invalid' };
+/** What a key file is: ok (with the day it was made), or not a key file. */
+export type KeyState = { state: 'ok'; created: string } | { state: 'invalid' };
 
 /** Where the AI model runs: the graphics card (fp16, about ten times faster) or the processor (int8). */
 export type Device = 'gpu' | 'cpu';
@@ -48,7 +47,7 @@ export type ToWorker = { id?: number } & (
   /** writers: how many write workers to use, overriding the automatic choice (0: write on this worker alone).
    * zip: without out, the name of the ZIP in the private storage; the page holds a Web Lock of that name. */
   /** leaveOut: files the user keeps out of the copy, on top of those the scan left out. */
-  | { type: 'write'; out?: FileSystemDirectoryHandle; zip?: string; restorePassword?: string; restore: boolean; writers?: number; leaveOut?: string[] }
+  | { type: 'write'; out?: FileSystemDirectoryHandle; zip?: string; restore: boolean; writers?: number; leaveOut?: string[] }
   /** Stops a write between two files; the scan stays. */
   | { type: 'stop' }
   /** Deletes the masked ZIP from the browser's private storage once it is downloaded. */
