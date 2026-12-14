@@ -10,6 +10,7 @@
   "devDependencies": {
     "@antasar/mask-core": "workspace:*",
     "@antasar/mask-model": "workspace:*",
-    "@types/node": "^26.6.11"
+    "@types/node": "^26.6.11",
+    "onnxruntime-node": "1.30.0"
   }
 }

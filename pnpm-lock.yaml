@@ -108,6 +108,9 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
+      onnxruntime-node:
+        specifier: 1.30.0
+        version: 1.30.0
 
   tools/fixtures:
     devDependencies:
