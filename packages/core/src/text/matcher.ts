@@ -315,14 +315,17 @@ export class Matcher<T> {
     return hits;
   }
 
-  /** Leftmost-longest, non-overlapping hits. */
-  find(text: string, folded?: Folded): Hit<T>[] {
+  /**
+   * Leftmost-longest, non-overlapping hits among those `accept` takes (asked in order of start): a longer hit that is
+   * not taken ("@Kwame" where only the model's marks count) does not hide a shorter one in it (Kwame).
+   */
+  find(text: string, folded?: Folded, accept?: (h: Hit<T>) => boolean): Hit<T>[] {
     const all = this.findAll(text, folded);
     all.sort((a, b) => a.start - b.start || b.end - a.end);
     const out: Hit<T>[] = [];
     let at = 0;
     for (const h of all) {
-      if (h.start < at) continue;
+      if (h.start < at || (accept && !accept(h))) continue;
       out.push(h);
       at = h.end;
     }

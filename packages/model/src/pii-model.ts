@@ -126,6 +126,7 @@ export class PiiModel implements NerModel {
     // progress in tokens read, so it moves evenly: texts finish late, as their windows are sorted by length
     const work = windows.reduce((n, x) => n + x.e - x.s, 0);
     let worked = 0;
+    const exps = new Float64Array(this.typeOf.length);
     for (let w = 0; w < order.length; ) {
       const L = windows[order[w]!]!.e - windows[order[w]!]!.s + 2;
       const batch: (typeof windows)[number][] = [];
@@ -134,19 +135,22 @@ export class PiiModel implements NerModel {
       const C = this.typeOf.length;
       batch.forEach((b, r) => {
         const text = texts[b.text]!;
+        const a = acc[b.text]!;
+        const bm = bmass[b.text]!;
         for (let k = b.s; k < b.e; k++) {
           let c = offsets[b.text]![k]!;
           if (c < 0) continue;
           while (c < text.length - 1 && /\s/.test(text[c]!)) c++;
           const row = (r * L + 1 + k - b.s) * C; // +1: <bos>
+          // softmax over the classes, each exponent taken once
           let max = -Infinity;
           for (let j = 0; j < C; j++) max = Math.max(max, logits[row + j]!);
           let sum = 0;
-          for (let j = 0; j < C; j++) sum += Math.exp(logits[row + j]! - max);
+          for (let j = 0; j < C; j++) sum += exps[j] = Math.exp(logits[row + j]! - max);
           for (let j = 0; j < C; j++) {
-            const p = Math.exp(logits[row + j]! - max) / sum;
-            acc[b.text]![c * T + this.typeOf[j]!]! += p;
-            if (this.isStart[j]) bmass[b.text]![c]! += p;
+            const p = exps[j]! / sum;
+            a[c * T + this.typeOf[j]!]! += p;
+            if (this.isStart[j]) bm[c]! += p;
           }
           cnt[b.text]![c]!++;
         }

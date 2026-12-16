@@ -41,7 +41,8 @@ export function leakMatcher(reg: Register, groups: Record<MaskGroup, boolean>, e
   const lex = reg.lex;
   if (groups.person) {
     for (const t of reg.activeTokens('last')) {
-      if (t.ambiguous || t.text.length < 4) continue;
+      // a word too, or a name only the model's marks show (KIM): a raw search cannot tell it from the word
+      if (t.ambiguous || t.local || t.text.length < 4) continue;
       for (const s of spellings(t.text)) pats.push({ text: s, caseSensitive: false, value: t.text });
     }
     const masked = (m: Map<string, { decision: string }>, k: string) => {
@@ -49,7 +50,7 @@ export function leakMatcher(reg: Register, groups: Record<MaskGroup, boolean>, e
       return !!t && t.decision !== 'keep';
     };
     for (const p of reg.pairs.values()) {
-      if (!masked(reg.first, p.first) && !masked(reg.last, p.last)) continue;
+      if (p.decision === 'keep' || (!masked(reg.first, p.first) && !masked(reg.last, p.last))) continue;
       for (const f of spellings(p.first)) for (const l of spellings(p.last)) pats.push({ text: `${f} ${l}`, caseSensitive: false, value: `${p.first} ${p.last}` });
     }
   }

@@ -1,13 +1,13 @@
 // One masking job: scan every file, decide, ask, then write each file and check it.
 
 import { classifyFullText, FullTextRead, type NerModel } from './detect/classify.ts';
-import { FULL_TEXT_BUDGET, recordingScanner, Scanner, type ModelMark, type ScanRecord } from './detect/scan.ts';
+import { FULL_TEXT_BUDGET, recordingScanner, Scanner, type Marks, type ScanRecord } from './detect/scan.ts';
 import { HandlerRegistry } from './formats/registry.ts';
 import { extOf } from './formats/encoding.ts';
 import { IMAGE_EXT, isSystemFile, MAX_FILE_SIZE, VIDEO_EXT } from './formats/media.ts';
 import type { Lexicon } from './lexicon.ts';
 import { Masker, type MaskOptions, type RestoreEntry } from './mask.ts';
-import { Register, type Decision, type NameToken, type PairEntry, type RegisterSnapshot } from './register.ts';
+import { pairKeys, Register, type Decision, type NameToken, type RegisterSnapshot } from './register.ts';
 import type { RestoreData } from './restore.ts';
 import { parsePersonName } from './detect/names.ts';
 import { nameKey } from './text/normalize.ts';
@@ -87,7 +87,7 @@ export interface WriteSnapshot {
   options: JobOptions;
   register: RegisterSnapshot;
   /** Where the model marked people and companies (Scanner.marks): a word that is also an ordinary word is replaced only there. */
-  marks: [string, ModelMark[]][];
+  marks: Marks;
 }
 
 export interface Entry {
@@ -232,10 +232,6 @@ export class MaskJob {
     return r;
   }
 
-  private reasonOf(e: unknown): [SkipReason, string] {
-    return reasonOf(e);
-  }
-
   private reading?: FullTextRead;
 
   /**
@@ -258,19 +254,18 @@ export class MaskJob {
     if (model) await classifyFullText(this.scanner, model, this.options.threshold, onProgress, started);
   }
 
-  /** The user's call on a name in the review: keep it as it is, or mask it after all. */
+  /**
+   * The user's call on a row of the review: keep it as it is, or mask it after all. A person's call is the person's:
+   * keeping Anna Schmidt keeps her name, and Peter Schmidt's surname is still masked.
+   */
   answer(key: string, decision: Decision) {
     const [kind, k] = key.split(/:(.*)/s) as [string, string];
-    const pair = kind === 'pair' ? this.reg.pairs.get(k) : undefined;
-    const all = pair ? this.pairTokens(pair) : [kind === 'first' ? this.reg.first.get(k) : kind === 'last' ? this.reg.last.get(k) : this.reg.orgs.get(k)];
-    for (const e of all) if (e) (e.decision = decision), (e.answered = true);
+    const r = this.reg;
+    const pair = kind === 'pair' ? r.pairs.get(k) : undefined;
+    const e = kind === 'first' ? r.first.get(k) : kind === 'last' ? r.last.get(k) : r.orgs.get(k);
+    if (pair) pair.decision = decision;
+    else if (e) (e.decision = decision), (e.answered = true);
     this.masker = undefined;
-  }
-
-  /** The tokens of a person the model marked with first name and surname: Anna, and Middendorf and Hüls. */
-  private pairTokens(p: PairEntry): NameToken[] {
-    const parts = p.lastFull.split(/[\s-]+/).map((w) => this.reg.last.get(nameKey(w)));
-    return [this.reg.first.get(nameKey(p.first)), ...parts].filter((t): t is NameToken => !!t);
   }
 
   /**
@@ -284,6 +279,8 @@ export class MaskJob {
     const p = /^\p{Lu}/u.test(t) && t.split(/\s+/).length <= 4 ? parsePersonName(t, this.lex) : undefined;
     if (p && (p.first || p.last)) {
       this.reg.addName(p.first, p.last, 'custom', 1);
+      const pair = p.first && p.last && this.reg.pairs.get(`${nameKey(p.first)}|${nameKey(p.last.split(/[\s-]+/).pop()!)}`);
+      if (pair) pair.decision = 'mask';
       let found = false;
       for (const [map, part] of [[this.reg.first, p.first], [this.reg.last, p.last]] as const) {
         for (const w of part?.split(/[\s-]+/) ?? []) {
@@ -406,9 +403,11 @@ export class MaskJob {
     // pieces the masker left as they were, by everything it reads (Masker.rewrite): masked again in the check
     // below they would change nothing, so the check skips them and looks only at what is new
     const unchanged = new Set<string>();
+    // words of names the model marked that stayed as they were, though nothing keeps them
+    const unmasked: string[] = [];
     const memo = (seg: Segment) => (seg.text.length <= 4096 ? `${seg.ctx.kind}\u0001${seg.ctx.field ?? ''}\u0001${seg.ctx.valueType ?? ''}\u0001${seg.ctx.limits?.maxLength ? 1 : 0}\u0001${seg.text}` : undefined);
     const rewrite: Rewrite = (seg) => {
-      const e = m.rewrite(seg);
+      const e = m.rewrite(seg, file.path, unmasked);
       if (e) replacements += e.length;
       else {
         const k = memo(seg);
@@ -420,6 +419,8 @@ export class MaskJob {
     try {
       out = await h.process(bytes, this.handlers.context(file.path, 'write', rewrite, (i) => issues.push(i)));
       if (issues.some((i) => i.level === 'fail')) throw new SkipFileError('unsafe', issues.find((i) => i.level === 'fail')!.message);
+      // every name the model marked is masked, or kept by a list or the user: otherwise the file is held, for the user to see
+      if (unmasked.length) throw new SkipFileError('unsafe', `${unmasked.length} words of names the model marked were not replaced (${[...new Set(unmasked)].slice(0, 3).join(', ')})`);
       const v = await h.verify(out, this.handlers.context(file.path, 'scan', () => undefined, (i) => issues.push(i)));
       if (!v.ok) throw new SkipFileError('unsafe', `check failed: ${v.problems.slice(0, 3).join('; ')}`);
       // idempotence: masking the output again must change nothing
@@ -428,7 +429,7 @@ export class MaskJob {
       await h.process(out, this.handlers.context(file.path, 'scan', (seg) => {
         const k = memo(seg);
         if (k !== undefined && unchanged.has(k)) return undefined;
-        const e = m.rewrite(seg);
+        const e = m.rewrite(seg, file.path);
         if (e) {
           left += e.length;
           if (where.length < 3) where.push(`${seg.loc}: ${e.map((x) => `${seg.text.slice(x.start, x.end)}→${x.text}`).join(', ')}`);
@@ -444,7 +445,7 @@ export class MaskJob {
       const inPath = nameLeaks(this.outPath(file.path), m.sweep);
       if (inPath.length) throw new SkipFileError('unsafe', `found again in the output path: ${inPath.map((l) => l.text).join(', ')}`);
     } catch (e) {
-      const [reason, detail] = this.reasonOf(e);
+      const [reason, detail] = reasonOf(e);
       // masked, but a check found something: kept, so the user can save it anyway once they have read what
       if (reason === 'unsafe' && out && out.length <= HOLD_LIMIT) return { result: { ...skipped(reason, detail, issues).result, held: true }, bytes: out };
       return skipped(reason, detail, issues);
@@ -457,7 +458,7 @@ export class MaskJob {
    * the register with every decision. Plain data for postMessage. Take it after the last answer.
    */
   writeSnapshot(): WriteSnapshot {
-    return { options: { ...this.options, seed: this.seed, previousSeed: undefined, customWords: [...this.options.customWords] }, register: this.reg.snapshot(), marks: [...this.scanner.marks] };
+    return { options: { ...this.options, seed: this.seed, previousSeed: undefined, customWords: [...this.options.customWords] }, register: this.reg.snapshot(), marks: this.scanner.marks };
   }
 
   /** A job that only writes, in another worker: rewriteFile() gives the same bytes as the original job's. */
@@ -478,18 +479,21 @@ export class MaskJob {
     const hidden = (t: NameToken) => t.decision === 'keep' && !t.answered;
     // a person as the model marked them: "Steve Canny" is one row, not a first name and a surname
     const paired = new Set<NameToken>();
+    const people = new Map<string, number>();
+    for (const p of this.reg.pairs.values()) people.set(nameKey(p.last), (people.get(nameKey(p.last)) ?? 0) + 1);
     for (const [key, p] of this.reg.pairs) {
       // "Wolf Sabine" in a file name is Sabine Wolf: one row, as the masker gives it one stand-in
       const rev = this.reg.pairs.get(`${nameKey(p.last)}|${nameKey(p.first)}`);
       if (rev && rev !== p && (rev.mentions > p.mentions || (rev.mentions === p.mentions && nameKey(rev.first) < nameKey(p.first)))) continue;
       const first = this.reg.first.get(nameKey(p.first));
-      const last = this.reg.last.get(nameKey(p.last));
-      const ts = this.pairTokens(p);
-      if (!first || !last || ts.every(hidden)) continue;
+      const ts = [first, ...pairKeys(p, 'last').map((k) => this.reg.last.get(k))].filter((t): t is NameToken => !!t);
+      // a name on the never-mask list, or one the user kept before (neverMask)
+      if (!first || ts.every(hidden)) continue;
       ts.forEach((t) => paired.add(t));
       const text = `${first.text} ${p.lastFull}`;
-      const decision = ts.every((t) => t.decision === 'keep') ? 'keep' : 'mask';
-      out.push({ key: `pair:${key}`, kind: 'person', text, substitute: decision === 'keep' ? text : m.maskText(text), mentions: last.mentions, files: last.files.size, decision });
+      // a surname only this person has counts for them where it stands alone too ("Okonkwo meldet sich"); a shared one does not
+      const last = people.get(nameKey(p.last)) === 1 ? this.reg.last.get(nameKey(p.last)) : undefined;
+      out.push({ key: `pair:${key}`, kind: 'person', text, substitute: p.decision === 'keep' ? text : m.maskText(text), mentions: last?.mentions ?? p.mentions, files: last?.files.size ?? p.files.size, decision: p.decision });
     }
     // a name the model marked on its own: "Ritterwald", "Steve"
     for (const [kind, map] of [['last', this.reg.last], ['first', this.reg.first]] as const) {
@@ -558,7 +562,7 @@ export class MaskJob {
         if (seg.ctx.kind === 'file-name' || !seg.text.trim()) return undefined;
         if (chars > maxChars) return void (more = true);
         chars += seg.text.length;
-        segments.push({ text: seg.text, edits: m.rewrite(seg) ?? [], kind: seg.ctx.kind, field: seg.ctx.field, record: seg.ctx.record, loc: seg.loc });
+        segments.push({ text: seg.text, edits: m.rewrite(seg, file.path) ?? [], kind: seg.ctx.kind, field: seg.ctx.field, record: seg.ctx.record, loc: seg.loc });
         return undefined;
       }, () => {}));
     }

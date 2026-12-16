@@ -80,6 +80,14 @@ export interface ModelMark {
   label: 'person' | 'org';
 }
 
+/**
+ * Where the model marked people and companies: by file, then by spanKey of the segment. A text is masked as the model
+ * read it in its own file, never as it read the same text elsewhere. File and folder names share one place
+ * (FILE_NAMES): a folder name is written once for all the files in it.
+ */
+export type Marks = Map<string, Map<string, ModelMark[]>>;
+export const FILE_NAMES = '';
+
 /** Text the model reads: `key` names the segment it came from, `at` where that segment's text starts in it. */
 export interface ModelText {
   text: string;
@@ -166,8 +174,8 @@ export class Scanner<R extends RegisterSink = Register> {
   textBudget: number;
   /** Text was left out of texts because of the budget: texts do not hold the whole folder. */
   partial = false;
-  /** What the model marked, by spanKey of the segment: where a word that is also an ordinary word is a name. */
-  readonly marks = new Map<string, ModelMark[]>();
+  /** What the model marked: where a word that is also an ordinary word is a name. */
+  readonly marks: Marks = new Map();
   private textChars = 0;
   /** Called for every text kept, in order: the model's read can start while the scan goes on. */
   onKeep?: (text: string, path: string) => void;

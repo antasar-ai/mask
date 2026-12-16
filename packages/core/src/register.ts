@@ -55,6 +55,11 @@ export interface NameToken {
   gender?: 'm' | 'f' | 'u';
   /** Also an ordinary word (Mark, Koch): replaced only where the model marked it as a name. */
   ambiguous: boolean;
+  /**
+   * Only ever seen where the model marked it, in a shape no rule reads as a name of its own (KIM in "Anna KIM", the
+   * words of "Karl Theodor von und zu Guttenberg"): replaced only where the model marked it, like an ambiguous word.
+   */
+  local: boolean;
   confidence: number;
   sources: Set<Source>;
   mentions: number;
@@ -113,6 +118,9 @@ export interface PairEntry {
   /** The surname as written, with particles and hyphens: van Loon, Middendorf-Hüls. */
   lastFull: string;
   mentions: number;
+  files: FileTally;
+  /** The user's call on this person in the review. It changes no token another person shares (a surname). */
+  decision: Decision;
 }
 
 const MAX_CONTEXTS = 8;
@@ -144,8 +152,7 @@ export class Register {
     // "Anna Papadakis's team": the surname is Papadakis
     if (last) last = last.trim().replace(/['’]s$/, '');
     else if (first) first = first.trim().replace(/['’]s$/, '');
-    const paired = !!(first && last);
-    const f = first ? this.addToken(first, 'first', source, confidence, ctx, paired) : undefined;
+    const f = first ? this.addToken(first, 'first', source, confidence, ctx) : undefined;
     // multi-part surnames ("van der Berg", "Müller-Lüdenscheidt") are kept whole and per part
     let l: NameToken | undefined;
     if (last) {
@@ -153,7 +160,7 @@ export class Register {
       const words = last.trim().split(/\s+/);
       const bare = words.filter((t, i) => i === words.length - 1 || !isParticle(t)).join(' ');
       const parts = bare.split(/[\s-]+/).filter((p) => p.length > 1);
-      for (const part of parts) l = this.addToken(part, 'last', source, confidence, ctx, paired) ?? l;
+      for (const part of parts) l = this.addToken(part, 'last', source, confidence, ctx) ?? l;
       // the whole surname as written, so "van den Berg" is replaced even though "den Berg" reads as a word
       const whole = last.trim().replace(/\s+/g, ' ');
       // Al-Masri, El-Idrissi: the particle is glued on; the phrase keeps "Herr Al-Masri" whole
@@ -163,23 +170,27 @@ export class Register {
     }
     if (f && l) {
       const key = `${f.key}|${l.key}`;
-      const p = this.pairs.get(key);
-      if (p) p.mentions++;
-      else this.pairs.set(key, { first: f.text, last: l.text, lastFull: (last ?? l.text).trim().replace(/\s+/g, ' '), mentions: 1 });
+      let p = this.pairs.get(key);
+      if (!p) this.pairs.set(key, (p = { first: f.text, last: l.text, lastFull: (last ?? l.text).trim().replace(/\s+/g, ' '), mentions: 0, files: new FileTally(), decision: 'mask' }));
+      p.mentions++;
+      if (ctx) p.files.add(ctx.path);
     }
   }
 
-  addToken(text: string, role: 'first' | 'last', source: Source, confidence: number, ctx?: Context, paired = false): NameToken | undefined {
+  /** local: the model marked it, as part of a name no rule splits; replaced only where the model marked it. */
+  addToken(text: string, role: 'first' | 'last', source: Source, confidence: number, ctx?: Context, local = false): NameToken | undefined {
     // an English possessive is the name itself: Papadakis's → Papadakis
     const t = text.trim().replace(/[.,;:]+$/, '').replace(/['’]s$/, '');
     if (t.length < 2 || /\d/.test(t)) return undefined;
-    // AW, WR, PMO: initials and abbreviations, never a name of their own
-    if (t.length <= 3 && /^\p{Lu}+$/u.test(t)) return undefined;
-    // Base64 and IDs (MjNjZDhkM) are not names: a name has at most one capital inside (McDonald), unless all capitals
-    if (/\p{Ll}/u.test(t) && !/[-\s]/.test(t) && (t.slice(1).match(/\p{Lu}/gu)?.length ?? 0) > 1) return undefined;
+    // AW, WR, KIM: initials and abbreviations; MjNjZDhkM: Base64 and IDs (a name has at most one capital inside,
+    // McDonald, unless all capitals). No name of their own: only where the model marked them as one
+    if ((t.length <= 3 && /^\p{Lu}+$/u.test(t)) || (/\p{Ll}/u.test(t) && !/[-\s]/.test(t) && (t.slice(1).match(/\p{Lu}/gu)?.length ?? 0) > 1)) {
+      if (source !== 'model') return undefined;
+      local = true;
+    }
     // ProtokollGlasmeier, from a glued file name: the name is the part after the word
     const glued = /^(\p{Lu}\p{Ll}{3,})(\p{Lu}\p{Ll}+)$/u.exec(t);
-    if (glued && this.lex.isOrdinary(glued[1]!) && !this.lex.isLexiconName(t)) return this.addToken(glued[2]!, role, source, confidence, ctx, paired);
+    if (glued && this.lex.isOrdinary(glued[1]!) && !this.lex.isLexiconName(t)) return this.addToken(glued[2]!, role, source, confidence, ctx, local);
     const key = nameKey(t);
     if (this.kept.has(key) || this.lex.isNeverMask(t) || this.lex.isHonorific(t) || this.lex.isLegalForm(t)) return undefined;
     // von, de, van are parts of a surname, never a name of their own (a first name like "Al" stays possible)
@@ -196,6 +207,7 @@ export class Register {
         // also a word or a place (Koch, Wild, Essen): replaced only where the model marked it; a name that means
         // nothing else (Okonkwo, Beerbaum) wherever it stands. No guessing at compounds: Beer+baum is a surname.
         ambiguous: this.lex.isWord(t) || this.lex.isCity(t),
+        local,
         confidence: 0,
         sources: new Set(),
         mentions: 0,
@@ -206,6 +218,7 @@ export class Register {
       };
       map.set(key, tok);
     }
+    tok.local &&= local;
     if (!tok.variants.has(t)) tok.variants.add(own(t));
     // show the richest spelling: Gülsoy rather than guelsoy, Müller rather than MÜLLER
     if (richer(t, tok.text)) tok.text = own(t);
@@ -273,9 +286,12 @@ export class Register {
     });
   }
 
-  /** Tokens and orgs to mask. Ask means mask unless the user says otherwise. */
+  /** Tokens to mask: not kept by the user, and not only part of people the user kept (Anna of a kept Anna Schmidt). */
   activeTokens(role: 'first' | 'last'): NameToken[] {
-    return [...(role === 'first' ? this.first : this.last).values()].filter((t) => t.decision !== 'keep');
+    const kept = new Set<string>();
+    const masked = new Set<string>();
+    for (const p of this.pairs.values()) for (const k of pairKeys(p, role)) (p.decision === 'keep' ? kept : masked).add(k);
+    return [...(role === 'first' ? this.first : this.last).values()].filter((t) => t.decision !== 'keep' && (!kept.has(t.key) || masked.has(t.key)));
   }
 
   activeOrgs(): OrgEntry[] {
@@ -317,7 +333,7 @@ export class Register {
       last: map(this.last, token),
       orgs: map(this.orgs, org),
       literals: map(this.literals, lit),
-      pairs: map(this.pairs, (p) => ({ ...p })),
+      pairs: map(this.pairs, ({ files: _f, ...p }) => ({ ...p })),
       phrases: new Map(this.phrases),
       genderHints: new Map(this.genderHints),
       kept: new Set(this.kept),
@@ -334,7 +350,7 @@ export class Register {
     map(r.last, s.last, (t) => ({ ...t, sources: new Set(t.sources), variants: new Set(t.variants), files: new FileTally(), contexts: [] }));
     map(r.orgs, s.orgs, (o) => ({ ...o, distinctive: [...o.distinctive], domains: new Set(o.domains), sources: new Set(o.sources), files: new FileTally(), contexts: [] }));
     map(r.literals, s.literals, (l) => ({ ...l, files: new FileTally() }));
-    map(r.pairs, s.pairs, (p) => ({ ...p }));
+    map(r.pairs, s.pairs, (p) => ({ ...p, files: new FileTally() }));
     for (const [k, v] of s.phrases) r.phrases.set(k, v);
     for (const [k, v] of s.genderHints) r.genderHints.set(k, v);
     for (const k of s.kept) r.kept.add(k);
@@ -345,6 +361,7 @@ export class Register {
 type TokenData = Omit<NameToken, 'files' | 'contexts'>;
 type OrgData = Omit<OrgEntry, 'files' | 'contexts'>;
 type LiteralData = Omit<LiteralEntry, 'files'>;
+type PairData = Omit<PairEntry, 'files'>;
 
 /** Register.snapshot(): structured-cloneable, insertion order kept. */
 export interface RegisterSnapshot {
@@ -352,12 +369,17 @@ export interface RegisterSnapshot {
   last: Map<string, TokenData>;
   orgs: Map<string, OrgData>;
   literals: Map<string, LiteralData>;
-  pairs: Map<string, PairEntry>;
+  pairs: Map<string, PairData>;
   phrases: Map<string, string>;
   genderHints: Map<string, number>;
   kept: Set<string>;
 }
 
+
+/** The keys of a person's tokens of one role: Anna, or Middendorf and Hüls of Middendorf-Hüls. */
+export function pairKeys(p: PairEntry, role: 'first' | 'last'): string[] {
+  return role === 'first' ? [nameKey(p.first)] : p.lastFull.split(/[\s-]+/).map(nameKey);
+}
 
 function richer(a: string, b: string): boolean {
   const score = (s: string) => (/[^\x00-\x7F]/.test(s) ? 2 : 0) + (/^\p{Lu}\p{Ll}/u.test(s) ? 1 : 0);

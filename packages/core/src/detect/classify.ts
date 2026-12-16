@@ -3,7 +3,9 @@
 // stand) and into the marks (for words that are also ordinary words, replaced only where the model marked them).
 
 import { inList, isParticle, parsePersonName } from './names.ts';
-import type { ModelMark, Scanner } from './scan.ts';
+import type { Lexicon } from '../lexicon.ts';
+import { ABBREVIATIONS } from '../mask-shapes.ts';
+import { FILE_NAMES, type ModelMark, type Scanner } from './scan.ts';
 import { anyOf, STREET_WORDS } from './words.ts';
 import type { Context } from '../register.ts';
 import { nameKey } from '../text/normalize.ts';
@@ -41,8 +43,9 @@ const DOC_CHARS = 100_000;
  * The model's full read, fed one piece of running text at a time in input order, so it can read while the scan
  * goes on. The model reads each file as one text and the spans go back to the pieces they fall in: a name is easier
  * to see with the page around it ("- Okonkwo hat die Matrix abgestimmt" alone reads as nothing, in the report as a
- * person). A piece seen before (a status, a repeated cell, a quoted mail) is read once and gets the spans of its
- * first time. Documents go to the model in calls of at most DETECT_CHUNK texts and DETECT_CHARS characters, cut in
+ * person). A piece repeated in one file (a status, a repeated cell) is read once and gets the spans of its first
+ * time there; every file reads its own text, so what the model makes of a file never depends on the files before it.
+ * Documents go to the model in calls of at most DETECT_CHUNK texts and DETECT_CHARS characters, cut in
  * order, and a call starts once every document in it is complete: the calls, and so the spans, are the same as
  * reading everything at the end.
  */
@@ -50,7 +53,9 @@ export class FullTextRead {
   readonly model: NerModel;
   private n = 0;
   private readonly len: number[] = [];
+  /** The pieces of the file being added, by text: a file's pieces come one after the other. */
   private readonly first = new Map<string, number>();
+  private path?: string;
   private readonly same: [number, number][] = [];
   /** text is dropped once the document has gone to the model; size stays. */
   private readonly docs: { text: string; size: number; at: number[]; piece: number[]; path: string }[] = [];
@@ -69,6 +74,7 @@ export class FullTextRead {
   add(text: string, path: string) {
     const i = this.n++;
     this.len.push(text.length);
+    if (path !== this.path) (this.path = path), this.first.clear();
     const seen = this.first.get(text);
     if (seen !== undefined) return void this.same.push([i, seen]);
     this.first.set(text, i);
@@ -146,12 +152,17 @@ async function detectInFiles(model: NerModel, pieces: { text: string; path: stri
   return read.finish(onProgress);
 }
 
-/** A name the model found. "Anna Müllers Bericht": a genitive s on a known surname is no other person (Peters stays). */
+/** A name the model found, as first name and surname. */
 function modelName(surface: string, scanner: Scanner) {
   const p = parsePersonName(surface, scanner.lex);
-  const known = (w: string) => scanner.lex.isSurname(w) || scanner.reg.last.has(nameKey(w));
-  if (p?.last && /[^s]s$/.test(p.last) && !known(p.last) && known(p.last.slice(0, -1))) p.last = p.last.slice(0, -1);
+  if (p?.last) p.last = surname(p.last, scanner);
   return p;
+}
+
+/** "Anna Müllers Bericht", "Stocks Team": a genitive s on a known surname is no other person (Peters stays). */
+function surname(w: string, scanner: Scanner): string {
+  const known = (x: string) => scanner.lex.isSurname(x) || scanner.reg.last.has(nameKey(x));
+  return /[^s]s$/.test(w) && !known(w) && known(w.slice(0, -1)) ? w.slice(0, -1) : w;
 }
 
 // a degree the model reads as part of a name: Dipl.-Ing. Weber
@@ -163,39 +174,63 @@ const LABEL = /^(tel|telefon|fon|fax|mobil|mob|handy|phone|mobile|cell|web|www|e
 const isWordChar = (c: string | undefined) => !!c && /[\p{L}\p{M}]/u.test(c);
 
 /**
- * A person span as the model marked it, without what is no part of the name: a title or degree before it (Herrn,
- * Dr., Dipl.-Ing.), a label after it (Tel.), a possessive (Müller's team), and a lowercase word the span ran into
- * ("Herrn Quaschning ist verschoben"). Whether the words are a name, the model decided: an ordinary word (Herbst,
- * Stock) or a town (von Plettenberg) stays part of it. A chat in lowercase ("mit lisandro rahimi klären") keeps its
- * words when the model is sure.
+ * The name in a person span as the model marked it, and where it starts and ends in the span: without a title or degree
+ * before it (Herrn, Dr., Dipl.-Ing.), a label or a role after it (Tel., PMO), a possessive (Müller's team), and the
+ * lowercase words the span ran into at its end ("Herrn Quaschning ist verschoben"). Whether the words are a name, the
+ * model decided: an ordinary word (Herbst, Stock), a town (von Plettenberg), capitals (ANNA SCHMIDT, Emma LEE) and any
+ * number of words (Maria de la Cruz García) stay part of it. A chat in lowercase ("mit lisandro rahimi klären") keeps
+ * its words when the model is sure.
  */
-export function trimPersonSpan(surface: string, lex: Scanner['lex'], sure = false): string | undefined {
+export function trimPersonSpan(surface: string, lex: Lexicon, sure = false): { name: string; start: number; end: number } | undefined {
   // "Zimmermann, Rolf": Last, First as one name, each side trimmed; parsePersonName turns it round
-  const comma = /^([^,]+),\s*([^,]+)$/.exec(surface);
+  const comma = /^([^,]+),(\s*)([^,]+)$/.exec(surface);
   if (comma) {
+    const at = comma[1]!.length + 1 + comma[2]!.length;
     const last = trimPersonSpan(comma[1]!, lex, sure);
-    const first = last && trimPersonSpan(comma[2]!, lex, sure);
-    if (last && first && `${last} ${first}`.split(' ').length <= 4) return `${last}, ${first}`;
+    const first = last && trimPersonSpan(comma[3]!, lex, sure);
+    if (last && first) return { name: `${last.name}, ${first.name}`, start: last.start, end: at + first.end };
   }
-  const words = surface.split(/\s+/).filter(Boolean);
-  const out: string[] = [];
-  for (const raw of words) {
-    const word = raw.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '');
+  const out: { w: string; start: number; end: number }[] = [];
+  for (const m of surface.matchAll(/\S+/g)) {
+    const raw = m[0];
+    // "@Behnaz:": the at of a mention is no part of the name
+    const word = raw.replace(/^[@("„“'‚]+|[)"“”',;:!?]+$/g, '');
     // Papadakis's team: the possessive ends the name
     const w = word.replace(/['’]s$/, '');
     if (!w) break;
-    if (!out.length && (lex.isHonorific(w) || DEGREE.test(w) || lex.isNeverMask(w))) continue;
-    if (LABEL.test(w) || lex.isNeverMask(w)) break;
-    const particle = out.length > 0 && isParticle(w);
-    // TPL, PMO: a short word in capitals is an abbreviation
-    const shortCaps = w.length <= 4 && w === w.toUpperCase();
-    const nameLike = /^\p{Lu}/u.test(w) ? !shortCaps : sure;
-    if (!particle && !nameLike) break;
-    out.push(w.replace(/\.$/, ''));
+    if (!out.length && (lex.isHonorific(w) || DEGREE.test(w) || lex.isNeverMask(w) || ABBREVIATIONS.has(w))) continue;
+    if (LABEL.test(w) || lex.isNeverMask(w) || ABBREVIATIONS.has(w)) break;
+    const start = m.index + raw.indexOf(word);
+    out.push({ w: w.replace(/\.$/, ''), start, end: start + word.length });
     if (w !== word || (raw !== w && /[,;:!?)]$/.test(raw))) break;
   }
-  while (out.length && isParticle(out[out.length - 1]!)) out.pop();
-  return out.length && out.length <= 4 ? out.join(' ') : undefined;
+  // at the end: a particle, and lowercase words the span ran into (all of a lowercase chat, unless the model is sure)
+  const lower = (w: string) => !/^\p{Lu}/u.test(w);
+  const named = out.some((x) => !lower(x.w));
+  while (out.length && (isParticle(out.at(-1)!.w) || (lower(out.at(-1)!.w) && (named || !sure)))) out.pop();
+  return out.length ? { name: out.map((x) => x.w).join(' '), start: out[0]!.start, end: out.at(-1)!.end } : undefined;
+}
+
+/**
+ * A person the model marked. A name that reads as first name and surname gives tokens replaced wherever they stand,
+ * and the pair, initials and logins. What no rule splits so (a name of six words, "Blumenröder, Rajesh" across two
+ * people of a list) is still masked where the model marked it: each word on its own, as a local token.
+ */
+function addModelPerson(scanner: Scanner, name: string, listed: boolean, score: number, ctx: Context) {
+  const lex = scanner.lex;
+  for (const one of listed ? name.split(/\s*,\s*/) : [name]) {
+    const p = modelName(one, scanner);
+    if (p) {
+      scanner.reg.addName(p.first, p.last, 'model', score, ctx);
+      continue;
+    }
+    // particles and ordinary lowercase words ("von und zu") stay as they are
+    const words = one.split(/[\s,]+/).filter((w) => !isParticle(w) && (!/^\p{Ll}/u.test(w) || !lex.isWord(w)));
+    words.forEach((w, i) => {
+      const first = lex.firstGender(w) && (i < words.length - 1 || (words.length === 1 && !lex.isSurname(w)));
+      scanner.reg.addToken(first ? w : surname(w, scanner), first ? 'first' : 'last', 'model', score, ctx, true);
+    });
+  }
 }
 
 /**
@@ -217,17 +252,18 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
       if (s.soft || s.score < threshold) continue;
       // the model's tokens can end inside a word (Hü|bner, Käsbo|hrer): widen to whole words, hyphens included
       const [a, b] = wholeWords(text, s.start, s.end);
-      let surface = text.slice(a, b).trim();
+      const surface = text.slice(a, b).trim();
       if (!surface || scanner.lex.isNeverMask(surface)) continue;
-      if (s.label === 'person' || s.label === 'org') {
-        // the label in front ("Verantwortlich: ") is no part of the segment
-        if (b > at) marks.push({ start: Math.max(0, a - at), end: b - at, label: s.label });
-      }
+      // the label in front ("Verantwortlich: ") is no part of the segment
+      const mark = (start: number, end: number, label: ModelMark['label']) => end > at && marks.push({ start: Math.max(0, start - at), end: end - at, label });
       if (s.label === 'person') {
-        surface = trimPersonSpan(surface, scanner.lex, s.score >= 0.9) ?? '';
-        const p = surface && !inList(text, a, b) ? modelName(surface, scanner) : undefined;
-        if (p) scanner.reg.addName(p.first, p.last, 'model', s.score, ctx(a));
+        const name = trimPersonSpan(text.slice(a, b), scanner.lex, s.score >= 0.9);
+        if (!name) continue;
+        // the mark covers the name: every word of it is masked there, which writing checks (Masker.edits)
+        mark(a + name.start, a + name.end, 'person');
+        addModelPerson(scanner, name.name, inList(text, a, b), s.score, ctx(a));
       } else if (s.label === 'org') {
+        mark(a, b, 'org');
         addModelOrg(scanner, surface, ctx(a), s.score);
       } else if (s.label === 'address') {
         // "Prinz-Albert-Ring 37, 99631 Weißensee": the street name gets a stand-in, the number stays
@@ -246,22 +282,28 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
       }
     }
     if (!marks.length) continue;
-    const had = scanner.marks.get(key);
-    if (!had) scanner.marks.set(key, marks);
+    const scope = kind === 'file-name' ? FILE_NAMES : path;
+    let inFile = scanner.marks.get(scope);
+    if (!inFile) scanner.marks.set(scope, (inFile = new Map()));
+    const had = inFile.get(key);
+    if (!had) inFile.set(key, marks);
     else for (const m of marks) if (!had.some((h) => h.start === m.start && h.end === m.end)) had.push(m);
   }
 }
 
-/** Soft person spans next to a sure one become part of it: only whitespace or a hyphen between them. */
+/**
+ * A soft person span right before or after a sure one becomes part of it, with the sure one's score: only whitespace
+ * or a hyphen between them. Two sure spans stay two people, as the model read them ("Anna Schmidt Peter Müller").
+ */
 function joinSoft(text: string, spans: NerSpan[], threshold: number): NerSpan[] {
-  const sorted = [...spans].sort((a, b) => a.start - b.start);
-  const out: NerSpan[] = [];
-  for (const s of sorted) {
+  const sure = (x: NerSpan) => !x.soft && x.score >= threshold;
+  const out: (NerSpan & { joined?: boolean })[] = [];
+  for (const s of [...spans].sort((a, b) => a.start - b.start)) {
     const prev = out[out.length - 1];
-    const touching = prev && prev.label === 'person' && s.label === 'person' && /^[\s-]*$/.test(text.slice(prev.end, s.start));
-    const sure = (x: NerSpan) => !x.soft && x.score >= threshold;
-    if (touching && (sure(prev) || sure(s))) {
-      out[out.length - 1] = { start: prev.start, end: Math.max(prev.end, s.end), label: 'person', score: Math.max(prev.score, s.score) };
+    const touching = prev && !prev.joined && prev.label === 'person' && s.label === 'person' && /^[\s-]*$/.test(text.slice(prev.end, s.start));
+    if (touching && sure(prev) !== sure(s)) {
+      const strong = sure(prev) ? prev : s;
+      out[out.length - 1] = { start: prev.start, end: Math.max(prev.end, s.end), label: 'person', score: strong.score, joined: true };
     } else out.push(s);
   }
   return out;

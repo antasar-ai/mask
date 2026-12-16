@@ -3,15 +3,15 @@
 import { cueValue, readField, trackerIdField } from './detect/fields.ts';
 import { isParticle } from './detect/names.ts';
 import { findPatterns, RESERVED_DOMAIN, splitEmail } from './detect/patterns.ts';
-import { fileNameText, monthsInDates, spanKey, type ModelMark } from './detect/scan.ts';
+import { FILE_NAMES, fileNameText, monthsInDates, spanKey, type Marks, type ModelMark } from './detect/scan.ts';
 import type { Lexicon } from './lexicon.ts';
 import { PLACEHOLDER_GROUP, type LiteralType, type NameToken, type PairEntry, type Register } from './register.ts';
 import { ABBREVIATIONS, amountEdits, asciiName, isReplyPrefix, MADE_UP, MADE_UP_RE, readsAsInitials, readsAsInitialsStrict, streetBase, streetVariants, withGenitive } from './mask-shapes.ts';
 import { Draw, hash, surnameHead } from './standins.ts';
 import { leakMatcher, type SweepMatchers } from './sweep.ts';
-import { fold, Matcher } from './text/matcher.ts';
+import { fold, Matcher, type Hit } from './text/matcher.ts';
 import { dropSpecial, matchCase, nameKey, spellings, stripDiacritics } from './text/normalize.ts';
-import { applyEdits, type Edit, type MaskGroup, type Rewrite } from './types.ts';
+import { applyEdits, type Edit, type MaskGroup, type Segment } from './types.ts';
 
 export interface MaskOptions {
   groups: Record<MaskGroup, boolean>;
@@ -71,10 +71,10 @@ export class Masker {
   private placeholderOf = new Map<string, string>(); // token key → Person_001
   private seed: number;
   private leakCache?: Matcher<string>;
-  /** Where the model marked a person or a company, by spanKey of the segment (Scanner.marks). */
-  readonly marks: ReadonlyMap<string, ModelMark[]>;
+  /** Where the model marked a person or a company, by file and segment (Scanner.marks). */
+  readonly marks: Marks;
 
-  constructor(reg: Register, opts: MaskOptions, seed: string, previous?: RestoreEntry[], marks: ReadonlyMap<string, ModelMark[]> = new Map()) {
+  constructor(reg: Register, opts: MaskOptions, seed: string, previous?: RestoreEntry[], marks: Marks = new Map()) {
     this.reg = reg;
     this.marks = marks;
     this.lex = reg.lex;
@@ -93,7 +93,9 @@ export class Masker {
       this.assign(previous ?? [], clash);
       this.matcher = new Matcher(this.patterns());
     }
-    this.protector = new Matcher(this.lex.neverPhrases.map((t) => ({ text: t, caseSensitive: false, value: t })));
+    // what is never masked: phrases of the lists, and the people the user kept, whole ("Anna Schmidt" of a kept Anna Schmidt)
+    const keptPeople = [...this.reg.pairs.values()].filter((p) => p.decision === 'keep').flatMap((p) => spellings(`${p.first} ${p.lastFull}`).concat(spellings(`${p.lastFull}, ${p.first}`)));
+    this.protector = new Matcher([...this.lex.neverPhrases, ...keptPeople].map((t) => ({ text: t, caseSensitive: false, value: t })));
   }
 
   /** What the raw sweep searches for in written files: built once per masker, so it follows decisions and groups. */
@@ -299,7 +301,7 @@ export class Masker {
       for (const p of this.reg.pairs.values()) {
         const f = this.firstMap.get(nameKey(p.first));
         const l = this.lastMap.get(nameKey(p.last));
-        if (!f || !l) continue;
+        if (!f || !l || p.decision === 'keep') continue;
         // "Wolf Sabine" in a file name next to Sabine Wolf in the text: one person, written surname first
         const rev = this.reg.pairs.get(`${nameKey(p.last)}|${nameKey(p.first)}`);
         if (rev && (rev.mentions > p.mentions || (rev.mentions === p.mentions && nameKey(rev.first) < nameKey(p.first)))) continue;
@@ -337,13 +339,15 @@ export class Masker {
         // "Müller, Max" keeps its order and comma: "Becker, Jonas"
         add([`${p.lastFull}, ${p.first}`], { kind: 'name', to: placeholder ? l : `${subFull}, ${f}`, ambiguous: false });
       }
+      // before the names: initials the model marked as a person (SS, JS) stay initials, not a surname of two letters
+      for (const [ini, to] of this.initialsMap) out.push({ text: ini, caseSensitive: true, value: { kind: 'initials', to, ambiguous: false, strict: ABBREVIATIONS.has(ini) } });
       for (const t of this.reg.activeTokens('first')) {
         const to = this.firstMap.get(t.key);
         if (!to || to === t.text) continue;
         // Wolf alone is the surname of Sabine Wolf when the job names it more often as a surname than as a first name
         const asLast = this.reg.last.get(t.key);
         if (asLast && asLast.decision !== 'keep' && asLast.mentions > t.mentions && this.lastMap.has(t.key)) continue;
-        add(withGenitive(this.spellingsOf('first', t.text)), { kind: 'first', to, ambiguous: t.ambiguous });
+        add(withGenitive(this.spellingsOf('first', t.text)), { kind: 'first', to, ambiguous: t.ambiguous || t.local });
       }
       // a company written exactly so wins over a derived spelling of a surname: Kahler IT AG and Anselm Kähler
       const orgWords = g.org ? new Set(this.reg.activeOrgs().flatMap((o) => o.distinctive.map((d) => d.toLowerCase()))) : new Set<string>();
@@ -352,7 +356,7 @@ export class Masker {
         if (!to) continue;
         const own = t.text.toLowerCase();
         const forms = this.spellingsOf('last', t.text).filter((sp) => sp.toLowerCase() === own || !orgWords.has(sp.toLowerCase()));
-        add(withGenitive(forms), { kind: 'last', to, ambiguous: t.ambiguous });
+        add(withGenitive(forms), { kind: 'last', to, ambiguous: t.ambiguous || t.local });
       }
       for (const whole of this.reg.phrases.values()) {
         // the particles go with the name: van den Berg → Moorbach
@@ -361,7 +365,6 @@ export class Masker {
         if (!placeholder) add(withGenitive(spellings(whole)), { kind: 'last', to, ambiguous: false });
         else add(spellings(whole), { kind: 'last', to: this.lastMap.get(nameKey(whole.split(/[\s-]+/).pop()!))!, ambiguous: false });
       }
-      for (const [ini, to] of this.initialsMap) out.push({ text: ini, caseSensitive: true, value: { kind: 'initials', to, ambiguous: false, strict: ABBREVIATIONS.has(ini) } });
     }
     if (g.org) {
       for (const org of this.reg.activeOrgs()) {
@@ -386,10 +389,9 @@ export class Masker {
         for (const d of org.distinctive) {
           const to = this.orgMap.get(nameKey(d));
           if (!to) continue;
-          if (d.length < 3) continue;
-          // a frequent word or a place (Plateau, Pfalz) alone is replaced where the model marked it: "mit Plateau",
-          // "(Plateau)" are the company, "das Plateau" is not; a rare one (Zeta) everywhere
-          const common = (this.lex.isCommonWord(d) || this.lex.isCity(d)) && !this.lex.isLexiconName(d);
+          // a frequent word, a place or two letters (Plateau, Pfalz, XY) alone is replaced where the model marked it:
+          // "mit Plateau", "(Plateau)" are the company, "das Plateau" is not; a rare one (Zeta) everywhere
+          const common = d.length < 3 || ((this.lex.isCommonWord(d) || this.lex.isCity(d)) && !this.lex.isLexiconName(d));
           add(common ? [d] : spellings(d), { kind: 'org', to, ambiguous: common });
         }
         for (const dom of org.domains) {
@@ -422,8 +424,11 @@ export class Masker {
 
   // ---- rewriting ----------------------------------------------------------------------------------------------
 
-  /** The Rewrite handed to format handlers in write mode. */
-  readonly rewrite: Rewrite = (seg) => {
+  /**
+   * The Rewrite handed to format handlers in write mode, for the file at path: the model's marks there apply.
+   * unmasked collects the words of the model's marks that stay as they are (edits).
+   */
+  readonly rewrite = (seg: Segment, path = '', unmasked?: string[]): Edit[] | undefined => {
     const { kind, field, valueType, limits } = seg.ctx;
     // a number cell holds no name; replaced, it becomes text ([[phone]]), as it does unmarked. A formula is left unmarked.
     const mark = !!this.opts.mark && MARKED_SEGMENTS.has(kind) && !(kind === 'text' && field) && valueType !== 'formula' && !limits?.maxLength;
@@ -441,7 +446,7 @@ export class Masker {
       const to = this.fileName(seg.text);
       return to === seg.text ? undefined : [{ start: 0, end: seg.text.length, text: to }];
     }
-    const edits = this.edits(seg.text, mark, kind === 'subject', this.marks.get(spanKey(seg.text, kind, field)));
+    const edits = this.edits(seg.text, mark, kind === 'subject', this.marks.get(path)?.get(spanKey(seg.text, kind, field)), unmasked);
     return edits.length ? edits : undefined;
   };
 
@@ -465,7 +470,7 @@ export class Masker {
     // the name as written is searched too, as the final check searches it: an ID with underscores
     // (Akte_2026-04-07_137) is found only there. At the same place the longer hit wins.
     const found = [
-      ...this.edits(spaced, false, true, this.marks.get(spanKey(spaced, 'file-name'))).map((e) => {
+      ...this.edits(spaced, false, true, this.marks.get(FILE_NAMES)?.get(spanKey(spaced, 'file-name'))).map((e) => {
         const orig = base.slice(from[e.start]!, from[e.end]!);
         return { start: from[e.start]!, end: from[e.end]!, text: orig.includes('_') ? e.text.replace(/ /g, '_') : orig.includes(' ') ? e.text : e.text.replace(/ /g, '') };
       }),
@@ -495,8 +500,9 @@ export class Masker {
   /**
    * Where the stand-ins go; with mark, names and companies come out as [[Jonas Becker]]. A name that is also an
    * ordinary word (Koch, Wolf) is replaced only where the model marked it in this text (marks; 'all': everywhere).
+   * unmasked collects the words of the model's marks that stay as they are, though nothing keeps them.
    */
-  edits(text: string, mark = false, subject = false, marks?: ModelMark[] | 'all'): Edit[] {
+  edits(text: string, mark = false, subject = false, marks?: ModelMark[] | 'all', unmasked?: string[]): Edit[] {
     if (!text || !/\p{L}|\d/u.test(text)) return [];
     const g = this.opts.groups;
     const fixed: Edit[] = [];
@@ -511,41 +517,48 @@ export class Masker {
     // [[person4711@maldorin.example]], [[phone]]: marked like the names around them
     if (mark) for (const f of fixed) f.text = markText(text, f.start, f.end, f.text);
     if (g.amount) for (const e of amountEdits(text)) fixed.push({ ...e, group: 'amount' });
+    fixed.sort((a, b) => a.start - b.start);
     const folded = fold(text);
+    // "Live" may be someone's name, but not in "Go-Live": protected phrases, disjoint and sorted
     const kept = this.protector.size ? this.protector.find(text, folded) : [];
+    let k = 0;
+    const protectedAt = (h: { start: number; end: number }) => {
+      while (k < kept.length && kept[k]!.end <= h.start) k++;
+      return k < kept.length && kept[k]!.start <= h.start && h.end <= kept[k]!.end;
+    };
     // names are searched with emails, phones and IDs blanked out, so a longer name pattern that runs into one
     // ("Kahler, anselm" in "Kahler, anselm.kaehler@…") cannot hide the name before it
-    let scan = text;
-    for (const f of fixed) scan = scan.slice(0, f.start) + '\u0001'.repeat(f.end - f.start) + scan.slice(f.end);
+    const scan = fixed.length ? blank(text, fixed) : text;
     let months: Set<number> | undefined;
-    const hits = this.matcher
-      .find(scan, scan === text ? folded : fold(scan))
-      // "Live" may be someone's name, but not in "Go-Live"
-      .filter((h) => !kept.some((k) => k.start <= h.start && h.end <= k.end))
-      // nothing is replaced inside a longer number: "00" of a company in 3600
-      .filter((h) => !(/\d/.test(text[h.start] ?? '') && /[\p{L}\p{N}]/u.test(text[h.start - 1] ?? '')) && !(/\d/.test(text[h.end - 1] ?? '') && /[\p{L}\p{N}]/u.test(text[h.end] ?? '')))
-      // a literal number is not part of a longer number: 471100 in 14711009
-      .filter((h) => h.pattern.value.kind !== 'literal' || (!/[\p{L}\p{N}]/u.test(text[h.start - 1] ?? '') && !/[\p{L}\p{N}]/u.test(text[h.end] ?? '')))
-      // "Jan" in 25/Jan/26 is a month
-      .filter((h) => (h.pattern.value.kind !== 'first' && h.pattern.value.kind !== 'last') || h.end - h.start > 4 || !(months ??= monthsInDates(text)).has(h.start))
-      // AW, WU in capitals are initials or abbreviations; the initials patterns handle them
-      .filter((h) => (h.pattern.value.kind !== 'first' && h.pattern.value.kind !== 'last') || h.end - h.start > 2 || !/^\p{Lu}+$/u.test(text.slice(h.start, h.end)))
+    const glued = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
+    const capitals = (s: string) => /^\p{Lu}+$/u.test(s);
+    /** Whether a hit is replaced here: one place for every exception a name or a value has. */
+    const replaces = (h: Hit<Rep>): boolean => {
+      const rep = h.pattern.value;
+      const found = text.slice(h.start, h.end);
+      if (protectedAt(h)) return false;
+      // nothing is replaced inside a longer number: "00" of a company in 3600, 471100 in 14711009
+      if ((/^\d/.test(found) && glued(text[h.start - 1])) || (/\d$/.test(found) && glued(text[h.end]))) return false;
+      if (rep.kind === 'literal') return !glued(text[h.start - 1]) && !glued(text[h.end]);
       // MAX-77, EVA-3: a ticket key whose project is named like a person
-      .filter((h) => !/^\p{Lu}+$/u.test(text.slice(h.start, h.end)) || !/^-\d/.test(text.slice(h.end, h.end + 2)) || h.pattern.value.kind === 'literal')
+      if (capitals(found) && /^-\d/.test(text.slice(h.end, h.end + 2))) return false;
       // AW: and RE_ start a reply in a subject or file name, whoever has those initials ("RE:" in minutes is a speaker)
-      .filter((h) => h.pattern.value.kind !== 'initials' || !isReplyPrefix(text, h.start, h.end, subject))
-      .filter((h) =>
-        h.pattern.value.kind === 'initials'
-          ? h.pattern.value.strict
-            ? readsAsInitialsStrict(text, h.start, h.end, this.knownInitials)
-            : readsAsInitials(text, h.start, h.end)
-          : !h.pattern.value.ambiguous || marked(marks, h.start, h.end),
-      );
+      if (rep.kind === 'initials') return !isReplyPrefix(text, h.start, h.end, subject) && (marked(marks, h.start, h.end) || (rep.strict ? readsAsInitialsStrict(text, h.start, h.end, this.knownInitials) : readsAsInitials(text, h.start, h.end)));
+      // where the model marked a name, the model decided
+      if (marked(marks, h.start, h.end)) return true;
+      // a word that is also an ordinary word, or a name only the model's marks show, is replaced only there
+      if (rep.ambiguous) return false;
+      // AW, WU in capitals are initials or abbreviations (the initials patterns handle them); "Jan" in 25/Jan/26 is a month
+      if (rep.kind === 'first' || rep.kind === 'last') return !(found.length <= 2 && capitals(found)) && !(found.length <= 4 && (months ??= monthsInDates(text)).has(h.start));
+      return true;
+    };
+    const hits = this.matcher.find(scan, scan === text ? folded : fold(scan), replaces);
     const edits: (Edit & { core?: string; tail?: string })[] = [];
-    const all = fixed.sort((a, b) => a.start - b.start);
-    // fixed edits win over name hits that overlap them
+    // fixed edits win over name hits that overlap them; both are sorted by start, so one pass finds the overlaps
+    let f = 0;
     for (const h of hits) {
-      if (all.some((f) => f.start < h.end && h.start < f.end)) continue;
+      while (f < fixed.length && fixed[f]!.end <= h.start) f++;
+      if (f < fixed.length && fixed[f]!.start < h.end) continue;
       const rep = h.pattern.value;
       let { core, tail } = this.render(rep, text.slice(h.start, h.end));
       let end = h.end;
@@ -568,12 +581,35 @@ export class Masker {
       else if (JOINED_KINDS.has(rep.kind) && this.opts.style === 'realistic') edits.push({ start: h.start, end, text: `[[${core}]]${tail}`, core, tail, group });
       else edits.push({ start: h.start, end, text: markText(text, h.start, h.end, core) + tail, group });
     }
-    const out = [...edits, ...all]
+    const out = [...edits, ...fixed]
       .sort((a, b) => a.start - b.start)
       .filter((e, i, arr) => i === 0 || e.start >= arr[i - 1]!.end)
       // a company whose words have no stand-in comes out as written: no edit
       .filter((e) => text.slice(e.start, e.end) !== e.text);
+    if (unmasked && marks && marks !== 'all') {
+      for (const m of marks) {
+        if (!g[m.label === 'org' ? 'org' : 'person']) continue;
+        for (const w of text.slice(m.start, m.end).matchAll(/[\p{L}\p{M}]+/gu)) {
+          const at = { start: m.start + w.index, end: m.start + w.index + w[0].length };
+          if (!overlaps(out, at) && !overlaps(kept, at) && this.mustMask(w[0])) unmasked.push(w[0]);
+        }
+      }
+    }
     return mark ? mergeMarks(text, out) : out;
+  }
+
+  private keptOrgWords?: Set<string>;
+
+  /** A word of a name the model marked that must not stay as it is: no list keeps it, and no decision of the user. */
+  private mustMask(w: string): boolean {
+    const k = nameKey(w);
+    if (w.length < 2 || isParticle(w) || this.reg.kept.has(k) || this.lex.isNeverMask(w) || this.lex.isHonorific(w) || this.lex.isLegalForm(w)) return false;
+    if (this.firstMap.has(k) || this.lastMap.has(k) || this.orgMap.has(k)) return true;
+    // a name or company the user kept has no stand-in
+    this.keptOrgWords ??= new Set([...this.reg.orgs.values()].filter((o) => o.decision === 'keep').flatMap((o) => o.distinctive.map(nameKey)));
+    if (this.reg.first.has(k) || this.reg.last.has(k) || this.keptOrgWords.has(k)) return false;
+    // lowercase ordinary words in a name: "von und zu"
+    return /^\p{Lu}/u.test(w) || !this.lex.isWord(w);
   }
 
   /** A name or company as the review shows it: replaced as a name, also where it is an ordinary word. */
@@ -861,6 +897,33 @@ function localSpan(n: number): number {
 /** Names that end in an s sound take an apostrophe genitive: Kloß', Papadakis', Marx' */
 const SIBILANT = /(?:s|ß|x|z|ce)$/i;
 
+
+/** Whether a range of sorted, disjoint ranges overlaps [at.start, at.end). */
+function overlaps(sorted: { start: number; end: number }[], at: { start: number; end: number }): boolean {
+  let lo = 0;
+  let hi = sorted.length;
+  // the first range that ends after at.start
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid]!.end <= at.start) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < sorted.length && sorted[lo]!.start < at.end;
+}
+
+/** The text with every edit's range blanked out (\u0001), built in one pass: a segment can hold thousands of phones. */
+function blank(text: string, sorted: Edit[]): string {
+  const parts: string[] = [];
+  let at = 0;
+  for (const e of sorted) {
+    if (e.end <= at) continue;
+    const from = Math.max(at, e.start);
+    parts.push(text.slice(at, from), '\u0001'.repeat(e.end - from));
+    at = e.end;
+  }
+  parts.push(text.slice(at));
+  return parts.join('');
+}
 
 /** Neighbouring marks separated only by spaces become one: [[Jonas]] [[Becker]] → [[Jonas Becker]]. */
 function mergeMarks(text: string, edits: (Edit & { core?: string; tail?: string })[]): Edit[] {
