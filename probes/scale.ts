@@ -74,6 +74,6 @@ const s = job.scanner;
 const r = job.reg;
 console.log(`corpus s${seed}-x${scale}: ${files.length} files, ${mb(bytes)}, output ${mb(out)}; heap before ${mb(base)}`);
 for (const row of rows) console.log(row.map((c, i) => c.padEnd(i ? 14 : 9)).join(''));
-console.log(`texts ${s.texts.length}${s.partial ? ' (partial)' : ''}, marked texts ${s.marks.size}`);
+console.log(`texts ${s.texts.length}${s.partial ? ' (partial)' : ''}, marked texts ${[...s.marks.values()].reduce((n, m) => n + m.size, 0)}`);
 console.log(`register: ${r.first.size} first, ${r.last.size} last, ${r.orgs.size} orgs, ${r.literals.size} literals, ${r.pairs.size} pairs, ${r.phrases.size} phrases`);
 console.log(`restore entries ${job.restoreData().entries.length}, key file ${mb(key)}, files tracked ${job.files.size}, held ${job.held.size}`);

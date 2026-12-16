@@ -147,4 +147,13 @@ describe('matcher', () => {
     ]);
     expect(m.find('Mit ANNA  BERG und Berg.').map((h) => h.pattern.value)).toEqual([2, 3]);
   });
+
+  it('lets a shorter hit through where the longer one around it is not taken', () => {
+    const m = new Matcher([
+      { text: '@Kwame', caseSensitive: true, value: 1 },
+      { text: 'Kwame', caseSensitive: false, value: 2 },
+    ]);
+    expect(m.find('- [ ] @Kwame: Angebot').map((h) => h.pattern.value)).toEqual([1]);
+    expect(m.find('- [ ] @Kwame: Angebot', undefined, (h) => h.pattern.value !== 1).map((h) => [h.pattern.value, h.start])).toEqual([[2, 7]]);
+  });
 });

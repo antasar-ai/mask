@@ -17,11 +17,12 @@ antasar Mask masks personal data in a folder of project files inside your browse
 
 ## What is checked before output
 
-Every Office file part must match an explicit rule (rewrite, drop or recurse); any unknown part fails the file. Before any masked file is included in the output ZIP, it is reopened and verified three ways:
+Every Office file part must match an explicit rule (rewrite, drop or recurse); any unknown part fails the file. Before any masked file is included in the output ZIP, it is verified four ways:
 
-1. **Valid format.** The written file opens and parses cleanly.
-2. **Idempotent masking.** Running the mask pass a second time changes nothing.
-3. **No raw leaks.** A raw search of the file's bytes, inner file names and path finds none of the original values. Any part the raw search cannot open fails the check. In PDFs, the raw search inspects plain-text structures (document properties, bookmarks, form fields), while compressed page text is verified by re-reading the written PDF.
+1. **Every marked name replaced.** Each word of a person or company the AI model marked in the file was replaced, unless a word list or a decision in the review keeps it.
+2. **Valid format.** The written file opens and parses cleanly.
+3. **Idempotent masking.** Running the mask pass a second time changes nothing.
+4. **No raw leaks.** A raw search of the file's bytes, inner file names and path finds none of the original values. Any part the raw search cannot open fails the check. In PDFs, the raw search inspects plain-text structures (document properties, bookmarks, form fields), while compressed page text is verified by re-reading the written PDF.
 
 Any file that fails a check is left out of the ZIP and listed with the reason.
 

@@ -236,14 +236,23 @@ describe('trimPersonSpan', () => {
   it('keeps only the name-like words of a model span', async () => {
     const { trimPersonSpan } = await import('./detect/classify.ts');
     const lex = testLexicon();
-    expect(trimPersonSpan('Herrn Quaschning ist verschoben', lex)).toBe('Quaschning');
-    expect(trimPersonSpan('Max Müller eskaliert', lex)).toBe('Max Müller');
-    expect(trimPersonSpan('Dr. Claudia Brenner', lex)).toBe('Claudia Brenner');
-    expect(trimPersonSpan('Hr', lex)).toBeUndefined();
-    expect(trimPersonSpan('Jan van der Berg', lex)).toBe('Jan van der Berg');
-    expect(trimPersonSpan('Max Müller Tel.', lex)).toBe('Max Müller');
-    expect(trimPersonSpan("Müller's team", lex)).toBe('Müller');
-    expect(trimPersonSpan('Tel. 0891234', lex)).toBeUndefined();
+    const name = (s: string) => trimPersonSpan(s, lex)?.name;
+    expect(name('Herrn Quaschning ist verschoben')).toBe('Quaschning');
+    expect(name('Max Müller eskaliert')).toBe('Max Müller');
+    expect(name('Dr. Claudia Brenner')).toBe('Claudia Brenner');
+    expect(name('Hr')).toBeUndefined();
+    expect(name('Jan van der Berg')).toBe('Jan van der Berg');
+    expect(name('Max Müller Tel.')).toBe('Max Müller');
+    expect(name("Müller's team")).toBe('Müller');
+    // what the model marks as a name stays one: capitals, any number of words; a role after it does not
+    expect(name('ANNA SCHMIDT')).toBe('ANNA SCHMIDT');
+    expect(name('Emma LEE')).toBe('Emma LEE');
+    expect(name('Maria de la Cruz García')).toBe('Maria de la Cruz García');
+    expect(name('Karl Theodor von und zu Guttenberg')).toBe('Karl Theodor von und zu Guttenberg');
+    expect(name('Max Müller PMO')).toBe('Max Müller');
+    // where the name stands in the span: the mark covers it, the possessive included
+    expect(trimPersonSpan("Herrn Müller's Team", lex)).toEqual({ name: 'Müller', start: 6, end: 14 });
+    expect(name('Tel. 0891234')).toBeUndefined();
   });
 
   it('widens spans that end inside a word and skips never-mask terms', async () => {
@@ -304,13 +313,16 @@ describe('adding a missed name in the review', () => {
 });
 
 describe('register tokens that are not names', () => {
-  it('drops ID fragments and keeps the name of a glued file name', async () => {
+  it('drops ID fragments, or keeps them where the model marked them, and keeps the name of a glued file name', async () => {
     const { Register } = await import('./register.ts');
     const lex = { ...(await import('./testing.ts')).TEST_LEXICON };
     lex.dictionary = [...lex.dictionary, 'protokoll'];
     const { Lexicon } = await import('./lexicon.ts');
     const reg = new Register(new Lexicon(lex));
-    expect(reg.addToken('MjNjZDhkM', 'last', 'model', 0.9)).toBeUndefined();
+    expect(reg.addToken('MjNjZDhkM', 'last', 'email', 0.9)).toBeUndefined();
+    expect(reg.addToken('KIM', 'last', 'mention', 0.9)).toBeUndefined();
+    expect(reg.addToken('MjNjZDhkM', 'last', 'model', 0.9)?.local).toBe(true);
+    expect(reg.addToken('KIM', 'last', 'model', 0.9)?.local).toBe(true);
     expect(reg.addToken('ProtokollGlasmeier', 'last', 'model', 0.9)?.text).toBe('Glasmeier');
     expect(reg.addToken('McDonald', 'last', 'model', 0.9)?.text).toBe('McDonald');
     expect(reg.addToken('MÜLLER', 'last', 'model', 0.9)).toBeDefined();
@@ -684,5 +696,71 @@ describe('the list of replacements', () => {
     job.answer(rows[0]!.key, 'keep');
     expect(job.getMasker().maskText(text)).toMatch(/^Steve Okonkwo prüft das\. Okonkwo meldet sich\. \p{Lu}\p{Ll}+ sagt zu\.$/u);
     expect(job.entries()[0]).toMatchObject({ text: 'Steve Okonkwo', decision: 'keep', substitute: 'Steve Okonkwo' });
+  });
+});
+
+describe('a name the model marks is masked whole', () => {
+  // what the real model (bardsai EU PII v3, int8) marks as one person, score 1.00, and the masker used to leave whole or in part
+  const NAMES = ['ANNA SCHMIDT', 'Anna KIM', 'Emma LEE', 'Maria de la Cruz García', 'Karl Theodor von und zu Guttenberg'];
+
+  it('in capitals, with a surname of three letters, and with any number of words', async () => {
+    for (const name of NAMES) {
+      const text = `Please contact ${name} for details.`;
+      const o = (await run([file('a.txt', text)], { markStandIns: false }, namesModel([name]))).out.get('a.txt')!;
+      // the particles and "und" stay; every other word of the name goes
+      const left = name.split(' ').filter((w) => !['de', 'la', 'von', 'und', 'zu'].includes(w) && o.includes(w));
+      expect(left, `${name} → ${o}`).toEqual([]);
+    }
+  });
+
+  it('holds a file where a name the model marked stays as it was, and names the words', async () => {
+    const text = 'Abgestimmt mit Zorblat Quenk.';
+    const job = new MaskJob(testLexicon(), registry(), { markStandIns: false });
+    await job.scanFile(file('a.txt', text));
+    await job.classify(namesModel([]));
+    // the model's mark, as if nothing had registered its words
+    const key = job.scanner.texts.find((t) => t.text.includes('Zorblat'))!.key;
+    job.scanner.marks.set('a.txt', new Map([[key, [{ start: text.indexOf('Zorblat'), end: text.indexOf('.'), label: 'person' }]]]));
+    expect(await job.writeFile(file('a.txt', text))).toBeNull();
+    expect(job.files.get('a.txt')).toMatchObject({ status: 'skipped', reason: 'unsafe', held: true });
+    expect(job.files.get('a.txt')!.detail).toContain('Zorblat, Quenk');
+  });
+
+  // the model marks in a.txt only: what it marked there must not change how b.txt is masked
+  const onlyIn = (cue: string, people: string[]): NerModel => {
+    const inner = namesModel(people);
+    return { id: 'only-in', detect: async (texts) => (await inner.detect(texts)).map((spans, i) => (texts[i]!.includes(cue) ? spans : [])) };
+  };
+
+  it('masks a mention of a person everywhere, also where the model marked the mention with its @', async () => {
+    const files = [file('a.txt', 'Kwame Tadić leitet das Projekt.\n\n- [ ] @Kwame: Angebot einholen'), file('b.txt', '- [ ] @Kwame: Termin abstimmen')];
+    const { out } = await run(files, { markStandIns: false }, onlyIn('leitet', ['Kwame Tadić', '@Kwame']));
+    expect(out.get('a.txt')).not.toContain('Kwame');
+    expect(out.get('b.txt')).not.toContain('Kwame');
+  });
+
+  it('keeps initials the model marked as a person initials, masked where they read as initials', async () => {
+    const files = [file('a.txt', 'Sabine Schulz leitet das Projekt.\n\nBudget rot SS Termine rot'), file('b.txt', 'Offen: Testdaten (SS).')];
+    const { out } = await run(files, { markStandIns: false }, onlyIn('leitet', ['Sabine Schulz', 'SS']));
+    expect(out.get('a.txt')).not.toMatch(/\bSS\b/);
+    expect(out.get('b.txt')).not.toMatch(/\bSS\b/);
+    // the stand-in for initials is initials
+    expect(out.get('b.txt')).toMatch(/\(\p{Lu}{2}\)/u);
+  });
+});
+
+describe('the review decides about a person, not about the words they share', () => {
+  it('keeps Anna Schmidt and still masks Peter Schmidt, and counts each of them', async () => {
+    const files = [file('a.txt', 'Please contact Anna Schmidt.'), file('b.txt', 'Please contact Peter Schmidt.')];
+    const job = new MaskJob(testLexicon(), registry(), { markStandIns: false });
+    for (const f of files) await job.scanFile(f);
+    await job.classify(namesModel(['Anna Schmidt', 'Peter Schmidt']));
+    const rows = job.entries();
+    expect(rows.map((e) => [e.text, e.mentions, e.files])).toEqual([['Anna Schmidt', 1, 1], ['Peter Schmidt', 1, 1]]);
+    job.answer(rows.find((e) => e.text === 'Anna Schmidt')!.key, 'keep');
+    const out = await Promise.all(files.map(async (f) => fromUtf8((await job.writeFile(f))!.bytes)));
+    expect(out[0]).toBe('Please contact Anna Schmidt.');
+    expect(out[1]).not.toMatch(/Peter|Schmidt/);
+    expect(job.entries().find((e) => e.text === 'Peter Schmidt')).toMatchObject({ decision: 'mask' });
   });
 });

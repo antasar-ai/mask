@@ -419,14 +419,13 @@ function cfbViews(b: Uint8Array, depth: number): string[] {
       if (depth < MAX_DEPTH) out.push(...extractViews(data, entry.name, depth + 1));
       return;
     }
-    out.push(utf16le.decode(data.length % 2 ? data.subarray(0, data.length - 1) : data), latin1.decode(data), utf8.decode(data));
-    if (upper.includes('1009')) {
-      const rtf = lzfuDecompress(data);
-      if (rtf) {
-        const s = latin1.decode(rtf);
-        out.push(s, rtfText(s));
-      }
-    }
+    // compressed RTF is read as its text: in the compressed bytes a short name turns up by chance ("Bar" of a stand-in
+    // Bartl-Vogler, cut off by a control byte, reads as Bär)
+    const rtf = upper.includes('1009') ? lzfuDecompress(data) : null;
+    if (rtf) {
+      const s = latin1.decode(rtf);
+      out.push(s, rtfText(s));
+    } else out.push(utf16le.decode(data.length % 2 ? data.subarray(0, data.length - 1) : data), latin1.decode(data), utf8.decode(data));
     if (depth < MAX_DEPTH && (upper.includes('3701') || isContainer(data))) out.push(...extractViews(data, entry.name, depth + 1));
   });
   return out;

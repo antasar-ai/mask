@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { HandlerRegistry } from '../formats/registry.ts';
+import { textFamilyHandlers } from '../formats/text-family.ts';
+import { MaskJob, type JobFile } from '../job.ts';
 import { Register } from '../register.ts';
 import { testLexicon } from '../testing.ts';
 import { classifyFullText, type NerModel } from './classify.ts';
@@ -54,9 +57,9 @@ describe('classify', () => {
     expect(scanner.reg.last.get('okonkwo')!.contexts.map((c) => c.text.slice(c.at, c.at + 7))).toEqual(['Okonkwo', 'Okonkwo']);
   });
 
-  it('reads a repeated piece once and gives every copy its spans', async () => {
+  it('reads a piece repeated in one file once, and the same piece in another file again, in that file', async () => {
     const scanner = new Scanner(new Register(testLexicon()), 10_000_000);
-    for (const path of ['a.txt', 'b.txt']) scanner.texts.push({ text: 'Abgestimmt mit Okonkwo', path, kind: 'paragraph' });
+    for (const path of ['a.txt', 'a.txt', 'b.txt']) scanner.texts.push({ text: 'Abgestimmt mit Okonkwo', path, kind: 'paragraph' });
     const seen: string[] = [];
     const progress: [number, number][] = [];
     const model: NerModel = {
@@ -71,9 +74,43 @@ describe('classify', () => {
       },
     };
     await classifyFullText(scanner, model, 0.5, (d, t) => progress.push([d, t]));
-    expect(seen).toEqual(['Abgestimmt mit Okonkwo']);
+    expect(seen).toEqual(['Abgestimmt mit Okonkwo', 'Abgestimmt mit Okonkwo']);
     expect([...scanner.reg.last.get('okonkwo')!.files]).toEqual(['a.txt', 'b.txt']);
     // progress in characters, evenly within a call
-    expect(progress).toEqual([[11, 22], [22, 22]]);
+    expect(progress).toEqual([[22, 44], [44, 44]]);
+  });
+
+  it('joins a soft span to the sure one next to it, but keeps two sure people apart', async () => {
+    const scanner = new Scanner(new Register(testLexicon()), 10_000_000);
+    const text = 'Anna Okonkwo, Rolf Zimmermann Sabine Krause';
+    scanner.texts.push({ text, path: 'a.txt', kind: 'paragraph', key: 'k', at: 0 });
+    const span = (w: string, score: number, soft?: boolean) => ({ start: text.indexOf(w), end: text.indexOf(w) + w.length, label: 'person' as const, score, ...(soft ? { soft } : {}) });
+    // the model split "Anna Okonkwo" into a soft "Anna" and a sure "Okonkwo"; the two people after it it read as two
+    const model: NerModel = { id: 'split', detect: async () => [[span('Anna', 0.2, true), span('Okonkwo', 0.9), span('Rolf Zimmermann', 0.95), span('Sabine Krause', 0.95)]] };
+    await classifyFullText(scanner, model, 0.5);
+    expect([...scanner.reg.pairs.values()].map((p) => `${p.first} ${p.last}`)).toEqual(['Anna Okonkwo', 'Rolf Zimmermann', 'Sabine Krause']);
+  });
+
+  it('masks a file as the model read it there, whatever file came first', async () => {
+    // the model reads "Koch" as a surname under "Last name", as the job under "Job"
+    const model: NerModel = {
+      id: 'context',
+      detect: async (texts) => texts.map((t) => (t.includes('Last name') ? [{ start: t.indexOf('Koch'), end: t.indexOf('Koch') + 4, label: 'person' as const, score: 0.99 }] : [])),
+    };
+    const run = async (order: string[]) => {
+      // Koch is a word too: replaced only where the model marks it
+      const job = new MaskJob(testLexicon(), new HandlerRegistry([...textFamilyHandlers]), { seed: 's', markStandIns: false });
+      const file = (path: string): JobFile => {
+        const bytes = new TextEncoder().encode(`${path === 'names.txt' ? 'Last name' : 'Job'}\n\nKoch\n`);
+        return { path, size: bytes.length, read: async () => bytes };
+      };
+      for (const p of order) await job.scanFile(file(p));
+      await job.classify(model);
+      return Object.fromEntries(await Promise.all(['names.txt', 'job.txt'].map(async (p) => [p, new TextDecoder().decode((await job.writeFile(file(p)))!.bytes)])));
+    };
+    const one = await run(['names.txt', 'job.txt']);
+    expect(await run(['job.txt', 'names.txt'])).toEqual(one);
+    expect(one['job.txt']).toContain('Koch');
+    expect(one['names.txt']).not.toContain('Koch');
   });
 });

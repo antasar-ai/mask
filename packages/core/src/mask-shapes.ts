@@ -34,8 +34,7 @@ export function readsAsInitials(text: string, start: number, end: number): boole
 export const MADE_UP = 'BDFGHKLMNPRSTVWZ';
 export const MADE_UP_RE = /^[BDFGHKLMNPRSTVWZ]+$/;
 
-/** Exported for tests only. */
-
+/** Initials that are also an abbreviation (KG, ML) stand alone: in brackets, alone in a cell, a list of people, a table column. */
 export function readsAsInitialsStrict(text: string, start: number, end: number, known?: (s: string) => boolean): boolean {
   if (text[start - 1] === '(' && text[end] === ')') return true;
   if (text.trim() === text.slice(start, end)) return true;
