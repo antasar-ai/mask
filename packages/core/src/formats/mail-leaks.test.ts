@@ -178,3 +178,30 @@ describe('embedded files', () => {
     await expect(ctx(broken).recurse('x.brk', u8('data'))).resolves.toEqual(u8('data'));
   });
 });
+
+describe('what an AI marks in a mail with attachments', () => {
+  /** One mail, masked as the job does it, the model marking `people` and `orgs`: what rewriteFile gives. */
+  async function rewrite(eml: string, people: string[], orgs: string[]) {
+    const job = new MaskJob(testLexicon(), new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]), { seed: 'test' });
+    const f = file('a.eml', u8(eml));
+    await job.scanFile(f);
+    await job.classify(namesModel(people, orgs));
+    return { job, ...(await job.rewriteFile(f)) };
+  }
+  const attached = (name: string, id: string, body: string) =>
+    `From: a@x.de\r\nTo: b@x.de\r\nSubject: t\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="b"\r\n\r\n--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nDie meinOrt App ist ähnlich aufgebaut.\r\n--b\r\nContent-Type: text/plain; charset=utf-8; name="${name}"\r\nContent-Disposition: attachment; filename="${name}"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <${id}>\r\nX-Attachment-Id: ${id}\r\n\r\n${b64(body)}\r\n--b--\r\n`;
+
+  it('reads no name in a Content-ID: the masker leaves an id without @ as it is', async () => {
+    // read alone, a Gmail attachment id looked like a company to the model, and the final check held the mail for it
+    const { job, result } = await rewrite(attached('Notiz.txt', 'f_mxstmkwl1', 'Hallo\n'), [], ['f_mxstmkwl1']);
+    expect(result.status).toBe('written');
+    expect([...job.reg.last.keys(), ...job.reg.first.keys(), ...job.reg.orgs.keys()].join()).not.toMatch(/mxstmkwl/);
+  });
+
+  it('masks a company written glued in an attachment name, which the name read as words splits', async () => {
+    // "meinOrt_Broschuere_A4" reads as "mein Ort Broschuere A4"; the company is meinOrt
+    const { result, bytes } = await rewrite(attached('meinOrt_Broschuere_A4.txt', 'f_1', 'Broschüre\n'), [], ['meinOrt']);
+    expect(result.status).toBe('written');
+    expect(latin1(bytes!)).not.toMatch(/meinOrt/i);
+  });
+});

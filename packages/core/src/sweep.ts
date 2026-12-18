@@ -6,6 +6,7 @@
 import * as CFB from 'cfb';
 import { unzipSync } from 'fflate';
 import { decodeBytes, extOf, utf8 } from './formats/encoding.ts';
+import { decodeBase64 } from './formats/msg/charset.ts';
 import { decompressRtf } from './formats/msg/lzfu.ts';
 import { BINARY_EXT, VECTOR_EXT } from './formats/media.ts';
 import { decodeEntities } from './formats/xml.ts';
@@ -150,7 +151,20 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
       return;
     }
     if (data.length > PIECE) return pieces(part, data);
-    const raw = decodeBytes(data).text;
+    let raw = decodeBytes(data).text;
+    // a mail's base64 parts as what they hold, each searched like a file of its own. Searched as written, a
+    // part's base64 is noise that sometimes spells a name: "/DHBw220c/" in a PDF's base64 is the company DHBW.
+    if (B64_MAIL.test(raw)) {
+      let rest = '';
+      let at = 0;
+      for (const b of base64Bodies(raw)) {
+        const name = partName(b.head) ?? `body at line ${lineAt(raw, b.start)}`;
+        if (!MEDIA_TYPE.test(b.head)) scan(`${part}/${name}`, decodeBase64(raw.slice(b.start, b.end)), depth + 1);
+        rest += raw.slice(at, b.start) + blank(raw.slice(b.start, b.end));
+        at = b.end;
+      }
+      raw = rest + raw.slice(at);
+    }
     // a mail's quoted-printable body as its text: "Wo=\nchen" is one word, "M=C3=BCl=\nler" a name
     const t = markupText(QP_MAIL.test(raw) ? quotedPrintableText(raw) : raw);
     // decoded entities can be markup again (Word 2003 XML keeps equations as escaped XML in an attribute)
@@ -252,6 +266,63 @@ const PDF_NAME = /\/[^\s/<>[\]()%{}]+/g;
 const PDF_FONT_FAMILY = /\/FontFamily\s*\([^)]*\)/g;
 
 const QP_MAIL = /^content-transfer-encoding:[ \t]*quoted-printable/im;
+const B64_MAIL = /^content-transfer-encoding:[ \t]*base64[ \t]*\r?$/im;
+const B64_PART = /^content-transfer-encoding:[ \t]*base64[ \t]*\r?$/gim;
+// pictures, sound, video and fonts, which the sweep never searches (BINARY_EXT)
+const MEDIA_TYPE = /^content-type:[ \t]*(?:image|audio|video|font)\//im;
+const HEADER_LINE = /^(?:[!-9;-~]+:|[ \t])/;
+const BASE64_LINE = /^[A-Za-z0-9+/]*=*[ \t]*\r?$/;
+
+/**
+ * The base64 bodies of a mail's parts, with the header of each part: the header lines around
+ * "Content-Transfer-Encoding: base64", then a blank line, then lines of base64 up to the next boundary.
+ */
+function base64Bodies(t: string): { head: string; start: number; end: number }[] {
+  const out: { head: string; start: number; end: number }[] = [];
+  for (const m of t.matchAll(B64_PART)) {
+    if (out.length && m.index < out[out.length - 1]!.end) continue;
+    // header lines before, up to the boundary or the blank line that starts the part
+    let headStart = m.index;
+    while (headStart > 0) {
+      const prev = t.lastIndexOf('\n', headStart - 2) + 1;
+      if (!HEADER_LINE.test(t.slice(prev, headStart))) break;
+      headStart = prev;
+    }
+    // header lines after, then the blank line
+    let at = t.indexOf('\n', m.index) + 1;
+    while (at > 0 && at < t.length) {
+      const eol = t.indexOf('\n', at);
+      const line = t.slice(at, eol < 0 ? t.length : eol);
+      at = eol < 0 ? t.length : eol + 1;
+      if (/^\r?$/.test(line)) break;
+      if (!HEADER_LINE.test(line)) {
+        at = -1;
+        break;
+      }
+    }
+    if (at <= 0 || at >= t.length) continue;
+    // the body: lines of base64, up to the first line that is none (the boundary, or the end of the mail)
+    const start = at;
+    let end = at;
+    while (end < t.length) {
+      const eol = t.indexOf('\n', end);
+      const line = t.slice(end, eol < 0 ? t.length : eol);
+      if (!line.trim() || !BASE64_LINE.test(line)) break;
+      end = eol < 0 ? t.length : eol + 1;
+    }
+    if (end > start) out.push({ head: t.slice(headStart, start), start, end });
+  }
+  return out;
+}
+
+/** The file name a part's header gives, for the place of a hit and for the media it never searches. */
+function partName(head: string): string | undefined {
+  const v = /\b(?:file)?name\*?(?:\*\d+\*?)?=[ \t]*(?:"([^"\r\n]*)"|([^;\s]+))/i.exec(head);
+  const name = v?.[1] ?? v?.[2];
+  // an encoded name (=?UTF-8?Q?…?=) would only make the place harder to read: the line says it
+  if (!name || name.includes('=?')) return undefined;
+  return name.replace(/^[\w-]*'[\w-]*'/, '').replace(/[/\\]/g, '_') || undefined;
+}
 
 /** Soft line breaks removed and =XX runs decoded as UTF-8 (Windows-1252 where that fails). */
 function quotedPrintableText(t: string): string {
