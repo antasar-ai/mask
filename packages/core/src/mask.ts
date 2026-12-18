@@ -3,7 +3,7 @@
 import { cueValue, readField, trackerIdField } from './detect/fields.ts';
 import { isParticle } from './detect/names.ts';
 import { findPatterns, RESERVED_DOMAIN, splitEmail } from './detect/patterns.ts';
-import { FILE_NAMES, fileNameText, monthsInDates, spanKey, type Marks, type ModelMark } from './detect/scan.ts';
+import { FILE_NAMES, fileNameText, MESSAGE_ID, monthsInDates, spanKey, type Marks, type ModelMark } from './detect/scan.ts';
 import type { Lexicon } from './lexicon.ts';
 import { PLACEHOLDER_GROUP, type LiteralType, type NameToken, type PairEntry, type Register } from './register.ts';
 import { ABBREVIATIONS, amountEdits, asciiName, isReplyPrefix, MADE_UP, MADE_UP_RE, readsAsInitials, readsAsInitialsStrict, streetBase, streetVariants, withGenitive } from './mask-shapes.ts';
@@ -468,13 +468,14 @@ export class Masker {
       if (spaced[i] === under[j]) j++;
     }
     // the name as written is searched too, as the final check searches it: an ID with underscores
-    // (Akte_2026-04-07_137) is found only there. At the same place the longer hit wins.
+    // (Akte_2026-04-07_137) and a company written glued (meinOrt_Broschuere, read as "mein Ort") are found
+    // only there. At the same place the longer hit wins.
     const found = [
       ...this.edits(spaced, false, true, this.marks.get(FILE_NAMES)?.get(spanKey(spaced, 'file-name'))).map((e) => {
         const orig = base.slice(from[e.start]!, from[e.end]!);
         return { start: from[e.start]!, end: from[e.end]!, text: orig.includes('_') ? e.text.replace(/ /g, '_') : orig.includes(' ') ? e.text : e.text.replace(/ /g, '') };
       }),
-      ...this.edits(base, false, true).filter((e) => base.slice(e.start, e.end).includes('_')),
+      ...this.edits(base, false, true),
     ].sort((a, b) => a.start - b.start || b.end - a.end);
     let back = '';
     let at = 0;
@@ -884,8 +885,6 @@ export class Masker {
     return out.filter((e) => e.original !== e.substitute && !seen.has(`${e.type === 'initials'}${e.substitute.toLowerCase()}`) && !!seen.add(`${e.type === 'initials'}${e.substitute.toLowerCase()}`));
   }
 }
-
-const MESSAGE_ID = /^(?:message-id|in-reply-to|references|resent-message-id|original-message-id|content-id)$/i;
 
 /** The lowest stand-in number for a job with this many addresses: 1000, then 10000 once 4,500 would be taken. */
 function localSpan(n: number): number {

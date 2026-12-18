@@ -176,3 +176,27 @@ describe('raw sweep: what it searches', () => {
     expect(rawSweep(utf8('Lehmann\n'.repeat(40)), register('Lehmann'), groups)).toHaveLength(21);
   });
 });
+
+describe('raw sweep of a mail', () => {
+  const mail = (head: string, body: string) =>
+    utf8(`Subject: x\r\nContent-Type: multipart/mixed; boundary="b"\r\n\r\n--b\r\n${head}Content-Transfer-Encoding: base64\r\n\r\n${body}\r\n--b--\r\n`);
+
+  it('searches a base64 part as what it holds, not its base64 that happens to spell a name', () => {
+    // "/DHBw220c/" stood in the base64 of a PDF: no DHBW in the PDF
+    const noise = 'AAAA/DHBw220c/AAAA';
+    expect(rawSweep(mail('Content-Type: application/pdf; name="a.pdf"\r\n', noise), register('Dhbw'), groups)).toEqual([]);
+    const text = Buffer.from('Gruss, Anna Lehmann\n').toString('base64');
+    expect(rawSweep(mail('Content-Type: text/plain; name="Notiz.txt"\r\n', text), register('Lehmann'), groups)).toEqual([{ part: '/Notiz.txt', text: 'Lehmann' }]);
+    expect(rawSweep(mail('Content-Type: text/plain\r\n', text), register('Lehmann'), groups)).toEqual([{ part: '/body at line 8', text: 'Lehmann' }]);
+  });
+
+  it('never decodes pictures, sound, video and fonts', () => {
+    const lehmann = Buffer.from('Lehmann').toString('base64');
+    expect(rawSweep(mail('Content-Type: image/png\r\n', lehmann), register('Lehmann'), groups)).toEqual([]);
+  });
+
+  it('still searches the headers around a base64 part', () => {
+    const hits = rawSweep(mail('Content-Type: text/plain; name="Lehmann.txt"\r\n', Buffer.from('x').toString('base64')), register('Lehmann'), groups);
+    expect(hits).toContainEqual({ part: 'line 5', text: 'Lehmann' });
+  });
+});

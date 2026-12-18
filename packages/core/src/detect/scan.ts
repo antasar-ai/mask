@@ -56,6 +56,9 @@ const STREET3_RE = new RegExp(
   'gu',
 );
 
+/** Mail headers that hold ids, not text: <CAH7…@mail.gmail.com>, <f_mxstmkwl1>. */
+export const MESSAGE_ID = /^(?:message-id|in-reply-to|references|resent-message-id|original-message-id|content-id)$/i;
+
 /** Segments the model reads with their label: "Verantwortlich: Anna Schmidt", "From: Anna Schmidt". */
 const LABELLED = new Set<SegmentKind>(['cell', 'json-value', 'metadata', 'author', 'mail-header']);
 
@@ -210,6 +213,9 @@ export class Scanner<R extends RegisterSink = Register> {
     this.handles(text, ctxAt);
     this.streets(text, path);
     if (GENDER_HINT.test(text)) for (const m of text.matchAll(GENDER_RE)) this.reg.hintGender(m[2]!, MALE_TITLES.includes(m[1]!) ? 'm' : 'f');
+    // a Message-ID or Content-ID is a mail program's id, which the masker replaces whole or leaves (Masker.rewrite):
+    // read alone, "f_mxstmkwl1" can look like a name to the model, and its mark would hold the file for nothing
+    if (field && MESSAGE_ID.test(field)) return;
     this.keepText(text, path, kind, field);
   }
 
