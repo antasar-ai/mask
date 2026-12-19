@@ -315,6 +315,18 @@ describe('company names', () => {
 });
 
 describe('file and folder names', () => {
+  it('uses a full name in the document to resolve an ambiguous surname in its filename', async () => {
+    const lex = new Lexicon({ ...TEST_LEXICON, dictionary: [...TEST_LEXICON.dictionary, 'wild'] });
+    const { job, text } = await run([
+      file('NotesWild_16.txt', 'Attendees: Niall Wild. The idea is wild.'),
+      file('Wild_Animals.txt', 'Wild animals.'),
+    ], {}, namesModel(['Niall Wild']), lex);
+    const path = job.files.get('NotesWild_16.txt')!.outPath!;
+    expect(path).toBe('Notes' + job.getMasker().lastMap.get('wild') + '_16.txt');
+    expect(text(path)).toContain('The idea is wild.');
+    expect(text('Wild_Animals.txt')).toBe('Wild animals.');
+  });
+
   it('masks a surname glued into a file name and keeps the separators', async () => {
     const team = file('team.csv', 'Name\nAnna Lehmann\n');
     const { job } = await run([team, file('Protokolle/BerichtLehmann_2026.txt', 'x'), file('AzureDevOps_workitems.txt', 'y')], {}, namesModel(['Anna Lehmann', 'Lehmann']));

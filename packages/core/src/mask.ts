@@ -413,10 +413,14 @@ export class Masker {
         // A model span can contain separators the word renderer does not split
         // (e.g. a business unit written as a path). Never let an identity edit
         // consume the match ahead of the registered distinctive spelling.
-        const whole = sub(org.name);
-        if (whole !== org.name) add([org.name], { kind: 'org', to: whole, ambiguous: false });
-        const bare = org.legalForm ? org.name.slice(0, org.name.lastIndexOf(org.legalForm)).trim() : org.name;
-        if (bare && bare !== org.name && sub(bare) !== bare) add(spellings(bare), { kind: 'org', to: sub(bare), ambiguous: false });
+        const bare = org.legalForm && org.name.slice(0, org.name.lastIndexOf(org.legalForm)).trim();
+        for (const name of bare ? [org.name, bare] : [org.name]) {
+          // Leave frequent words to the contextual match below. Rare company
+          // names still need to match in filenames and unlabelled fields.
+          if (org.distinctive.length === 1 && org.distinctive[0] === name && this.lex.isCommonWord(name)) continue;
+          const to = sub(name);
+          if (to !== name) add(name === bare ? spellings(name) : [name], { kind: 'org', to, ambiguous: false });
+        }
         for (const d of org.distinctive) {
           const to = this.orgMap.get(nameKey(d));
           if (!to) continue;

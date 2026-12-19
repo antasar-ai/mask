@@ -43,13 +43,6 @@ const PHONE_WORDS = ['tel.', 'telefon', 'mobil', 'mobile', 'handy', 'phone', 'fa
 export const PHONE_TEXT_WORDS = [...PHONE_WORDS, 'fon', 'cell', 'rufnummer', 'whatsapp', 't', 'm', 'f'];
 export const PHONE_HEADER_WORDS = [...PHONE_WORDS, 'telefonnummer', 'tel. nr.', 'mobilnummer', 'mobiltelefon', 'handynummer', 'phone number', 'mobile phone', 'business phones', 'business phone', 'home phone', 'work phone', 'telephone number', 'mobile number', 'cell phone', 'faxnummer'];
 
-// ---- streets ---------------------------------------------------------------------------------------------
-
-/** The last word of a street: Hauptstraße, Konrad-Adenauer-Straße, Alte Landstraße, Limmatquai, Rossauer Lände. */
-export const STREET_WORDS = ['straße', 'strasse', 'str.', 'weg', 'allee', 'platz', 'gasse', 'ring', 'damm', 'ufer', 'chaussee', 'steig', 'pfad', 'markt', 'graben', 'wall', 'stieg', 'promenade', 'landstraße', 'landstrasse', 'quai', 'kai', 'gürtel', 'lände', 'zeile', 'steg', 'halde'];
-/** Street words only as a word of their own (Brandenburger Tor 1): glued, they end Monitor and Bahnhof. */
-export const STREET_ALONE = ['tor', 'hof', 'brücke'];
-
 // ---- titles ----------------------------------------------------------------------
 
 export const MALE_TITLES = ['Herr', 'Herrn', 'Hr.', 'Mr', 'Mr.'];

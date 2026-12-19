@@ -239,6 +239,7 @@ describe('trimPersonSpan', () => {
     const name = (s: string) => trimPersonSpan(s, lex)?.name;
     expect(name('Herrn Quaschning ist verschoben')).toBe('Quaschning');
     expect(name('Max Müller eskaliert')).toBe('Max Müller');
+    expect(name('lisandro rahimi')).toBe('lisandro rahimi');
     expect(name('Dr. Claudia Brenner')).toBe('Claudia Brenner');
     expect(name('Hr')).toBeUndefined();
     expect(name('Jan van der Berg')).toBe('Jan van der Berg');
@@ -275,6 +276,13 @@ describe('trimPersonSpan', () => {
 });
 
 describe('surnames with particles', () => {
+  it('masks a surname that can also be a particle without changing ordinary prose', async () => {
+    const note = 'Priya Das and Lan Le. Das Team liest Le Monde.';
+    const { out, job } = await run([file('a.txt', note)], {}, namesModel(['Priya Das', 'Lan Le']));
+    expect(out.get('a.txt')).toMatch(/^\[\[[^\]]+\]\] and \[\[[^\]]+\]\]\. Das Team liest Le Monde\.$/);
+    expect([...job.reg.pairs.keys()]).toEqual(['priya|das', 'lan|le']);
+  });
+
   it('replaces "van den Berg" although "den Berg" reads as a word, and keeps "den Berg hinauf"', async () => {
     const lex = { ...(await import('./testing.ts')).TEST_LEXICON };
     lex.surnames = [...lex.surnames, { n: 'Berg', w: true }];
@@ -382,6 +390,18 @@ describe('text budget', () => {
 });
 
 describe('model spans on birth dates', () => {
+  it('respects a birth date prediction after a DOB label regardless of age', async () => {
+    const date = '2019-01-29';
+    const { out } = await run([file('a.txt', 'DOB: ' + date)], {}, {
+      id: 'dob',
+      detect: async (texts) => texts.map((t) => {
+        const start = t.indexOf(date);
+        return start < 0 ? [] : [{ label: 'date', score: 0.91, start, end: start + date.length }];
+      }),
+    });
+    expect(out.get('a.txt')).toBe('DOB: [[date]]');
+  });
+
   it('replaces a birth date in a sentence everywhere, and keeps a project date the model mistakes for one', async () => {
     const job = new MaskJob(testLexicon(), registry());
     const text = 'Die Kollegin, geb. 12.03.1985, übernimmt ab 16.01.2026.';
@@ -396,6 +416,16 @@ describe('model spans on birth dates', () => {
 });
 
 describe('streets the model marks', () => {
+  it('uses the predicted street in either order, keeping the number and locality', async () => {
+    const addresses = ['14 Rue de Rivoli, 75001 Paris', 'Unter den Linden 42, Berlin', 'ul. Długa 5, 00-238 Warszawa', '18 Willow Crescent, London'];
+    const kept = 'KW 47, 10115 Berlin, Zürich 8001';
+    const note = [...addresses, kept].join('\n');
+    const { out } = await run([file('a.txt', note)], {}, namesModel([], [], [...addresses, ...kept.split(', ')]));
+    const masked = out.get('a.txt')!;
+    for (const street of ['Rue de Rivoli', 'Unter den Linden', 'Długa', 'Willow Crescent']) expect(masked).not.toContain(street);
+    for (const part of ['14 ', '75001 Paris', '42, Berlin', '5, 00-238 Warszawa', '18 ', 'London', kept]) expect(masked).toContain(part);
+  });
+
   it('replaces Limmatquai, Rossauer Lände and Lerchenfelder Gürtel with their numbers', async () => {
     const text = 'Lieferadresse: Limmatquai 114, 8001 Zürich. Büro: Rossauer Lände 3, 1090 Wien. Lager: Lerchenfelder Gürtel 9.';
     const { out } = await run([file('a.txt', text)], {}, namesModel([], [], ['Limmatquai 114, 8001 Zürich', 'Rossauer Lände 3, 1090 Wien', 'Lerchenfelder Gürtel 9']));
@@ -875,11 +905,13 @@ it('does not mistake the end of a date and a later title for a US street address
 });
 
 it('coalesces repeated labelled cells and keeps their counts and replacements', async () => {
-  const f = file('export.csv', 'Owner,Area\n' + 'Anna Schmidt,North\n'.repeat(1000));
-  const { job, out } = await run([f], {}, namesModel(['Anna Schmidt']));
+  const f = file('export.csv', 'Owner,Company\n' + 'Anna Schmidt,Helix GmbH\n'.repeat(1000));
+  const { job, out } = await run([f], {}, namesModel(['Anna Schmidt'], ['Helix GmbH']));
   expect(job.scanner.texts.length).toBeLessThan(10);
   expect(job.reg.pairs.get('anna|schmidt')?.mentions).toBe(1000);
-  expect(out.get('export.csv')).not.toMatch(/Anna|Schmidt/);
+  expect(job.reg.last.get('schmidt')?.mentions).toBe(1000);
+  expect(job.reg.orgs.get('helix')?.mentions).toBe(1000);
+  expect(out.get('export.csv')).not.toMatch(/Anna|Schmidt|Helix/);
 });
 
 it('uses the column role when the model recognizes the same word as both a first and family name', async () => {
@@ -992,11 +1024,12 @@ describe('restore and stand-ins', () => {
     expect(m.maskText('Peters')).toBe(m.lastMap.get('peters'));
   });
 
-  it('reads MÜLLERS the model marks as Müller’s genitive, not another person', async () => {
-    const { job } = await run([file('a.txt', 'Anna Müller prüft.\nMÜLLERS TEAM\n')], {}, namesModel(['Anna Müller', 'MÜLLERS']));
+  it.each([['Eichhagen', 'EICHHAGENS'], ['Ahrenholz', "AHRENHOLZ'"]])('reads MÜLLERS as Müller’s genitive when replaced by %s', async (substitute, genitive) => {
+    const { job } = await run([file('a.txt', 'Anna Müller prüft.\nMÜLLERS TEAM\n')], {
+      previous: [{ type: 'last', original: 'Müller', substitute }],
+    }, namesModel(['Anna Müller', 'MÜLLERS']));
     expect(job.reg.last.has('muellers')).toBe(false);
-    const to = job.getMasker().lastMap.get('mueller')!;
-    expect(job.getMasker().maskText('MÜLLERS TEAM')).toBe(`${to.toUpperCase()}S TEAM`);
+    expect(job.getMasker().maskText('MÜLLERS TEAM')).toBe(`${genitive} TEAM`);
   });
 
   it('leaves a kept person out of the count, the initials and the restore file', async () => {

@@ -2,12 +2,11 @@
 // What it marks goes into the register (for stand-ins, and for names that mean nothing else, replaced wherever they
 // stand) and into the marks (for words that are also ordinary words, replaced only where the model marked them).
 
-import { nameFieldRole } from './fields.ts';
+import { nameFieldRole, readField } from './fields.ts';
 import { inList, isParticle, parsePersonName } from './names.ts';
 import type { Lexicon } from '../lexicon.ts';
 import { ABBREVIATIONS } from '../mask-shapes.ts';
-import { FILE_NAMES, windowContext, type ModelMark, type Scanner } from './scan.ts';
-import { anyOf, STREET_ALONE, STREET_WORDS } from './words.ts';
+import { FILE_NAMES, fileNameText, spanKey, windowContext, type ModelMark, type Scanner } from './scan.ts';
 import type { Context, NameToken } from '../register.ts';
 import { nameKey } from '../text/normalize.ts';
 
@@ -52,17 +51,15 @@ const DOC_CHARS = 100_000;
  */
 export class FullTextRead {
   readonly model: NerModel;
-  private n = 0;
   private readonly len: number[] = [];
   /** The pieces of the file being added, by text: a file's pieces come one after the other. */
   private readonly first = new Map<string, number>();
-  private path?: string;
   private readonly same: [number, number][] = [];
-  /** text is dropped once the document has gone to the model; size stays. */
-  private readonly docs: { text: string; size: number; at: number[]; piece: number[]; path: string }[] = [];
+  private current?: { text: string; at: number[]; piece: number[]; path: string };
+  private readonly docs: { at: number[]; piece: number[] }[] = [];
   private readonly found: NerSpan[][] = [];
-  /** The first document not yet sent. */
-  private sent = 0;
+  private batch: string[] = [];
+  private batchChars = 0;
   private calls: Promise<void> = Promise.resolve();
   private done = 0;
   private total = 0;
@@ -73,9 +70,8 @@ export class FullTextRead {
   }
 
   add(text: string, path: string) {
-    const i = this.n++;
-    this.len.push(text.length);
-    if (path !== this.path) (this.path = path), this.first.clear();
+    const i = this.len.push(text.length) - 1;
+    if (path !== this.current?.path) this.first.clear();
     const seen = this.first.get(text);
     if (seen !== undefined) return void this.same.push([i, seen]);
     this.first.set(text, i);
@@ -84,64 +80,65 @@ export class FullTextRead {
     if (text.length > DOC_CHARS) {
       for (let start = 0; ; start += DOC_CHARS - 512) {
         const part = text.slice(start, start + DOC_CHARS);
-        this.docs.push({ text: part, size: part.length, at: [-start], piece: [i], path });
-        this.send(this.docs.length - 1);
+        this.closeDocument();
+        this.current = { text: part, at: [-start], piece: [i], path };
         if (start + part.length >= text.length) break;
       }
       return;
     }
-    let doc = this.docs[this.docs.length - 1];
-    if (!doc || doc.path !== path || doc.size + 2 + text.length > DOC_CHARS) {
-      this.docs.push((doc = { text: '', size: 0, at: [], piece: [], path }));
-      // every document before this one is complete
-      this.send(this.docs.length - 1);
+    if (!this.current || this.current.path !== path || this.current.text.length + 2 + text.length > DOC_CHARS) {
+      this.closeDocument();
+      this.current = { text: '', at: [], piece: [], path };
     }
+    const doc = this.current;
     if (doc.text) doc.text += '\n\n';
     doc.at.push(doc.text.length);
     doc.piece.push(i);
     doc.text += text;
-    doc.size = doc.text.length;
   }
 
-  /** Sends the calls that are complete among the first `ready` documents (all of them at the end). */
-  private send(ready: number, end = false) {
-    while (this.sent < ready) {
-      const at = this.sent;
-      let to = at + 1;
-      let chars = this.docs[at]!.size;
-      for (; to < ready && to - at < DETECT_CHUNK && chars + this.docs[to]!.size <= DETECT_CHARS; to++) chars += this.docs[to]!.size;
-      // the next document may still fit once it is complete
-      if (!end && to === ready && to - at < DETECT_CHUNK) return;
-      const texts = this.docs.slice(at, to).map((d) => d.text);
-      for (let k = at; k < to; k++) this.docs[k]!.text = '';
-      this.sent = to;
-      // progress in characters: the calls before this one, then this one evenly as the model reports it
-      const before = this.total;
-      this.total += chars;
-      // one call at a time, in order, as the model was always called
-      this.calls = this.calls.then(async () => {
-        const res = await this.model.detect(texts, (d, t) => this.report?.(Math.round(before + (t ? (chars * d) / t : chars)), this.total));
-        if (res.length !== texts.length || texts.some((_, i) => !Array.isArray(res[i]))) {
-          throw new Error('The model did not return a result for every document.');
+  /** Queue each completed document once, keeping only its offsets for finish(). */
+  private closeDocument() {
+    if (!this.current) return;
+    const { text, at, piece } = this.current;
+    this.current = undefined;
+    this.docs.push({ at, piece });
+    if (this.batchChars + text.length > DETECT_CHARS) this.send();
+    this.batch.push(text);
+    this.batchChars += text.length;
+    if (this.batch.length === DETECT_CHUNK) this.send();
+  }
+
+  private send() {
+    const texts = this.batch;
+    if (!texts.length) return;
+    const chars = this.batchChars;
+    this.batch = [];
+    this.batchChars = 0;
+    const before = this.total;
+    this.total += chars;
+    // Calls run in order, so results follow the same order as the documents.
+    this.calls = this.calls.then(async () => {
+      const res = await this.model.detect(texts, (d, t) => this.report?.(Math.round(before + (t ? (chars * d) / t : chars)), this.total));
+      if (res.length !== texts.length || texts.some((_, i) => !Array.isArray(res[i]))) {
+        throw new Error('The model did not return a result for every document.');
+      }
+      for (const spans of res) {
+        if (spans.some((s) => !Number.isFinite(s.score) || !Number.isInteger(s.start) || !Number.isInteger(s.end) || s.start < 0 || s.end <= s.start)) {
+          throw new Error('The model returned an invalid prediction.');
         }
-        for (let k = at; k < to; k++) {
-          const spans = res[k - at]!;
-          if (spans.some((s) => !Number.isFinite(s.score) || !Number.isInteger(s.start) || !Number.isInteger(s.end) || s.start < 0 || s.end <= s.start)) {
-            throw new Error('The model returned an invalid prediction.');
-          }
-          this.found[k] = spans;
-        }
-        this.done = before + chars;
-      });
-      // a failed call is reported by finish(), not as an unhandled rejection while the scan goes on
-      this.calls.catch(() => {});
-    }
+        this.found.push(spans);
+      }
+      this.done = before + chars;
+    });
+    // Report a failed call through finish(), even if scanning is still in progress.
+    this.calls.catch(() => {});
   }
 
   /** The spans of every piece, in the order they were added, once the model has read them all. */
   async finish(onProgress?: Progress): Promise<NerSpan[][]> {
-    // the old text of a document is gone, so no more pieces can join one already sent
-    this.send(this.docs.length, true);
+    this.closeDocument();
+    this.send();
     this.report = onProgress;
     // read while the scan went on: that part is done already
     if (this.done) onProgress?.(this.done, this.total);
@@ -206,13 +203,13 @@ const isWordChar = (c: string | undefined) => !!c && /[\p{L}\p{M}]/u.test(c);
  * number of words (Maria de la Cruz García) stay part of it. A chat in lowercase ("mit lisandro rahimi klären") keeps
  * its words when the model is sure.
  */
-export function trimPersonSpan(surface: string, lex: Lexicon, sure = false): { name: string; start: number; end: number } | undefined {
+export function trimPersonSpan(surface: string, lex: Lexicon): { name: string; start: number; end: number } | undefined {
   // "Zimmermann, Rolf": Last, First as one name, each side trimmed; parsePersonName turns it round
   const comma = /^([^,]+),(\s*)([^,]+)$/.exec(surface);
   if (comma) {
     const at = comma[1]!.length + 1 + comma[2]!.length;
-    const last = trimPersonSpan(comma[1]!, lex, sure);
-    const first = last && trimPersonSpan(comma[3]!, lex, sure);
+    const last = trimPersonSpan(comma[1]!, lex);
+    const first = last && trimPersonSpan(comma[3]!, lex);
     if (last && first) return { name: `${last.name}, ${first.name}`, start: last.start, end: at + first.end };
   }
   const out: { w: string; start: number; end: number }[] = [];
@@ -229,10 +226,9 @@ export function trimPersonSpan(surface: string, lex: Lexicon, sure = false): { n
     out.push({ w: w.replace(/\.$/, ''), start, end: start + word.length });
     if (w !== word || (raw !== w && /[,;:!?)]$/.test(raw))) break;
   }
-  // at the end: a particle, and lowercase words the span ran into (all of a lowercase chat, unless the model is sure)
-  const lower = (w: string) => !/^\p{Lu}/u.test(w);
-  const named = out.some((x) => !lower(x.w));
-  while (out.length && (isParticle(out.at(-1)!.w) || (lower(out.at(-1)!.w) && (named || !sure)))) out.pop();
+  // Trim lowercase prose, but keep a capitalized surname even if it can be a particle (Priya Das).
+  const lastCapital = out.findLastIndex(({ w }) => /^\p{Lu}/u.test(w));
+  if (lastCapital >= 0) out.length = lastCapital + 1;
   return out.length ? { name: out.map((x) => x.w).join(' '), start: out[0]!.start, end: out.at(-1)!.end } : undefined;
 }
 
@@ -241,12 +237,16 @@ export function trimPersonSpan(surface: string, lex: Lexicon, sure = false): { n
  * and the pair, initials and logins. What no rule splits so (a name of six words, "Blumenröder, Rajesh" across two
  * people of a list) is still masked where the model marked it: each word on its own, as a local token.
  */
-function addModelPerson(scanner: Scanner, name: string, listed: boolean, score: number, ctx: Context) {
+function addModelPerson(scanner: Scanner, name: string, listed: boolean, score: number, ctx: Context, surnames: Set<string>) {
   const lex = scanner.lex;
   for (const one of listed ? name.split(/\s*,\s*/) : [name]) {
     const p = modelName(one, scanner);
     if (p) {
       scanner.reg.addName(p.first, p.last, 'model', score, ctx);
+      if (p.first && p.last && ctx.kind !== 'file-name') {
+        const token = scanner.reg.last.get(nameKey(p.last));
+        if (token?.ambiguous && token.confirmed && !lex.isMonth(p.last) && !lex.isCity(p.last)) surnames.add(token.key);
+      }
       continue;
     }
     // particles and ordinary lowercase words ("von und zu") stay as they are
@@ -269,11 +269,12 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
   // started: the read that has had every kept text since the scan began (MaskJob.readWhileScanning)
   const results = started ? await started.finish(onProgress) : await detectInFiles(model, texts, onProgress);
   // the first-name and surname cells of one row, by file and row: one person
+  const surnames = new Set<string>();
   const rows = new Map<string, Partial<Record<'first' | 'last', NameToken>>>();
   for (let i = 0; i < texts.length; i++) {
-    const { text, path, kind, key, at, repeats = 1, record } = texts[i]!;
-    const ctx = (a: number): Context => windowContext(text, a, path, kind);
-    const spans = joinSoft(text, results[i] ?? [], threshold);
+    const { text, path, kind, key, at = 0, repeats, record } = texts[i]!;
+    const ctx = (a: number): Context => ({ ...windowContext(text, a, path, kind), repeats });
+    const spans = joinSoft(text, results[i] ?? [], threshold, at);
     const marks: ModelMark[] = [];
     // Staff exports often split names over two columns. A single name in an
     // explicit first/surname field is more informative than an isolated token.
@@ -285,7 +286,6 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
         const start = text.indexOf(value, at);
         const tok = scanner.reg.addToken(value, role, 'field', 1, ctx(start));
         if (tok) {
-          for (let r = 1; r < repeats; r++) scanner.reg.addToken(value, role, 'field', 1, ctx(start));
           marks.push({ start: start - at, end: start - at + value.length, label: 'person' });
           if (record) {
             const row = rows.get(`${path}\u0001${record}`) ?? {};
@@ -310,50 +310,53 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
         continue;
       }
       // the model's tokens can end inside a word (Hü|bner, Käsbo|hrer): widen to whole words, hyphens included
-      const [a, b] = wholeWords(text, s.start, s.end);
+      const [a, b] = wholeWords(text, Math.max(at, s.start), s.end);
       const surface = text.slice(a, b).trim();
       if (!surface || scanner.lex.isNeverMask(surface) || TICKET_KEY.test(surface)) continue;
       // the label in front ("Verantwortlich: ") is no part of the segment
-      const mark = (start: number, end: number, label: ModelMark['label']) => end > at && marks.push({ start: Math.max(0, start - at), end: end - at, label });
+      const mark = (start: number, end: number, label: ModelMark['label']) => marks.push({ start: start - at, end: end - at, label });
       if (s.label === 'person') {
-        const name = trimPersonSpan(text.slice(a, b), scanner.lex, s.score >= 0.9);
+        const name = trimPersonSpan(text.slice(a, b), scanner.lex);
         if (!name) continue;
         // the mark covers the name: every word of it is masked there, which writing checks (Masker.edits)
         mark(a + name.start, a + name.end, 'person');
-        for (let r = 0; r < repeats; r++) addModelPerson(scanner, name.name, inList(text, a, b), s.score, ctx(a));
+        addModelPerson(scanner, name.name, inList(text, a, b), s.score, ctx(a), surnames);
       } else if (s.label === 'org') {
         mark(a, b, 'org');
-        for (let r = 0; r < repeats; r++) addModelOrg(scanner, surface, ctx(a), s.score);
+        addModelOrg(scanner, surface, ctx(a), s.score);
       } else if (s.label === 'address') {
-        // Only parse number-first addresses inside a model address span.
-        // In prose, words such as "drive" or "court" often have other meanings.
-        const front = /^\d{1,6}[a-z]?\s+([^,\r\n]+?\s+(?:street|road|avenue|lane|drive|boulevard|court|terrace|parkway|highway|way|st|rd|ave|ln|dr|blvd|pkwy))\b/iu.exec(surface);
-        if (front) {
-          scanner.reg.addLiteral('address', front[0], path, front[1]!);
-          continue;
-        }
-        // "Prinz-Albert-Ring 37, 99631 Weißensee": the street name gets a stand-in, the number stays
-        const m = /^(\p{Lu}[\p{L}\p{M}.\- ]*?)\s+(\d{1,4}\s?[a-zA-Z]?)(?![\p{L}\p{N}])/u.exec(surface);
-        // a street needs its shape: a street word at the end or a postcode after the number ("KW 47" is a week)
-        const street = m && (STREET_END.test(m[1]!) || /^,?\s*(?:[A-Z]-)?\d{4,5}\s+\p{Lu}/u.test(surface.slice(m[0].length)));
-        if (m && street && !scanner.lex.isCity(m[1]!)) scanner.reg.addLiteral('address', `${m[1]} ${m[2]}`, path, m[1]!);
-      } else if (s.label === 'phone' || s.label === 'account' || s.label === 'secret') {
-        scanner.reg.addLiteral(s.label === 'phone' ? 'phone' : s.label === 'secret' ? 'secret' : 'id', surface, path);
+        addModelAddress(scanner, surface, path);
       } else if (s.label === 'date') {
-        // a birth date ("geb. 12.03.1985") names its year at least 14 years back; a project date stays
+        // A recent project date can look like a birth date. An explicit DOB label resolves it at any age.
         const year = /(?<!\d)(19\d\d|20\d\d)(?!\d)/.exec(surface);
-        if (year && Number(year[1]) <= new Date().getFullYear() - 14) scanner.reg.addLiteral('date', surface, path);
+        const label = text.slice(Math.max(0, a - 40), a).split('\n').at(-1);
+        if (readField(label).cue === 'date' || (year && Number(year[1]) <= new Date().getFullYear() - 14)) scanner.reg.addLiteral('date', surface, path);
+      } else if (s.label !== 'email') {
+        scanner.reg.addLiteral(s.label === 'account' ? 'id' : s.label, surface, path);
       }
     }
-    if (!marks.length) continue;
-    const scope = kind === 'file-name' ? FILE_NAMES : path;
-    let inFile = scanner.marks.get(scope);
-    if (!inFile) scanner.marks.set(scope, (inFile = new Map()));
-    const had = inFile.get(key);
-    if (!had) inFile.set(key, marks);
-    else for (const m of marks) if (!had.some((h) => h.start === m.start && h.end === m.end && h.tentative === m.tentative)) had.push(m);
+    if (marks.length) addMarks(scanner, kind === 'file-name' ? FILE_NAMES : path, key, marks);
+    // The model may recognize Niall Wild in the notes but miss Wild in NotesWild_16.
+    // Use that evidence on this file's basename only, never on prose or parent folders.
+    if (surnames.size && texts[i + 1]?.path !== path) {
+      const base = fileNameText(path.slice(path.lastIndexOf('/') + 1), scanner.lex);
+      for (const m of base.matchAll(/\p{Lu}[\p{L}\p{M}]+/gu)) {
+        if (surnames.has(nameKey(m[0]))) addMarks(scanner, FILE_NAMES, spanKey(base, 'file-name'), [
+          { start: m.index, end: m.index + m[0].length, label: 'person', tentative: true },
+        ]);
+      }
+      surnames.clear();
+    }
   }
   await recheckNames(scanner, model, threshold);
+}
+
+function addMarks(scanner: Scanner, scope: string, key: string, marks: ModelMark[]) {
+  let file = scanner.marks.get(scope);
+  if (!file) scanner.marks.set(scope, (file = new Map()));
+  const had = file.get(key);
+  if (!had) file.set(key, marks);
+  else for (const m of marks) if (!had.some((h) => h.start === m.start && h.end === m.end && h.tentative === m.tentative)) had.push(m);
 }
 
 /** At most this many mentions of one name are read again, and this many in all: a surname that is also a common
@@ -402,11 +405,7 @@ async function recheckNames(scanner: Scanner, model: NerModel, threshold: number
           }
           continue;
         }
-        let file = scanner.marks.get(scope);
-        if (!file) scanner.marks.set(scope, (file = new Map()));
-        let marks = file.get(key);
-        if (!marks) file.set(key, (marks = []));
-        if (!marks.some((m) => m.start === start && m.end === end)) marks.push({ start, end, label: 'person', tentative: true });
+        addMarks(scanner, scope, key, [{ start, end, label: 'person', tentative: true }]);
       }
     }
     count = 0;
@@ -454,10 +453,12 @@ async function recheckNames(scanner: Scanner, model: NerModel, threshold: number
  * A soft person span right before or after a sure one becomes part of it, with the sure one's score: only whitespace
  * or a hyphen between them. Two sure spans stay two people, as the model read them ("Anna Schmidt Peter Müller").
  */
-function joinSoft(text: string, spans: NerSpan[], threshold: number): NerSpan[] {
+function joinSoft(text: string, spans: NerSpan[], threshold: number, at: number): NerSpan[] {
   const sure = (x: NerSpan) => !x.soft && x.score >= threshold;
   const out: (NerSpan & { joined?: boolean })[] = [];
   for (const s of [...spans].sort((a, b) => a.start - b.start)) {
+    // A prediction on the field label alone cannot confirm a soft prediction on its value.
+    if (s.end <= at) continue;
     const prev = out[out.length - 1];
     const touching = prev && !prev.joined && prev.label === 'person' && s.label === 'person' && /^[\s-]*$/.test(text.slice(prev.end, s.start));
     if (touching && sure(prev) !== sure(s)) {
@@ -468,7 +469,16 @@ function joinSoft(text: string, spans: NerSpan[], threshold: number): NerSpan[] 
   return out;
 }
 
-const STREET_END = new RegExp(`(?:${anyOf([...STREET_WORDS, 'street', 'road', 'avenue', 'lane', 'drive', 'way'])}|\\s${anyOf(STREET_ALONE)})$`, 'i');
+// The model identified a postal address. Extract the street in either order
+// without requiring a particular language's street suffix. Keep the house number.
+function addModelAddress(scanner: Scanner, surface: string, path: string) {
+  const line = surface.split(/[,\r\n]/, 1)[0]!.trim();
+  const match = /^\d{1,6}[a-z]?\s+(.+)$/iu.exec(line) ?? /^(.+?)\s+\d{1,4}[a-z]?\b/iu.exec(line);
+  if (!match) return;
+  const street = match[1]!.trim();
+  if (!/\p{L}/u.test(street) || ABBREVIATIONS.has(street) || scanner.lex.isCity(street)) return;
+  scanner.reg.addLiteral('address', match[0], path, street);
+}
 
 /**
  * A company the model names. Whether it is one, the model decided: every word of it gets a stand-in, but the legal

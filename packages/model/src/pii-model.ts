@@ -109,10 +109,10 @@ export class PiiModel implements NerModel {
     const toks = texts.map((t) => (t.trim() ? (this.tok.tokenize(t) as string[]) : []));
     const ids = toks.map((t) => (t.length ? (this.tok.convert_tokens_to_ids(t) as number[]) : []));
     const offsets = texts.map((t, i) => tokenStarts(t, toks[i]!));
-    // per character where a token starts: type mass summed over windows, token count, B- mass
-    const acc = texts.map((t) => new Float32Array(t.length * T));
-    const cnt = texts.map((t) => new Uint16Array(t.length));
-    const bmass = texts.map((t) => new Float32Array(t.length));
+    // Pool overlapping windows per token. Most characters never start a token.
+    const acc = ids.map((t) => new Float32Array(t.length * T));
+    const cnt = ids.map((t) => new Uint16Array(t.length));
+    const bmass = ids.map((t) => new Float32Array(t.length));
 
     const windows: { text: number; s: number; e: number }[] = [];
     ids.forEach((x, i) => {
@@ -136,13 +136,10 @@ export class PiiModel implements NerModel {
       const logits = await this.forward(batch.map((b) => ids[b.text]!.slice(b.s, b.e)), L);
       const C = this.typeOf.length;
       batch.forEach((b, r) => {
-        const text = texts[b.text]!;
         const a = acc[b.text]!;
         const bm = bmass[b.text]!;
         for (let k = b.s; k < b.e; k++) {
-          let c = offsets[b.text]![k]!;
-          if (c < 0) continue;
-          while (c < text.length - 1 && /\s/.test(text[c]!)) c++;
+          if (offsets[b.text]![k]! < 0) continue;
           const row = (r * L + 1 + k - b.s) * C; // +1: <bos>
           // softmax over the classes, each exponent taken once
           let max = -Infinity;
@@ -152,16 +149,16 @@ export class PiiModel implements NerModel {
           for (let j = 0; j < C; j++) sum += exps[j] = Math.exp(logits[row + j]! - max);
           for (let j = 0; j < C; j++) {
             const p = exps[j]! / sum;
-            a[c * T + this.typeOf[j]!]! += p;
-            if (this.isStart[j]) bm[c]! += p;
+            a[k * T + this.typeOf[j]!]! += p;
+            if (this.isStart[j]) bm[k]! += p;
           }
-          cnt[b.text]![c]!++;
+          cnt[b.text]![k]!++;
         }
         worked += b.e - b.s;
       });
       onProgress?.(worked, work);
     }
-    return texts.map((text, i) => decodeWords(text, acc[i]!, cnt[i]!, bmass[i]!, this.types, this.opts.minSoft));
+    return texts.map((text, i) => decodeWords(text, acc[i]!, cnt[i]!, bmass[i]!, this.types, this.opts.minSoft, offsets[i]));
   }
 
   /** One padded batch of sequences, each wrapped in <bos> … <eos>. Returns logits [B, L, classes]. */
@@ -195,15 +192,16 @@ export class PiiModel implements NerModel {
 }
 
 /**
- * One type per word, then neighbouring words of one type as one span. acc holds, per character where a token starts,
- * the probability of each type summed over windows (types, then O last); cnt how many tokens start there; bmass the
- * B- share. A span's score is the probability of its type, averaged over its words.
+ * Average each word's token scores, then merge neighbouring words of the same type.
+ * Each row holds summed type probabilities, a window count and the B- share.
+ * Without offsets the rows are indexed directly by character.
  */
-export function decodeWords(text: string, acc: Float32Array, cnt: Uint16Array, bmass: Float32Array, types: string[], minSoft: number): NerSpan[] {
+export function decodeWords(text: string, acc: Float32Array, cnt: Uint16Array, bmass: Float32Array, types: string[], minSoft: number, offsets?: Int32Array): NerSpan[] {
   const T = types.length + 1;
   const O = types.length;
-  const out: (NerSpan & { type: number; mass: number[] })[] = [];
+  const out: (NerSpan & { type: number; words: number })[] = [];
   const v = new Float32Array(T);
+  let row = 0;
   for (const m of text.matchAll(WORD)) {
     let a = m.index;
     let b = a + m[0].length;
@@ -213,11 +211,13 @@ export function decodeWords(text: string, acc: Float32Array, cnt: Uint16Array, b
     v.fill(0);
     let n = 0;
     let first = -1;
-    for (let c = a; c < b; c++) {
-      if (!cnt[c]) continue;
-      if (first < 0) first = c;
-      n += cnt[c]!;
-      for (let t = 0; t < T; t++) v[t]! += acc[c * T + t]!;
+    for (; row < cnt.length; row++) {
+      const start = offsets?.[row] ?? row;
+      if (start >= b) break;
+      if (start < a || !cnt[row]) continue;
+      if (first < 0) first = row;
+      n += cnt[row]!;
+      for (let t = 0; t < T; t++) v[t]! += acc[row * T + t]!;
     }
     if (!n) continue;
     let k = 0;
@@ -236,29 +236,27 @@ export function decodeWords(text: string, acc: Float32Array, cnt: Uint16Array, b
     const prev = out[out.length - 1];
     const gap = prev ? text.slice(prev.end, a) : '';
     // 089/1234567 and 12/03/1985 are one value; two people with a slash between (Müller/Schmidt) stay two
-    const joins = label === 'person' ? /[ ,\-.()]/g : /[ ,\-/.()]/g;
-    if (prev && prev.type === k && prev.soft === soft && !gap.replace(joins, '') && !gap.includes('\n\n') && bmass[first]! / cnt[first]! < 0.5) {
+    const joins = label === 'person' ? /^[ ,().-]*$/ : /^[ ,()./-]*$/;
+    if (prev && prev.type === k && prev.soft === soft && joins.test(gap) && bmass[first]! / cnt[first]! < 0.5) {
       prev.end = b;
-      prev.mass.push(p);
-      prev.score = prev.mass.reduce((x, y) => x + y, 0) / prev.mass.length;
-    } else out.push({ start: a, end: b, label, score: p, soft, type: k, mass: [p] });
+      prev.score += p;
+      prev.words++;
+    } else out.push({ start: a, end: b, label, score: p, soft, type: k, words: 1 });
   }
   return out
     .filter((s) => valid(text.slice(s.start, s.end), types[s.type]!))
-    .map(({ start, end, label, score, soft }) => (soft ? { start, end, label, score, soft } : { start, end, label, score }));
+    .map(({ start, end, label, score, soft, words }) => ({ start, end, label, score: score / words, ...(soft ? { soft } : {}) }));
 }
 
-/** The model card's format checks: phone numbers need 5 digits, identifiers 2, links must look like links. */
+/** The model card's format checks: phone numbers need 5 digits, identifiers 2. */
 function valid(s: string, type: string): boolean {
-  const digits = s.replace(/\D/g, '').length;
-  if (type === 'PHONE_NUMBER') return digits >= 5;
-  if (type === 'IDENTIFYING_LINK') return /https?:\/\/|www\.|\w\.[a-z]{2,}\b|\/\w/i.test(s);
-  if (/IDENTIFIER$|^PAYMENT_CARD/.test(type)) return digits >= 2;
-  return true;
+  const label = LABEL[type];
+  if (label !== 'phone' && label !== 'account' && type !== 'PAYMENT_CARD_SECURITY') return true;
+  return s.replace(/\D/g, '').length >= (label === 'phone' ? 5 : 2);
 }
 
 /**
- * The character where each token starts, -1 for none. The tokenizer writes a space as ▁, puts a ▁ before
+ * The first non-space character of each token, -1 for none. The tokenizer writes a space as ▁, puts a ▁ before
  * every piece between newlines (also where the text has no space), and spells characters it has no token
  * for as bytes (<0xE2><0x80><0x9C>): walking the text along the tokens lines them up exactly.
  */
@@ -284,11 +282,13 @@ export function tokenStarts(text: string, tokens: string[]): Int32Array {
     if (!piece) continue;
     if (!text.startsWith(piece, pos)) {
       // the tokenizer changed something (it should not): find the piece close by, else leave it without a place
-      const at = text.indexOf(piece, pos);
-      if (at < 0 || at - pos > 16) continue;
-      pos = at;
+      const nearby = text.slice(pos, pos + 16 + piece.length).indexOf(piece);
+      if (nearby < 0) continue;
+      pos += nearby;
     }
-    out[t] = pos;
+    // A whitespace-only token contributes nothing to the following word.
+    const first = piece.search(/\S/);
+    if (first >= 0) out[t] = pos + first;
     pos += piece.length;
   }
   return out;
