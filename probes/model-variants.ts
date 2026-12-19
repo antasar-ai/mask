@@ -2,7 +2,7 @@
 // tokens, batches of 4,096): how fast each one is, and how far its answers are from the original fp32 model's.
 // - labels: the top label of every token, against the reference's
 // - spans: the words the app would act on (not soft, score >= 0.3), against the reference's
-// - recall: the labelled names, companies, phones … of fixtures/eval found, as probes/model-eval.ts counts them
+// - recall: same-label overlap on fixtures/eval. For full versus partial coverage use probes/model-eval.ts.
 //
 //   node probes/model-variants.ts --ep webgpu|cpu --ref <fp32.onnx> [--ref-ep cpu] [--chars 300000] <variant.onnx> …
 

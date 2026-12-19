@@ -14,6 +14,7 @@ import { HandlerRegistry } from './formats/registry.ts';
 import { textFallbackHandler, textFamilyHandlers } from './formats/text-family.ts';
 import { MaskJob, type JobFile, type JobOptions } from './job.ts';
 import { Lexicon } from './lexicon.ts';
+import { namesModel } from './testing.ts';
 
 const DATA = join(import.meta.dirname, '../data');
 const lex = new Lexicon(parseLexiconFiles(Object.fromEntries(LEXICON_FILES.map((f) => [f, readFileSync(join(DATA, f), 'utf8')])) as LexiconFiles));
@@ -50,6 +51,36 @@ const MODEL = answers([
 ]);
 
 describe('enterprise noise', () => {
+  it('keeps a lowercase surname in a model span local and leaves trailing prose alone', async () => {
+    const { out } = await mask([
+      file('a.txt', 'Ewa krajewska. Anna wartet.'),
+      file('b.txt', 'krajewska'),
+    ], namesModel(['Ewa krajewska', 'Anna wartet']));
+    expect(out.get('a.txt')).not.toContain('krajewska');
+    expect(out.get('a.txt')).toContain('wartet.');
+    expect(out.get('b.txt')).toBe('krajewska');
+  });
+
+  it('keeps a weak company prediction local until a longer company name confirms it', async () => {
+    const model: NerModel = {
+      id: 'weak',
+      detect: async (texts) => texts.map((text) => {
+        const start = text.toLowerCase().indexOf('novera');
+        if (start < 0 || text.includes('Budget')) return [];
+        const full = text.includes('Novera Handel GmbH');
+        const name = full ? 'Novera Handel GmbH' : 'Novera';
+        return [{ start, end: start + name.length, label: 'org', score: full ? 0.95 : 0.38 }];
+      }),
+    };
+    const files = [file('a.txt', 'Supplier: Novera'), file('b.txt', 'Budget Novera'), file('d.txt', 'Supplier: novera')];
+    const { out } = await mask(files, model);
+    expect(out.get('a.txt')).not.toContain('Novera');
+    expect(out.get('b.txt')).toBe('Budget Novera');
+    expect(out.get('d.txt')).not.toContain('novera');
+    const confirmed = await mask([...files, file('c.txt', 'Novera Handel GmbH')], model);
+    expect(confirmed.out.get('b.txt')).not.toContain('Novera');
+  });
+
   it('masks a rare company name even where the model missed it', async () => {
     const { out } = await mask([file('a.txt', 'Supplier: Zeta'), file('b.txt', 'Zeta')], answers([[/(?<=Supplier: )Zeta/g, 'org']]));
     expect(out.get('a.txt')).not.toContain('Zeta');

@@ -23,7 +23,7 @@ Try it at [mask.antasar.com](https://mask.antasar.com) (no account required, wor
 ## How it works
 
 1. **Scan for fixed patterns.** Finds values with a fixed shape: email addresses (and the names inside them), phone numbers, IBANs, IDs, logins and `@mentions`. Words that only look like a value (`Login: offen`, `Passwort: KeePass`) are never replaced across the folder.
-2. **Detect people, companies and street addresses locally.** The [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3) reads running text, labelled table cells, document properties and file names. Column headers travel with each value, including in aligned text tables. Explicit first and last name fields help catch names in directories, and link the two halves of a name in one row. For ambiguous words already known as names, the same model can check a short local context again.
+2. **Detect people, companies and street addresses locally.** The [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3) reads running text, labelled table cells, document properties and file names. Column headers travel with each value, including in aligned text tables. Explicit first and last name fields help catch names in directories, and link the two halves of a name in one row. For ambiguous words already known as names, the same model can check a short local context again. A standalone company word scoring below 0.5 stays limited to marked occurrences unless a longer company name, domain, stronger prediction or review decision confirms it.
 3. **Replace consistently.** One register covers the folder. Names that also mean ordinary words, such as `Koch`, depend on context including model predictions, titles and person fields. Rewritten email addresses use reserved `.example` domains. With people or IDs enabled, recognized SharePoint and OneDrive sharing URLs become inert links. Links cannot be restored.
 4. **Verify before saving.** The app checks marked names, runs format checks, tries the replacements again and searches for known originals in file contents and paths. Files that fail are left out. These checks can still miss personal data.
 
@@ -98,6 +98,20 @@ node probes/precision.ts      # false positives: non-names replaced or asked abo
 ```
 
 The oracle marks exactly the people and companies [`tools/fixtures`](tools/fixtures) planted, so the benchmark tests the masker without the model. CI runs type checks, unit tests, the oracle benchmark on seven generated folders (any leak fails) and the e2e test.
+
+### Evaluate on independent data
+
+The probe accepts local JSONL from [Syntriq’s German PII benchmark](https://huggingface.co/datasets/syntriq/german-pii-benchmark) and [CEE-PII-Bench v0.2](https://huggingface.co/datasets/flowxai/cee-pii-bench). Both are synthetic. To reproduce the checks, download the pinned test files separately. The app never downloads them.
+
+```bash
+mkdir -p fixtures-out
+curl -fL https://huggingface.co/datasets/syntriq/german-pii-benchmark/resolve/f8e92bab65d0fa8486f07d9fabdcd37fd971e493/test.jsonl -o fixtures-out/german.jsonl
+curl -fL https://huggingface.co/datasets/flowxai/cee-pii-bench/resolve/84ee883574624e6fde2f81932da187f59b3253e4/ceepii_bench_v0.2_hard.jsonl -o fixtures-out/cee-hard.jsonl
+node probes/model-eval.ts --input fixtures-out/german.jsonl --mask-only
+node probes/model-eval.ts --input fixtures-out/cee-hard.jsonl --mask-only
+```
+
+Each line is one file in a shared folder. The probe counts a label as fully covered only when predictions or preview edits cover every non-space character, regardless of type. It reports partial coverage, misses, edits outside annotations and changes to documents with no labels. Review the partial cases with `--show` on synthetic data. The app intentionally keeps parts of addresses and company names, and datasets differ on whether tracking numbers and other IDs should be masked. Use the folder leak check to inspect saved output.
 
 ## Licences
 

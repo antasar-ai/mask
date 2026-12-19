@@ -55,8 +55,9 @@ export function leakMatcher(reg: Register, groups: Record<MaskGroup, boolean>, e
     }
   }
   if (groups.org) {
+    const local = reg.localOrgWords();
     for (const o of reg.activeOrgs()) for (const d of o.distinctive) {
-      if (d.length < 4 || lex.isPlainOrgWord(d)) continue;
+      if (d.length < 4 || local.has(o.key) || lex.isPlainOrgWord(d)) continue;
       pats.push({ text: d, caseSensitive: false, value: d });
     }
   }

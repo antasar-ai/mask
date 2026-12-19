@@ -390,16 +390,19 @@ describe('text budget', () => {
 });
 
 describe('model spans on birth dates', () => {
-  it('respects a birth date prediction after a DOB label regardless of age', async () => {
-    const date = '2019-01-29';
-    const { out } = await run([file('a.txt', 'DOB: ' + date)], {}, {
+  it.each([
+    ['DOB: ', '2019-01-29'],
+    ['geboren am ', '26.03.85'],
+    ['Born on ', '04/22/89'],
+  ])('respects a predicted birth date in %s%s', async (prefix, date) => {
+    const { out } = await run([file('a.txt', prefix + date)], {}, {
       id: 'dob',
       detect: async (texts) => texts.map((t) => {
         const start = t.indexOf(date);
         return start < 0 ? [] : [{ label: 'date', score: 0.91, start, end: start + date.length }];
       }),
     });
-    expect(out.get('a.txt')).toBe('DOB: [[date]]');
+    expect(out.get('a.txt')).toBe(prefix + '[[date]]');
   });
 
   it('replaces a birth date in a sentence everywhere, and keeps a project date the model mistakes for one', async () => {
