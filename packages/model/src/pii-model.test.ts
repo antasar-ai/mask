@@ -6,7 +6,7 @@ describe('tokenStarts', () => {
     const text = 'Frau Quaschning,\n\nSehr „gut“ 😀';
     const tokens = ['▁Frau', '▁Qu', 'asch', 'ning', ',', '\n\n', '▁Sehr', '▁', '<0xE2>', '<0x80>', '<0x9E>', 'gut', '<0xE2>', '<0x80>', '<0x9C>', '▁', '<0xF0>', '<0x9F>', '<0x98>', '<0x80>'];
     const s = [...tokenStarts(text, tokens)];
-    expect(s.map((x) => (x < 0 ? '' : text.slice(x, x + 2)))).toEqual(['Fr', ' Q', 'as', 'ni', ',\n', '\n\n', 'Se', ' „', '„g', '', '', 'gu', '“ ', '', '', ' 😀'.slice(0, 2), '😀', '', '', '']);
+    expect(s.map((x) => (x < 0 ? '' : text.slice(x, x + 2)))).toEqual(['Fr', 'Qu', 'as', 'ni', ',\n', '', 'Se', '', '„g', '', '', 'gu', '“ ', '', '', '', '😀', '', '', '']);
   });
 });
 
@@ -26,6 +26,16 @@ describe('decodeWords', () => {
     });
     return decodeWords(text, acc, cnt, bmass, TYPES, minSoft);
   };
+
+  it('keeps whitespace scores out of names and averages words across overlapping windows', () => {
+    const text = 'Hi\n\n    Lisa Weber';
+    const offsets = tokenStarts(text, ['▁Hi', '\n\n', '▁▁▁▁', 'Li', 'sa', '▁Weber']);
+    // Li occurs in two windows, sa in one. Lisa averages 0.8 and Weber 1.
+    const scores = new Float32Array([0, 1, 0, 1, 0, 1, 1.6, 0.4, 0.8, 0.2, 1, 0]);
+    const counts = new Uint16Array([1, 1, 1, 2, 1, 1]);
+    const spans = decodeWords(text, scores, counts, new Float32Array(6), ['PERSON_NAME'], 0.05, offsets);
+    expect(spans).toEqual([{ start: 8, end: 18, label: 'person', score: expect.closeTo(0.9, 5) }]);
+  });
 
   it('scores a span by the probability of its type, so a threshold means what it says', () => {
     // person wins by a little over O: the score is 0.4, not the 0.65 of everything that is not O

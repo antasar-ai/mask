@@ -50,6 +50,21 @@ const MODEL = answers([
 ]);
 
 describe('enterprise noise', () => {
+  it('masks a rare company name even where the model missed it', async () => {
+    const { out } = await mask([file('a.txt', 'Supplier: Zeta'), file('b.txt', 'Zeta')], answers([[/(?<=Supplier: )Zeta/g, 'org']]));
+    expect(out.get('a.txt')).not.toContain('Zeta');
+    expect(out.get('b.txt')).not.toContain('Zeta');
+  });
+
+  it.each(['Controlling', 'Controlling GmbH'])('limits the common word in %s to company contexts', async (org) => {
+    const { out } = await mask([
+      file('a.txt', 'Supplier: ' + org),
+      file('b.txt', 'Controlling approves the budget.'),
+    ], answers([[/(?<=Supplier: )Controlling(?: GmbH)?/g, 'org']]));
+    expect(out.get('a.txt')).not.toContain('Controlling');
+    expect(out.get('b.txt')).toBe('Controlling approves the budget.');
+  });
+
   it('replaces none of it, holds no file, and still masks the real companies and people', async () => {
     const { job, out } = await mask([trap('noise.txt'), trap('accounts.csv')], MODEL, { neverMask: ['Nordic Solutions GmbH'] });
     for (const f of job.files.values()) expect(f.status, `${f.path}: ${f.detail}`).toBe('written');

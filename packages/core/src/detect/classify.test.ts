@@ -3,12 +3,22 @@ import { HandlerRegistry } from '../formats/registry.ts';
 import { textFamilyHandlers } from '../formats/text-family.ts';
 import { MaskJob, type JobFile } from '../job.ts';
 import { Register } from '../register.ts';
-import { testLexicon } from '../testing.ts';
+import { namesModel, testLexicon } from '../testing.ts';
 import { classifyFullText, FullTextRead, type NerModel } from './classify.ts';
 import { Scanner } from './scan.ts';
 import { parsePersonName } from './names.ts';
 
 describe('classify', () => {
+  it('uses field labels for context without registering them or losing the value', async () => {
+    const scanner = new Scanner(new Register(testLexicon()));
+    scanner.segment({ text: 'Anna Schmidt', loc: '1', ctx: { kind: 'cell', field: 'Contact' } }, 'a.csv');
+    scanner.segment({ text: 'Pending', loc: '2', ctx: { kind: 'cell', field: 'Acme' } }, 'a.csv');
+    await classifyFullText(scanner, namesModel(['Contact: Anna Schmidt'], ['Acme']), 0.3);
+    expect([...scanner.reg.pairs.keys()]).toEqual(['anna|schmidt']);
+    expect(scanner.reg.orgs.size).toBe(0);
+    expect([...scanner.marks.get('a.csv')!.values()]).toEqual([[{ start: 0, end: 12, label: 'person' }]]);
+  });
+
   it('maps names across a long document cut once and preserves the following cell', async () => {
     const name = 'Anna Schmidt';
     const reader = new FullTextRead({

@@ -41,6 +41,8 @@ export type Source =
 export const SOURCE_CONFIDENCE: Record<Source, number> = { model: 0, field: 1, email: 0.85, mention: 0.85, domain: 0.9, custom: 1 };
 
 export interface Context {
+  /** Identical cells coalesced by the scanner count as separate mentions. */
+  repeats?: number;
   text: string;
   /** Offset of the token in text. */
   at: number;
@@ -163,15 +165,13 @@ export class Register {
     let l: NameToken | undefined;
     if (last) {
       // particles are dropped, but never the last word ("Priya Das", "Linh Le")
-      const words = last.trim().split(/\s+/);
-      const bare = words.filter((t, i) => i === words.length - 1 || !isParticle(t)).join(' ');
-      const parts = bare.split(/[\s-]+/).filter((p) => p.length > 1);
+      const parts = last.trim().split(/[\s-]+/).filter((p, i, all) => p.length > 1 && (i === all.length - 1 || !isParticle(p)));
       for (const part of parts) l = this.addToken(part, 'last', source, confidence, ctx, guess(part)) ?? l;
       // the whole surname as written, so "van den Berg" is replaced even though "den Berg" reads as a word
       const whole = last.trim().replace(/\s+/g, ' ');
       // Al-Masri, El-Idrissi: the particle is glued on; the phrase keeps "Herr Al-Masri" whole
       if (l && (whole.includes(' ') || whole.includes('-'))) {
-        if (parts.filter((p) => !isParticle(p)).every((p) => this.last.has(nameKey(p)))) this.phrases.set(nameKey(whole), own(whole));
+        if (parts.every((p) => this.last.has(nameKey(p)))) this.phrases.set(nameKey(whole), own(whole));
       }
     }
     if (f && l) this.pair(f, l, last ?? l.text, ctx);
@@ -185,7 +185,7 @@ export class Register {
     let p = this.pairs.get(key);
     // a person on the user's never-mask list ("Max Müller") is kept, as if kept in the review
     if (!p) this.pairs.set(key, (p = { first: f.text, last: l.text, lastFull, mentions: 0, files: new FileTally(), decision: this.kept.has(nameKey(`${f.text} ${lastFull}`)) ? 'keep' : 'mask' }));
-    p.mentions++;
+    p.mentions += ctx?.repeats ?? 1;
     if (ctx) p.files.add(ctx.path);
   }
 
@@ -205,8 +205,11 @@ export class Register {
     if (glued) return this.addToken(glued, role, source, confidence, ctx, local);
     const key = nameKey(t);
     if (this.kept.has(key) || this.lex.isNeverMask(t) || this.lex.isHonorific(t) || this.lex.isLegalForm(t)) return undefined;
-    // von, de, van are parts of a surname, never a name of their own (a first name like "Al" stays possible)
-    if (isParticle(t) && !(role === 'first' && /^\p{Lu}/u.test(t) && this.lex.firstGender(t))) return undefined;
+    // A surname like Le or Das is a name only where the model or an explicit field says so.
+    if (isParticle(t) && !(role === 'first' && /^\p{Lu}/u.test(t) && this.lex.firstGender(t))) {
+      if (role !== 'last' || (source !== 'model' && source !== 'field')) return undefined;
+      local = true;
+    }
     const map = role === 'first' ? this.first : this.last;
     let tok = map.get(key);
     if (!tok) {
@@ -237,7 +240,7 @@ export class Register {
     if (richer(t, tok.text)) tok.text = own(t);
     tok.confidence = Math.max(tok.confidence, confidence);
     tok.sources.add(source);
-    tok.mentions++;
+    tok.mentions += ctx?.repeats ?? 1;
     if (ctx) {
       tok.files.add(ctx.path);
       addContext(tok.contexts, ctx);
@@ -272,7 +275,7 @@ export class Register {
     if (domain && !o.domains.has(domain.toLowerCase())) o.domains.add(own(domain.toLowerCase()));
     o.confidence = Math.max(o.confidence, confidence);
     o.sources.add(source);
-    o.mentions++;
+    o.mentions += ctx?.repeats ?? 1;
     if (ctx) {
       o.files.add(ctx.path);
       addContext(o.contexts, ctx);
