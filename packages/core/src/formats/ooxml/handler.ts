@@ -9,7 +9,7 @@ import { appUnits, byOrder, chartRanges, chartSheetUnits, chartUnits, followShee
 import { DROPPED_RELATIONSHIP_TYPES, findRule, isMacroPart, type PartKind, type PartRule } from './policy.ts';
 import type { Unit, XmlPart } from './xmlpart.ts';
 import { IMAGE_EXT } from '../media.ts';
-import { PHOTO_EXT, stripImageMetadata } from '../imagemeta.ts';
+import { blankRaster, PHOTO_EXT, stripImageMetadata } from '../imagemeta.ts';
 import { blankPicture, objectPictures } from './previews.ts';
 import { legacyOfficeKind } from '../legacy.ts';
 
@@ -72,7 +72,15 @@ export function makeOoxmlHandler(format: OoxmlFormat): FormatHandler {
       }
       const { pictures: unread, before } = await recurseParts(pkg, plan, ctx);
       if (ctx.mode === 'write') for (const [chart, ranges] of charts) followWorkbook(pkg, chart, ranges, before);
-      const pictures = [...plan.filter((p) => p.rule.policy === 'copy' && IMAGE_EXT.has(extOf(p.name)) && pkg.has(p.name) && !previews.includes(p.name)).map((p) => p.name), ...unread];
+      const embedded = [...plan.filter((p) => p.rule.policy === 'copy' && IMAGE_EXT.has(extOf(p.name)) && pkg.has(p.name) && !previews.includes(p.name)).map((p) => p.name), ...unread];
+      const pictures: string[] = [];
+      for (const name of embedded) {
+        const blank = ctx.blankImages && blankRaster(extOf(name));
+        if (!blank) pictures.push(name);
+        else if (ctx.mode === 'write') pkg.setBytes(name, blank.slice());
+      }
+      const removed = embedded.length - pictures.length;
+      if (removed) ctx.issue({ level: 'info', code: 'image-blanked', message: 'Embedded images replaced with blank images.' });
       if (pictures.length) {
         const message = pictures.length === 1 ? 'A picture copied, not checked' : `${pictures.length} pictures copied, not checked`;
         ctx.issue({ level: 'info', code: 'image-not-checked', message });

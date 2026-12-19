@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, t
 import type { Entry, PreviewSegment } from '@antasar/mask-core';
 import type { Scan, Ui } from './App.tsx';
 import { Boundary } from './fallback.tsx';
-import { canPickFolder, Choice, Confirm, en, FilePicker, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
+import { canPickFolder, Choice, Confirm, en, FilePicker, formatNotes, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
 import { Empty, NoPreview, Preview } from './preview.tsx';
 import type { Added, InputFile } from './protocol.ts';
 import { shown, words, type Settings } from './settings.ts';
@@ -13,6 +13,8 @@ import { shown, words, type Settings } from './settings.ts';
 /** Per kind in the overview: one and many. */
 const KINDS: Record<string, [string, string]> = {
   people: ['person', 'people'],
+  dates: ['birth date', 'birth dates'],
+  links: ['sharing link', 'sharing links'],
   emails: ['email address', 'email addresses'],
   phones: ['phone number', 'phone numbers'],
   companies: ['company', 'companies'],
@@ -69,10 +71,15 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
   const where = toFolder ? (parent ? `${parent.name} › masked-${today()}` : 'New folder') : 'ZIP file';
   return (
     <div className="page">
-      <h1 tabIndex={-1}>{scan.overview.length ? 'Review before saving' : 'No personal data found'}</h1>
+      <h1 tabIndex={-1}>{files.length === scan.skipped.length ? 'No files could be scanned' : 'Review before saving'}</h1>
       {p.error}
-      {scan.usedModel && scan.gpuError && <Note tone="watch">Switched from GPU to CPU. Same accuracy, slower speed.</Note>}
-      <Numbers scan={scan} files={files.length - scan.skipped.length} onDetails={scan.overview.length ? showNames : undefined} />
+      {scan.blanked > 0 && <p className="meta">Embedded images in {plural(scan.blanked, 'file', 'files')} will be replaced with blank images.</p>}
+      {scan.warnings.length > 0 && <details className="fold">
+        <summary>Format warnings in {plural(scan.warnings.length, 'file', 'files')}</summary>
+        <Paths list={scan.warnings.map(formatNotes)} />
+      </details>}
+      {files.length !== scan.skipped.length && <p className="meta">Replacements apply across the folder automatically. Use the preview to spot-check them. {p.settings.groups.person || p.settings.groups.ids ? 'SharePoint and OneDrive links are replaced so they can’t open the originals.' : ''}</p>}
+      <Numbers scan={scan} files={files.length - scan.skipped.length} onDetails={scan.overview.some((o) => o.kind === 'people' || o.kind === 'companies') ? showNames : undefined} />
       <NotChecked skipped={scan.skipped} pics={pics} drop={dropPics} setDrop={setDropPics} />
       <Check {...p} version={names ? opened.current : scan.version} />
       <section className="sect">
@@ -107,8 +114,8 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
         </div>
         <Recap
           rows={[
-            ['Files', `${plural(out, 'file', 'files')} masked${gone ? `, ${en(gone)} excluded` : ''}`],
-            ['Replaced', found ? plural(found, 'name or detail', 'names and details') : 'Nothing'],
+            ['Files', `${plural(out, 'file', 'files')} planned for the copy${gone ? `, ${en(gone)} excluded` : ''}`],
+            ['Found', found ? plural(found, 'name or detail', 'names and details') : 'Nothing'],
             ['Recovery key', keep ? <Ready>Separate file</Ready> : 'None'],
             ['Saved to', where],
           ]}
@@ -127,7 +134,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
 
 function Numbers({ scan, files, onDetails }: { scan: Scan; files: number; onDetails?: () => void }) {
   const total = scan.overview.reduce((n, r) => n + r.count, 0);
-  if (!total) return <p className="meta">In {plural(files, 'file', 'files')}.</p>;
+  if (!total) return files ? <p className="meta">No names or details were identified in {plural(files, 'file', 'files')}. Check for missed details before sharing.</p> : null;
   return (
     <section className="numbers" aria-label="Found">
       <div className="numbers-total">
@@ -214,7 +221,7 @@ function NotChecked({ skipped, pics, drop, setDrop }: { skipped: Scan['skipped']
             <div className="grow">
               <strong>{plural(skipped.length, 'file', 'files')} excluded</strong>
               <span className="meta block">{skipped.length === 1 ? (REASON[skipped[0]!.reason ?? '']?.[1] ?? 'Couldn’t read file. Excluded.') : 'Not included in the masked copy.'}</span>
-              <FewFiles list={skipped.map((f) => ({ path: f.path, why: REASON[f.reason ?? '']?.[0] }))} />
+              <FewFiles list={skipped.map((f) => ({ path: f.path, why: f.detail ?? REASON[f.reason ?? '']?.[0] }))} />
             </div>
           </div>
         )}
@@ -225,7 +232,7 @@ function NotChecked({ skipped, pics, drop, setDrop }: { skipped: Scan['skipped']
               <strong>Embedded images in {plural(pics.length, 'file', 'files')}</strong>
               <span className="meta block">Image contents aren’t scanned (e.g. screenshots or scanned IDs).</span>
               <FewFiles list={pics.map((path) => ({ path }))} />
-              <Toggle label="Exclude these files" checked={drop} onChange={setDrop} />
+              <Toggle label="Exclude all files with unchecked images" checked={drop} onChange={setDrop} />
             </div>
           </div>
         )}
@@ -239,16 +246,16 @@ function FewFiles({ list }: { list: { path: string; why?: string }[] }) {
   const [all, setAll] = useState(false);
   return (
     <>
-      <ul className="paths few">
-        {(all ? list : list.slice(0, 5)).map((f) => (
+      {all ? <Paths list={list.map((f) => f.why ? `${f.path} · ${f.why}` : f.path)} /> : <ul className="paths few">
+        {list.slice(0, 5).map((f) => (
           <li key={f.path}>
             {f.path} {f.why && <span className="meta">{f.why}</span>}
           </li>
         ))}
-      </ul>
+      </ul>}
       {list.length > 5 && (
         <button type="button" className="link sm quiet" onClick={() => setAll(!all)}>
-          {all ? 'Show fewer' : `Show all ${en(list.length)}`}
+          {all ? 'Show fewer' : `Browse all ${en(list.length)}`}
         </button>
       )}
     </>

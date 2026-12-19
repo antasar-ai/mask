@@ -354,7 +354,7 @@ const SECTIONS: Section[] = [
     title: 'What gets masked',
     rows: [
       ['copy', COPY, 'Your original files stay untouched. You get a masked copy with the same folders and file formats.'],
-      ['relations', RELATIONS, 'Each person gets the same replacement in every file, so you can still follow who wrote to whom.'],
+      ['relations', RELATIONS, 'Mask reuses replacements across the folder so you can follow a conversation. People with identical names can share a replacement.'],
       ['shape', SHAPE, 'Replacements keep titles, gender and company types: Frau Dr. stays Frau Dr., GmbH stays GmbH.'],
       ['labels', LABEL, 'Phone numbers, IBANs, IDs and passwords become labels like [[phone]] or [[iban]]. They are not saved in the recovery key and cannot be restored.'],
       ['hidden', HIDDEN, 'Hidden places are checked too: comments, tracked changes, speaker notes, document authors and file names.'],
@@ -366,7 +366,7 @@ const SECTIONS: Section[] = [
     rows: [
       ['dates', CALENDAR, 'Dates stay as written, and amounts do too unless you choose to round them. Timelines and budgets still match.'],
       ['context', CONTEXT, 'Roles and context stay. “Our CFO” still identifies one person, so masked files are not anonymous.'],
-      ['pictures', PICTURE, 'Pictures inside documents are not checked. Screenshots or scans inside a file stay visible unless you leave those files out.'],
+      ['pictures', PICTURE, 'Pictures aren’t read. By default, Mask blanks common embedded images and excludes files with other detected pictures.'],
       ['left-out', LEFT_OUT, 'Image files, scanned PDFs, videos and password-protected files are left out of the copy. Each one is listed with the reason.'],
     ],
   },
@@ -374,7 +374,7 @@ const SECTIONS: Section[] = [
     title: 'Before you share',
     rows: [
       ['compare', COMPARE, 'Check a few files side by side before saving. If a name was missed, add it once to replace it in every file.'],
-      ['questions', QUESTION, 'A word like “Mark” is masked only where the AI model reads it as a name. Every replacement is listed before you save, and you can keep any of them.'],
+      ['questions', QUESTION, 'Mask uses context to distinguish a name like “Mark” from an ordinary word. You can preview the copy and change name replacements before saving.'],
       ['key', KEY, 'The recovery key puts real names back later, for example in an AI’s answer. Anyone with the file can read the real names, so keep it separate from the masked copy.'],
     ],
   },
@@ -394,7 +394,7 @@ export function How({ ui }: { ui: Ui }) {
     <div className="page">
       <BackLink ui={ui} />
       <h1 tabIndex={-1}>What happens to your files</h1>
-      <p className="lead">Names, contacts, IBANs, IDs and passwords are masked by default. Companies, addresses and rounded amounts are optional.</p>
+      <p className="lead">By default, Mask looks for names, companies, contacts, street addresses, IBANs, IDs and passwords. Rounding amounts is optional.</p>
       {SECTIONS.map(({ title, rows }) => (
         <section className="sect" key={title}>
           <h2>{title}</h2>

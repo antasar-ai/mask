@@ -1,8 +1,8 @@
 // Pass 2: context-free replacement. Two global name maps, one company map, fixed rules for the rest.
 
-import { cueValue, readField, trackerIdField } from './detect/fields.ts';
+import { cueValue, jiraParts, nameFieldRole, readField, trackerIdField } from './detect/fields.ts';
 import { isParticle } from './detect/names.ts';
-import { findPatterns, RESERVED_DOMAIN, splitEmail } from './detect/patterns.ts';
+import { findPatterns, RESERVED_DOMAIN, SHARE_LINK, splitEmail } from './detect/patterns.ts';
 import { FILE_NAMES, fileNameText, MESSAGE_ID, monthsInDates, spanKey, type Marks, type ModelMark } from './detect/scan.ts';
 import type { Lexicon } from './lexicon.ts';
 import { PLACEHOLDER_GROUP, type LiteralType, type NameToken, type PairEntry, type Register } from './register.ts';
@@ -44,13 +44,15 @@ interface Rep {
   kind: 'first' | 'last' | 'name' | 'org' | 'domain' | 'street' | 'custom' | 'initials' | 'literal';
   to: string;
   ambiguous: boolean;
+  /** Also observed in a full name or an explicit directory field. */
+  confirmed?: boolean;
   /** Initials that are also an abbreviation (KG, ML): only in brackets, alone in a cell, or before a colon at a line start. */
   strict?: boolean;
 }
 
 /** The group a stand-in belongs to, for the preview's colours. */
 const GROUP_OF: Record<Rep['kind'], string> = { first: 'person', last: 'person', name: 'person', initials: 'person', org: 'org', domain: 'org', street: 'address', custom: 'words', literal: 'ids' };
-const LITERAL_GROUP: Record<LiteralType, string> = { email: 'person', phone: 'person', date: 'person', iban: 'ids', id: 'ids', secret: 'ids', address: 'address', custom: 'words' };
+const LITERAL_GROUP: Record<LiteralType, string> = { link: 'ids', email: 'person', phone: 'person', date: 'person', iban: 'ids', id: 'ids', secret: 'ids', address: 'address', custom: 'words' };
 
 /** A word of a company name, and a run of them joined by hyphens: Nordwerk-Flux is one distinctive word. */
 const WORD = /[\p{L}\p{N}&'’.]+/gu;
@@ -90,6 +92,7 @@ export class Masker {
       for (const m of [this.firstMap, this.lastMap, this.orgMap, this.streetMap, this.customMap]) m.clear();
       this.initialsMap.clear();
       this.distinctCache = undefined;
+      this.mail = undefined;
       this.assign(previous ?? [], clash);
       this.matcher = new Matcher(this.patterns());
     }
@@ -157,23 +160,30 @@ export class Masker {
     if (this.opts.style === 'placeholder') {
       let n = draw.highest('Person');
       for (const e of previous) {
-        if (!/^Person_\d+$/.test(e.substitute) || (e.type !== 'name' && e.type !== 'last')) continue;
-        const words = e.original.split(/\s+/);
-        const last = e.type === 'last' ? surnameHead(e.original) : words.at(-1)!;
-        if (!this.placeholderOf.has(`last:${nameKey(last)}`)) this.placeholderOf.set(`last:${nameKey(last)}`, e.substitute);
-        if (e.type === 'name' && !this.placeholderOf.has(`first:${nameKey(words[0]!)}`)) this.placeholderOf.set(`first:${nameKey(words[0]!)}`, e.substitute);
+        if (!/^Person_\d+$/.test(e.substitute)) continue;
+        if (e.type === 'name') {
+          const [first, ...last] = e.original.split(/\s+/);
+          if (first && last.length) this.placeholderOf.set(`pair:${nameKey(first)}|${nameKey(last.at(-1)!)}`, e.substitute);
+        } else if (e.type === 'first' || e.type === 'last') this.placeholderOf.set(`${e.type}:${nameKey(e.original)}`, e.substitute);
       }
       const ph = (k: string) => {
         let v = this.placeholderOf.get(k);
         if (!v) this.placeholderOf.set(k, (v = `Person_${String(++n).padStart(3, '0')}`));
         return v;
       };
-      for (const p of [...this.reg.pairs.values()].sort((a, b) => b.mentions - a.mentions)) {
-        const v = ph(`last:${nameKey(p.last)}`);
-        if (!this.placeholderOf.has(`first:${nameKey(p.first)}`)) this.placeholderOf.set(`first:${nameKey(p.first)}`, v);
+      // Full names have their own identity. A shared first name or surname alone cannot
+      // safely restore to either person, so it gets a separate, token-only entry.
+      const singles = new Map<string, string | null>();
+      for (const [key, p] of [...this.reg.pairs].sort((a, b) => b[1].mentions - a[1].mentions)) {
+        if (p.decision === 'keep') continue;
+        const label = ph(`pair:${key}`);
+        for (const token of [`first:${nameKey(p.first)}`, `last:${nameKey(p.last)}`]) {
+          singles.set(token, singles.has(token) ? null : label);
+        }
       }
-      for (const t of firsts) this.firstMap.set(t.key, ph(`first:${t.key}`));
-      for (const t of lasts) this.lastMap.set(t.key, ph(`last:${t.key}`));
+      const token = (k: string) => this.placeholderOf.get(k) ?? singles.get(k) ?? ph(k);
+      for (const t of firsts) this.firstMap.set(t.key, token(`first:${t.key}`));
+      for (const t of lasts) this.lastMap.set(t.key, token(`last:${t.key}`));
     } else {
       // gender: what the text says (Herr Glasmeier, Frau Weiß) wins over the name list, which wins over chance
       const surnamesOf = new Map<string, string[]>();
@@ -300,7 +310,7 @@ export class Masker {
       const placeholder = this.opts.style === 'placeholder';
       for (const p of this.reg.pairs.values()) {
         const f = this.firstMap.get(nameKey(p.first));
-        const l = this.lastMap.get(nameKey(p.last));
+        const l = placeholder ? this.placeholderOf.get(`pair:${nameKey(p.first)}|${nameKey(p.last)}`) : this.lastMap.get(nameKey(p.last));
         if (!f || !l || p.decision === 'keep') continue;
         // "Wolf Sabine" in a file name next to Sabine Wolf in the text: one person, written surname first
         const rev = this.reg.pairs.get(`${nameKey(p.last)}|${nameKey(p.first)}`);
@@ -347,7 +357,7 @@ export class Masker {
         // Wolf alone is the surname of Sabine Wolf when the job names it more often as a surname than as a first name
         const asLast = this.reg.last.get(t.key);
         if (asLast && asLast.decision !== 'keep' && asLast.mentions > t.mentions && this.lastMap.has(t.key)) continue;
-        add(withGenitive(this.spellingsOf('first', t.text)), { kind: 'first', to, ambiguous: t.ambiguous || t.local });
+        add(withGenitive(this.spellingsOf('first', t.text)), { kind: 'first', to, ambiguous: t.ambiguous || t.local, confirmed: !!t.confirmed });
       }
       // a company written exactly so wins over a derived spelling of a surname: Kahler IT AG and Anselm Kähler
       const orgWords = g.org ? new Set(this.reg.activeOrgs().flatMap((o) => o.distinctive.map((d) => d.toLowerCase()))) : new Set<string>();
@@ -356,7 +366,7 @@ export class Masker {
         if (!to) continue;
         const own = t.text.toLowerCase();
         const forms = this.spellingsOf('last', t.text).filter((sp) => sp.toLowerCase() === own || !orgWords.has(sp.toLowerCase()));
-        add(withGenitive(forms), { kind: 'last', to, ambiguous: t.ambiguous || t.local });
+        add(withGenitive(forms), { kind: 'last', to, ambiguous: t.ambiguous || t.local, confirmed: !!t.confirmed });
       }
       for (const whole of this.reg.phrases.values()) {
         // the particles go with the name: van den Berg → Moorbach
@@ -383,9 +393,13 @@ export class Masker {
             ? (this.orgMap.get(nameKey(org.distinctive[0]!)) ?? 'Org')
             : // a distinctive word can hold a hyphen (Nordwerk-Flux): it is looked up whole, then by its parts
               s.replace(WORD_RUN, (run) => this.orgMap.get(nameKey(run)) ?? run.replace(WORD, (w) => this.orgMap.get(nameKey(w)) ?? (g.person && w.length > 2 ? person(w) : undefined) ?? w));
-        add([org.name], { kind: 'org', to: sub(org.name), ambiguous: false });
+        // A model span can contain separators the word renderer does not split
+        // (e.g. a business unit written as a path). Never let an identity edit
+        // consume the match ahead of the registered distinctive spelling.
+        const whole = sub(org.name);
+        if (whole !== org.name) add([org.name], { kind: 'org', to: whole, ambiguous: false });
         const bare = org.legalForm ? org.name.slice(0, org.name.lastIndexOf(org.legalForm)).trim() : org.name;
-        if (bare && bare !== org.name) add(spellings(bare), { kind: 'org', to: sub(bare), ambiguous: false });
+        if (bare && bare !== org.name && sub(bare) !== bare) add(spellings(bare), { kind: 'org', to: sub(bare), ambiguous: false });
         for (const d of org.distinctive) {
           const to = this.orgMap.get(nameKey(d));
           if (!to) continue;
@@ -429,6 +443,12 @@ export class Masker {
    * unmasked collects the words of the model's marks that stay as they are (edits).
    */
   readonly rewrite = (seg: Segment, path = '', unmasked?: string[]): Edit[] | undefined => {
+    const parts = jiraParts(seg);
+    if (parts) {
+      const edits = parts.flatMap(({ offset, segment }) => (this.rewrite(segment, path, unmasked) ?? [])
+        .map((e) => ({ ...e, start: e.start + offset, end: e.end + offset })));
+      return edits.length ? edits : undefined;
+    }
     const { kind, field, valueType, limits } = seg.ctx;
     // a number cell holds no name; replaced, it becomes text ([[phone]]), as it does unmarked. A formula is left unmarked.
     const mark = !!this.opts.mark && MARKED_SEGMENTS.has(kind) && !(kind === 'text' && field) && valueType !== 'formula' && !limits?.maxLength;
@@ -443,10 +463,10 @@ export class Masker {
       return edits.length ? edits : undefined;
     }
     if (kind === 'file-name') {
-      const to = this.fileName(seg.text);
+      const to = this.fileName(seg.text, field === 'folder');
       return to === seg.text ? undefined : [{ start: 0, end: seg.text.length, text: to }];
     }
-    const edits = this.edits(seg.text, mark, kind === 'subject', this.marks.get(path)?.get(spanKey(seg.text, kind, field)), unmasked);
+    const edits = this.edits(seg.text, mark, kind === 'subject', this.marks.get(path)?.get(spanKey(seg.text, kind, field)), unmasked, kind === 'attribute', field);
     return edits.length ? edits : undefined;
   };
 
@@ -455,12 +475,12 @@ export class Masker {
    * and glue words (ProtokollMueller): find names on a copy with spaces, as the scan does, then apply the
    * edits to the original so its separators stay.
    */
-  fileName(part: string): string {
-    const dot = part.lastIndexOf('.');
+  fileName(part: string, folder = false): string {
+    const dot = folder ? -1 : part.lastIndexOf('.');
     const [base, ext] = dot > 0 ? [part.slice(0, dot), part.slice(dot)] : [part, ''];
-    const under = base.replace(/_/g, ' ');
+    const under = base.replace(/[_.]/g, ' ');
     // as the scan gave it to the model, so the model's marks apply
-    const spaced = fileNameText(part, this.lex);
+    const spaced = fileNameText(part, this.lex, folder);
     // from[i]: the offset in the original for each offset of the copy (an inserted space maps to the letter after it)
     const from: number[] = [];
     for (let i = 0, j = 0; i <= spaced.length; i++) {
@@ -473,7 +493,7 @@ export class Masker {
     const found = [
       ...this.edits(spaced, false, true, this.marks.get(FILE_NAMES)?.get(spanKey(spaced, 'file-name'))).map((e) => {
         const orig = base.slice(from[e.start]!, from[e.end]!);
-        return { start: from[e.start]!, end: from[e.end]!, text: orig.includes('_') ? e.text.replace(/ /g, '_') : orig.includes(' ') ? e.text : e.text.replace(/ /g, '') };
+        return { start: from[e.start]!, end: from[e.end]!, text: orig.includes('_') ? e.text.replace(/ /g, '_') : orig.includes('.') && !orig.includes(' ') ? e.text.replace(/ /g, '.') : orig.includes(' ') ? e.text : e.text.replace(/ /g, '') };
       }),
       ...this.edits(base, false, true),
     ].sort((a, b) => a.start - b.start || b.end - a.end);
@@ -503,11 +523,26 @@ export class Masker {
    * ordinary word (Koch, Wolf) is replaced only where the model marked it in this text (marks; 'all': everywhere).
    * unmasked collects the words of the model's marks that stay as they are, though nothing keeps them.
    */
-  edits(text: string, mark = false, subject = false, marks?: ModelMark[] | 'all', unmasked?: string[]): Edit[] {
+  edits(text: string, mark = false, subject = false, marks?: ModelMark[] | 'all', unmasked?: string[], attribute = false, field?: string): Edit[] {
     if (!text || !/\p{L}|\d/u.test(text)) return [];
     const g = this.opts.groups;
     const fixed: Edit[] = [];
+    const role = nameFieldRole(field);
+    const personField = role || (field && /(?:^|\.)(?:full[ _-]?name|display[ _-]?name|assignee|assigned[ _-]?to|owner|verantwortlich(?:e[rn]?)?|bearbeiter|author|autor|created[ _-]?by|modified[ _-]?by)(?:\[\])?$/i.test(field));
+    // SharePoint and OneDrive links can expose a UPN, an encoded path or a sharing
+    // token that grants access to the original. Replace the entire target, including
+    // decoded spaces in Office relationships. Keep distinct links distinguishable.
+    if ((g.ids || g.person) && text.includes('://')) {
+      for (const m of text.matchAll(SHARE_LINK)) {
+        const target = attribute && !m.index ? text : m[0].replace(/[),.;!?]+$/, '');
+        const tag = hash(`${this.seed}:link:${target}`).toString(16).replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)));
+        fixed.push({ start: m.index, end: m.index + target.length, text: `https://link.example/${tag}`, group: g.ids ? 'ids' : 'person' });
+        if (attribute && !m.index) break;
+      }
+    }
+    const links = fixed.slice();
     for (const h of findPatterns(text)) {
+      if (overlaps(links, h)) continue;
       if (h.type === 'email') {
         if (!g.person && !g.org) continue;
         const to = this.email(h.text);
@@ -516,8 +551,8 @@ export class Masker {
       else if ((h.type === 'iban' || h.type === 'id' || h.type === 'secret') && g.ids) fixed.push({ start: h.start, end: h.end, text: `[${h.type}]`, group: 'ids' });
     }
     // [[person4711@maldorin.example]], [[phone]]: marked like the names around them
-    if (mark) for (const f of fixed) f.text = markText(text, f.start, f.end, f.text);
-    if (g.amount) for (const e of amountEdits(text)) fixed.push({ ...e, group: 'amount' });
+    if (mark) for (const f of fixed) if (!f.text.startsWith('https://')) f.text = markText(text, f.start, f.end, f.text);
+    if (g.amount) for (const e of amountEdits(text)) if (!overlaps(links, e)) fixed.push({ ...e, group: 'amount' });
     fixed.sort((a, b) => a.start - b.start);
     const folded = fold(text);
     // "Live" may be someone's name, but not in "Go-Live": protected phrases, disjoint and sorted
@@ -547,8 +582,17 @@ export class Masker {
       if (rep.kind === 'initials') return !isReplyPrefix(text, h.start, h.end, subject) && (marked(marks, h.start, h.end) || (rep.strict ? readsAsInitialsStrict(text, h.start, h.end, this.knownInitials) : readsAsInitials(text, h.start, h.end)));
       // where the model marked a name, the model decided
       if (marked(marks, h.start, h.end)) return true;
-      // a word that is also an ordinary word, or a name only the model's marks show, is replaced only there
-      if (rep.ambiguous) return false;
+      // Preserve ordinary words in prose, filenames and lists. A secondary
+      // prediction is sufficient only with independent evidence of that name.
+      if (rep.ambiguous) {
+        if (rep.kind !== 'first' && rep.kind !== 'last') return false;
+        if (personField && found === text.trim()) return true;
+        if (text[h.start - 1] === '@') return true;
+        if (!rep.confirmed) return false;
+        if (marked(marks, h.start, h.end, true)) return true;
+        const title = /(\p{L}+\.?)[ \t]+$/u.exec(text.slice(Math.max(0, h.start - 20), h.start));
+        return !!title && this.lex.isHonorific(title[1]!);
+      }
       // AW, WU in capitals are initials or abbreviations (the initials patterns handle them); "Jan" in 25/Jan/26 is a month
       if (rep.kind === 'first' || rep.kind === 'last') return !(found.length <= 2 && capitals(found)) && !(found.length <= 4 && (months ??= monthsInDates(text)).has(h.start));
       return true;
@@ -561,7 +605,10 @@ export class Masker {
       while (f < fixed.length && fixed[f]!.end <= h.start) f++;
       if (f < fixed.length && fixed[f]!.start < h.end) continue;
       const rep = h.pattern.value;
-      let { core, tail } = this.render(rep, text.slice(h.start, h.end));
+      const found = text.slice(h.start, h.end);
+      const component = role && (rep.kind === 'first' || rep.kind === 'last') && found === text.trim()
+        ? (role === 'first' ? this.firstMap : this.lastMap).get(nameKey(found)) : undefined;
+      let { core, tail } = component ? { core: matchCase(component, found), tail: '' } : this.render(rep, found);
       let end = h.end;
       // Kloß' Vorschlag → Nowaks Vorschlag, Papadakis' team → Nitschke's team: an apostrophe genitive needs an s
       // once the stand-in no longer ends in an s sound
@@ -582,6 +629,26 @@ export class Masker {
       else if (JOINED_KINDS.has(rep.kind) && this.opts.style === 'realistic') edits.push({ start: h.start, end, text: `[[${core}]]${tail}`, core, tail, group });
       else edits.push({ start: h.start, end, text: markText(text, h.start, h.end, core) + tail, group });
     }
+    // A rich-text export can lose the space before a signature. The register
+    // may have stored only the suffix, which the word matcher cannot reach.
+    // Use that exact mapping only inside a firm person span, including in preview.
+    if (g.person && marks && marks !== 'all') {
+      for (const m of marks) {
+        if (m.tentative || m.label !== 'person') continue;
+        for (const word of text.slice(m.start, m.end).matchAll(/[\p{L}\p{M}]+/gu)) {
+          const suffix = this.lex.gluedSuffix(word[0]);
+          if (!suffix) continue;
+          const key = nameKey(suffix);
+          const to = this.firstMap.get(key) ?? this.lastMap.get(key);
+          const end = m.start + word.index + word[0].length;
+          const start = end - suffix.length;
+          const at = { start, end };
+          if (!to || overlaps(kept, at) || overlaps(fixed, at) || overlaps(edits, at)) continue;
+          fixed.push({ start, end, text: mark ? markText(text, start, end, to) : to, group: 'person' });
+          fixed.sort((a, b) => a.start - b.start);
+        }
+      }
+    }
     const out = [...edits, ...fixed]
       .sort((a, b) => a.start - b.start)
       .filter((e, i, arr) => i === 0 || e.start >= arr[i - 1]!.end)
@@ -589,6 +656,7 @@ export class Masker {
       .filter((e) => text.slice(e.start, e.end) !== e.text);
     if (unmasked && marks && marks !== 'all') {
       for (const m of marks) {
+        if (m.tentative) continue;
         if (!g[m.label === 'org' ? 'org' : 'person']) continue;
         for (const w of text.slice(m.start, m.end).matchAll(/[\p{L}\p{M}]+/gu)) {
           const at = { start: m.start + w.index, end: m.start + w.index + w[0].length };
@@ -698,9 +766,8 @@ export class Masker {
     // person1000–person9999 while the stand-ins fill at most half of them; one digit more for each tenfold
     const span = localSpan(new Set(addrs).size);
     for (const a of new Set(addrs)) {
-      const l = splitEmail(a).local;
       for (let i = 0; ; i++) {
-        const t = `person${(hash(`${this.seed}:${l}${i ? `:${i}` : ''}`) % (span * 9)) + span}`;
+        const t = `person${(hash(`${this.seed}:${a}${i ? `:${i}` : ''}`) % (span * 9)) + span}`;
         if (!used.has(t)) (used.add(t), local.set(a, t));
         if (local.has(a)) break;
       }
@@ -708,18 +775,47 @@ export class Masker {
     const words = this.lex.data.substitutes.orgWords.map((w) => w.toLowerCase());
     const taken = new Set([...this.orgMap.values()].map((v) => v.toLowerCase()));
     const domain = new Map<string, string>();
+    const next = new Map<number, number>();
     for (const label of new Set(addrs.flatMap((a) => splitEmail(a).domain.split('.').slice(0, -1)).sort())) {
       const start = hash(`${this.seed}:domain:${label}`) % words.length;
       let w = '';
-      for (let i = 0; !w || taken.has(w); i++) w = `${words[(start + i) % words.length]}${i < words.length ? '' : Math.floor(i / words.length) + 1}`;
+      let i = next.get(start) ?? 0;
+      while (!w || taken.has(w)) {
+        w = `${words[(start + i) % words.length]}${i < words.length ? '' : Math.floor(i / words.length) + 1}`;
+        i++;
+      }
+      next.set(start, i);
       taken.add(w);
       domain.set(label, w);
     }
     return (this.distinctCache = { local, domain, span });
   }
 
-  /** anna.schmidt@helix-logistik.de → lea.hoffmann@corvana-logistik.example */
+  private mail?: Map<string, string>;
+
+  /** Allocate in a stable order. Initial + surname and aliases on different providers
+   * can otherwise collapse into one address, making recovery ambiguous. */
   email(addr: string): string {
+    if (!this.mail) {
+      const names = [...this.reg.literals.values()].filter((l) => l.type === 'email').map((l) => l.text.toLowerCase()).sort();
+      const used = new Set(names);
+      this.mail = new Map();
+      for (const a of names) {
+        let to = this.renderEmail(a);
+        if (to !== a && used.has(to)) {
+          const { domain } = splitEmail(to);
+          const local = this.distinct().local.get(a)!;
+          to = `${local}@${domain}`;
+          for (let n = 2; used.has(to); n++) to = `${local}-${n}@${domain}`;
+        }
+        this.mail.set(a, to);
+        used.add(to);
+      }
+    }
+    return this.mail.get(addr.toLowerCase()) ?? this.renderEmail(addr);
+  }
+
+  private renderEmail(addr: string): string {
     const { local, domain } = splitEmail(addr);
     // example.com, *.test: made up already; .example is what this masker writes
     if (RESERVED_DOMAIN.test(domain)) return addr;
@@ -727,6 +823,7 @@ export class Masker {
     let newLocal = local;
     if (g.person && !this.lex.isRoleMailbox(local)) {
       const alias = this.aliases();
+      let unknown = false;
       const sub = (w: string) => {
         const k = nameKey(w);
         const to = alias.first.get(k) ?? alias.last.get(k) ?? this.customMap.get(k);
@@ -734,17 +831,20 @@ export class Masker {
         // mmueller: initial + surname; the initial is the stand-in's, never the real one
         const rest = w.length > 3 ? alias.last.get(nameKey(w.slice(1))) : undefined;
         if (rest) return matchCase(`${this.initialFor(w.charAt(0), w.slice(1))}${asciiName(rest)}`, w);
+        if (w) unknown = true;
         return w;
       };
       // words at even places, separators between: bryan . dos - santos
       const parts = local.split(/([^\p{L}]+)/u);
+      const joined = new Set<number>();
       // hans-peter.mueller: a double first name is one name
       for (let i = 0; i + 2 < parts.length; i += 2) {
         if (parts[i + 1] !== '-') continue;
         const to = alias.first.get(nameKey(`${parts[i]}${parts[i + 2]}`)) ?? alias.first.get(nameKey(`${parts[i]}-${parts[i + 2]}`));
-        if (to) (parts[i] = matchCase(asciiName(to).toLowerCase().replace(/[^a-z]+/g, '-'), parts[i]!)), (parts[i + 1] = parts[i + 2] = '');
+        if (to) joined.add(i), (parts[i] = matchCase(asciiName(to).toLowerCase().replace(/[^a-z]+/g, '-'), parts[i]!)), (parts[i + 1] = parts[i + 2] = '');
       }
       for (let i = 0; i < parts.length; i += 2) {
+        if (joined.has(i)) continue;
         // z.bartels: a single letter before a surname is the first initial; it becomes the stand-in's
         if (parts[i]!.length === 1 && /\p{L}/u.test(parts[i]!) && i + 2 < parts.length && alias.last.has(nameKey(parts[i + 2]!))) {
           parts[i] = matchCase(this.initialFor(parts[i]!, parts[i + 2]!), parts[i]!);
@@ -759,7 +859,7 @@ export class Masker {
       }
       newLocal = parts.join('');
       // an unknown local part may still be a name: replace it with a neutral token
-      if (newLocal === local && !this.lex.isRoleMailbox(local) && /[a-z]{3,}/i.test(local)) {
+      if (unknown || newLocal === local || /[^a-zA-Z._-]/.test(local) || this.opts.style === 'placeholder') {
         const d = this.distinct();
         newLocal = d.local.get(addr.toLowerCase()) ?? `person${(hash(`${this.seed}:${local.toLowerCase()}`) % (d.span * 9)) + d.span}`;
       }
@@ -783,6 +883,9 @@ export class Masker {
       });
       newDomain = `${keep.map(asciiName).join('.')}.example`;
     }
+    // Even when the user keeps company names, the copy must never route mail to a real
+    // mailbox. The reserved suffix also makes a second pass stable.
+    if (g.person && newDomain === domain) newDomain = domain.replace(/\.[^.]+$/, '.example');
     return `${newLocal}@${newDomain}`;
   }
 
@@ -847,16 +950,16 @@ export class Masker {
         );
       }
     } else {
-      // Person_001 → the most frequent full name behind it
       const seen = new Set<string>();
-      for (const p of [...this.reg.pairs.values()].sort((a, b) => b.mentions - a.mentions)) {
-        const s = this.lastMap.get(nameKey(p.last));
-        if (s && !seen.has(s)) {
+      for (const [key, p] of this.reg.pairs) {
+        const s = this.placeholderOf.get(`pair:${key}`);
+        if (s && p.decision !== 'keep') {
           seen.add(s);
-          out.push({ type: 'name', original: `${p.first} ${p.last}`, substitute: s });
+          out.push({ type: 'name', original: `${p.first} ${p.lastFull}`, substitute: s });
         }
       }
-      for (const [k, s] of this.lastMap) if (!seen.has(s)) (seen.add(s), out.push({ type: 'last', original: this.reg.last.get(k)!.text, substitute: s }));
+      for (const [k, s] of this.lastMap) if (!seen.has(s)) out.push({ type: 'last', original: this.reg.last.get(k)!.text, substitute: s });
+      for (const [k, s] of this.firstMap) if (!seen.has(s)) out.push({ type: 'first', original: this.reg.first.get(k)!.text, substitute: s });
     }
     const orgSubs = new Set<string>();
     for (const org of this.reg.activeOrgs()) for (const d of org.distinctive) {
@@ -941,6 +1044,6 @@ function mergeMarks(text: string, edits: (Edit & { core?: string; tail?: string 
  * The model marked this place as a person or a company: a mark covers the hit. Either label counts, as the model
  * sometimes reads a person's surname in a company name as the company, and the other way round.
  */
-function marked(marks: ModelMark[] | 'all' | undefined, start: number, end: number): boolean {
-  return marks === 'all' || !!marks?.some((m) => m.start <= start && end <= m.end);
+function marked(marks: ModelMark[] | 'all' | undefined, start: number, end: number, tentative = false): boolean {
+  return marks === 'all' || !!marks?.some((m) => (!m.tentative || tentative) && m.start <= start && end <= m.end);
 }

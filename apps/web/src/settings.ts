@@ -18,13 +18,12 @@ export interface Settings {
   /** Files to leave out, by type, folder or name (see skipRule), used while their switch is on. */
   skip: string;
   skipOn: boolean;
-  /** Leave files with pictures inside out of the copy: nobody checks what a picture shows. */
+  /** Blank common embedded images and exclude files with remaining unchecked pictures. */
   dropPictures: boolean;
 }
 
 export const DEFAULTS: Settings = {
-  // personal data only: companies and addresses are often what the reader needs, so they are a choice
-  groups: { person: true, org: false, address: false, ids: true, amount: false },
+  groups: { person: true, org: true, address: true, ids: true, amount: false },
   hide: '',
   hideOn: false,
   keep: '',
@@ -35,7 +34,7 @@ export const DEFAULTS: Settings = {
   device: 'gpu',
   skip: '',
   skipOn: false,
-  dropPictures: false,
+  dropPictures: true,
 };
 
 const esc = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
@@ -86,6 +85,7 @@ export const words = (s: string) => s.split(/[,;\n]/).map((w) => w.trim()).filte
 export function jobOptions(s: Settings): Partial<JobOptions> {
   return {
     groups: s.groups,
+    blankImages: s.dropPictures,
     style: s.style,
     markStandIns: s.markStandIns,
     customWords: s.hideOn ? words(s.hide) : [],

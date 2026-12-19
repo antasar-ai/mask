@@ -7,7 +7,7 @@ export default defineConfig({
   workers: 1,
   use: { baseURL: 'http://localhost:4174', acceptDownloads: true },
   webServer: {
-    command: 'pnpm build && pnpm --filter @antasar/mask-web exec vite preview --port 4174 --strictPort',
+    command: 'pnpm --filter @antasar/mask-web exec vite build --mode e2e --outDir ../../.out/e2e/dist --emptyOutDir && pnpm --filter @antasar/mask-web exec vite preview --outDir ../../.out/e2e/dist --port 4174 --strictPort',
     url: 'http://localhost:4174',
     timeout: 180_000,
     reuseExistingServer: false,

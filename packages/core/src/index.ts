@@ -2,6 +2,7 @@ export * from './types.ts';
 export * from './formats/xml.ts';
 export * from './formats/encoding.ts';
 export * from './formats/registry.ts';
+export { ZipOutput } from './formats/zipio.ts';
 export * from './formats/text-family.ts';
 export { emlHandler } from './formats/eml.ts';
 export { docxHandler } from './formats/docx.ts';

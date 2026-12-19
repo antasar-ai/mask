@@ -29,6 +29,8 @@ export function surnameHead(lastFull: string): string {
 
 export class Draw {
   private readonly used: Set<string>;
+  private readonly exhausted = new Set<string[]>();
+  private readonly safePools = new Map<string[], string[]>();
   /** Names and company words of this job: an earlier stand-in that is one of them now is drawn again. */
   private readonly realNow: Set<string>;
   /** Real names of four letters or more: no stand-in may start or end with one. */
@@ -66,7 +68,7 @@ export class Draw {
   /** Placeholder style: the highest number an earlier job gave (Person_004 → 4), so new ones count on. */
   highest(prefix: string): number {
     const re = new RegExp(`^${prefix}_(\\d+)$`);
-    return Math.max(0, ...this.previous.map((e) => Number(re.exec(e.substitute)?.[1] ?? 0)));
+    return this.previous.reduce((n, e) => Math.max(n, Number(re.exec(e.substitute)?.[1] ?? 0)), 0);
   }
 
   take(c: string) {
@@ -87,11 +89,19 @@ export class Draw {
     const p = this.earlier(type, key);
     if (p) return p;
     for (const c of this.walk(pool, salt, key)) return (this.take(c), c);
-    // pool exhausted: join two entries, and once those run out too, number them
-    const n = Math.max(1, pool.length);
-    const start = this.start(pool, salt, key);
+    // Once the single names run out, walk the Cartesian product from a seeded
+    // offset. Both halves must still be safe names, even when the directory is large.
+    let safe = this.safePools.get(pool);
+    if (!safe) {
+      safe = pool.filter((s) => !this.realNow.has(nameKey(s)) && this.safeAffixes(nameKey(s)));
+      this.safePools.set(pool, safe);
+    }
+    const n = Math.max(1, safe.length);
+    const start = hash(`${this.seed}:${salt}:${key}`) % (n * n);
     for (let i = 0; ; i++) {
-      const c = `${pool[(start + i) % n]}-${pool[(start + 7 * i + 3) % n]}${i < n * n ? '' : Math.floor(i / (n * n)) + 1}`;
+      const at = (start + i) % (n * n);
+      const base = safe.length ? `${safe[at % n]}-${safe[Math.floor(at / n)]}` : 'Alias';
+      const c = !safe.length || i >= n * n ? `${base}${Math.floor(i / (n * n)) + 1}` : base;
       if (!this.used.has(nameKey(c))) return (this.take(c), c);
     }
   }
@@ -102,16 +112,25 @@ export class Draw {
 
   /** The free stand-ins for a key, in a fixed order that starts at the key's hash. */
   private *walk(pool: string[], salt: string, key: string) {
+    if (this.exhausted.has(pool)) return;
+    let found = false;
     const start = this.start(pool, salt, key);
     for (let i = 0; i < pool.length; i++) {
       const c = pool[(start + i) % pool.length]!;
-      if (this.free(c)) yield c;
+      if (this.free(c)) {
+        found = true;
+        yield c;
+      }
     }
+    if (!found) this.exhausted.add(pool);
   }
 
   private free(c: string): boolean {
     const k = nameKey(c);
-    if (this.used.has(k)) return false;
+    return !this.used.has(k) && this.safeAffixes(k);
+  }
+
+  private safeAffixes(k: string): boolean {
     for (let n = 4; n < k.length; n++) if (this.real.has(k.slice(0, n)) || this.real.has(k.slice(k.length - n))) return false;
     return true;
   }

@@ -6,7 +6,7 @@
 // names and companies (pnpm bench).
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -366,6 +366,9 @@ test('the AI model loads, runs on this computer and finds a name in a sentence',
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: SETUP })).toBeVisible();
   await page.getByRole('button', { name: 'Start masking' }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible({ timeout: 120_000 });
+  await page.getByRole('button', { name: 'Resume' }).click();
   await expect(page.getByRole('heading', { name: CHECK })).toBeVisible({ timeout: 240_000 });
   await expect(page.getByText(/Local AI couldn’t start/)).toBeHidden();
   await page.getByRole('button', { name: 'View all replacements' }).click();
@@ -387,4 +390,74 @@ test('the page refuses to load anything from elsewhere', async ({ page }) => {
     }
   });
   expect(blocked).toBe(true);
+});
+
+test('unattended run writes a new local folder and skips a damaged file without a review pause', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'showDirectoryPicker', {
+      value: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('destination', { create: true }),
+    });
+  });
+  const ai = existsSync(MODEL);
+  await page.goto(ai ? '/' : '/?ai=off');
+  const input = join(WORK, 'unattended');
+  mkdirSync(input, { recursive: true });
+  const source = 'Gestern hat Frau Okonkwo-Brandtner das Budget für Phase 2 freigegeben.\n\nContact alex@firm.de\nhttps://contoso.sharepoint.com/sites/team/Shared%20Documents?token=abcd';
+  writeFileSync(join(input, 'ok.txt'), source);
+  if (ai) {
+    writeFileSync(join(input, 'staff.csv'), 'First Name,Last Name\nJohn,May\nAlex,Green\nAnna,Winter\nHans,Sommer\n');
+    writeFileSync(join(input, 'paint.csv'), 'Color,Status,Quantity\nGreen,Green,4\nRed,Red,5\nBrown,Green,1');
+    writeFileSync(join(input, 'minutes.md'), 'The review is due by May. There were 30 minutes of drive time.\n\nContact John May for the address.');
+    writeFileSync(join(input, 'seasons.txt'), 'Herr Winter kommt im Sommer. Der Sommer ist heiß. Winter ist kalt. Im Sommer fahren wir weg.');
+  }
+  const tickets = 'Issue key,Assignee Id,Comment,Comment,Story Points,Labels\r\nOPS-77,ab12,"25/Jan/26 11:09 AM;al;Review, ""phase 1""\r\nSee OPS-78","26/Jan/26 10:10 AM;cd34;Contact test@firm.de",003,\r\n';
+  writeFileSync(join(input, 'tickets.csv'), tickets);
+  writeFileSync(join(input, 'key.antasar'), 'Original names');
+  writeFileSync(join(input, 'broken.json'), '{"bad":');
+  await page.getByTestId('folder-input').setInputFiles(input);
+  const action = page.getByRole('region', { name: 'Summary' }).getByRole('button');
+  await expect(action).toHaveCount(1);
+  await expect(action).toHaveText('Start masking');
+  await expect(page.getByRole('switch', { name: 'Save automatically' })).not.toBeChecked();
+  await tick(page, 'switch', 'Save automatically');
+  await expect(action).toHaveText('Mask and save');
+  await expect(page.getByRole('region', { name: 'Summary' })).toContainText('destination');
+  await tick(page, 'switch', 'Save automatically', false);
+  await expect(action).toHaveText('Start masking');
+  await tick(page, 'switch', 'Save automatically');
+  await expect(action).toHaveText('Mask and save');
+  await action.click();
+  await expect(page.getByRole('heading', { name: DONE })).toBeVisible({ timeout: 240_000 });
+  expect(readFileSync(join(input, 'ok.txt'), 'utf8')).toBe(source);
+  const saved = await page.evaluate(async () => {
+    const parent = await (await navigator.storage.getDirectory()).getDirectoryHandle('destination');
+    const files: string[] = [];
+    const read = async (d: FileSystemDirectoryHandle) => {
+      for await (const h of (d as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
+        if (h.kind === 'directory') await read(h as FileSystemDirectoryHandle);
+        else files.push(await (await (h as FileSystemFileHandle).getFile()).text());
+      }
+    };
+    await read(parent);
+    return files;
+  });
+  expect(saved).toHaveLength(ai ? 6 : 2);
+  const table = saved.find((s) => s.startsWith('Issue key,'));
+  expect(table).toBeDefined();
+  // Independent CSV parser, including both repeated Comment columns and the final empty field.
+  const cells = JSON.parse(execFileSync('python3', ['-c', 'import csv,io,json,sys; print(json.dumps(list(csv.reader(io.StringIO(sys.stdin.buffer.read().decode(),newline=""),strict=True))))'], { input: table!, encoding: 'utf8' }));
+  expect(cells).toEqual([
+    ['Issue key', 'Assignee Id', 'Comment', 'Comment', 'Story Points', 'Labels'],
+    ['OPS-77', '[[id]]', '25/Jan/26 11:09 AM;[[id]];Review, "phase 1"\r\nSee OPS-78', expect.stringMatching(/^26\/Jan\/26 10:10 AM;\[\[id\]\];Contact .*\.example/), '003', ''],
+  ]);
+  const copy = saved.join('\n');
+  expect(copy).toContain('.example');
+  expect(copy).not.toMatch(/alex@firm\.de|contoso|token=abcd/);
+  expect(copy).toContain('https://link.example/');
+  if (ai) {
+    expect(copy).not.toMatch(/Okonkwo|Brandtner|John May|Herr Winter|Alex,Green/);
+    expect(copy).toContain('due by May. There were 30 minutes of drive time.');
+    expect(copy).toContain('Der Sommer ist heiß. Winter ist kalt.');
+    expect(copy).toContain('Green,Green,4');
+  }
 });

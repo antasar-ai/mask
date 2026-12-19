@@ -48,7 +48,7 @@ export const legacyHandler: FormatHandler = {
   async process(input, ctx) {
     const ext = extOf(ctx.path);
     if (input.length === 0) throw new SkipFileError('corrupt', 'The file is empty');
-    if (ext === 'rtf' || startsWithBytes(input, RTF_MAGIC)) throw new SkipFileError('unsupported', 'RTF files cannot be masked yet: save it as .docx to mask it');
+    if (ext === 'rtf' || startsWithBytes(input, RTF_MAGIC)) throw new SkipFileError('unsupported', 'This file does not match its format. Save it as .rtf or .docx to mask it.');
     if (ext in ODF) throw new SkipFileError('unsupported', `The file is ${ODF[ext]} (.${ext}): save it as .${ODF_SAVE[ext]} to mask it`);
     const kind = legacyOfficeKind(input);
     throw new SkipFileError('unsupported', kind ? `The file is ${kind.what} (.${kind.ext}): save it as .${kind.save} to mask it` : 'The file is an older binary Office file that cannot be masked');

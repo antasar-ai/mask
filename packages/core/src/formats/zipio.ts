@@ -96,7 +96,7 @@ export function stripExtra(extra: Uint8Array, ids: readonly number[]): Uint8Arra
   return concatBytes(parts);
 }
 
-export function readZip(b: Uint8Array): ZipArchive {
+export function readZip(b: Uint8Array, headersOnly = false): ZipArchive {
   let eocd = -1;
   for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) {
     if (u32(b, i) === 0x06054b50) {
@@ -165,7 +165,7 @@ export function readZip(b: Uint8Array): ZipArchive {
       flags |= 0x800;
       centralExtra = stripExtra(centralExtra, [0x7075]);
     }
-    if (flags & 0x1 || method === 99) throw new SkipFileError('zip-password', `ZIP entry ${name} is encrypted`);
+    if (!headersOnly && (flags & 0x1 || method === 99)) throw new SkipFileError('zip-password', `ZIP entry ${name} is encrypted`);
     total += usize;
     packed += csize;
     if (total > ZIP_LIMITS.maxTotal) throw new SkipFileError('zip-too-large', 'ZIP expands to more than 1 GB');
@@ -253,15 +253,46 @@ export function isCompoundFile(head: Uint8Array): boolean {
   return head.length >= 8 && sig.every((x, i) => head[i] === x);
 }
 
-/** Writes entries in the given order. Entries keep their metadata; data must be the compressed bytes.
- * ZIP64 extra fields are dropped; archives that would need them are refused. */
-export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
-  const parts: Uint8Array[] = [];
-  const central: Uint8Array[] = [];
-  let offset = 0;
-  for (const entry of entries) {
+const MAX32 = 0xffffffff;
+
+/** A stored archive for the browser download. Only the central directory stays in memory.
+ * Individual files are bounded by the file handlers. The directory count and offsets need ZIP64. */
+export class ZipOutput {
+  private offset = 0;
+  private readonly central: Uint8Array[] = [];
+  private readonly push: (chunk: Uint8Array) => void;
+
+  constructor(push: (chunk: Uint8Array) => void) {
+    this.push = push;
+  }
+
+  add(path: string, data: Uint8Array) {
+    const empty = new Uint8Array();
+    const now = new Date();
+    const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    this.entry({
+      name: path, rawName: utf8(path), flags: 0x800, versionMadeBy: 45, versionNeeded: 20, method: 0,
+      date, time, crc: crc32(data), csize: data.length, usize: data.length, data, internalAttr: 0, externalAttr: 0,
+      localOffset: this.offset, centralExtra: empty, localExtra: empty, comment: empty,
+    });
+  }
+
+  entry(entry: ZipEntry) {
+    const offset = this.offset;
     const e = { ...entry, centralExtra: stripExtra(entry.centralExtra, [0x0001]), localExtra: stripExtra(entry.localExtra, [0x0001]) };
-    if (e.csize > 0xfffffffe || e.usize > 0xfffffffe || offset > 0xfffffffe) throw new SkipFileError('zip-too-large', 'ZIP output over 4 GB');
+    if (e.csize >= MAX32 || e.usize >= MAX32) throw new SkipFileError('zip-too-large', 'ZIP member over 4 GB');
+    if (offset >= MAX32) {
+      const extra = new DataView(new ArrayBuffer(12));
+      extra.setUint16(0, 1, true);
+      extra.setUint16(2, 8, true);
+      extra.setBigUint64(4, BigInt(offset), true);
+      e.centralExtra = concatBytes([new Uint8Array(extra.buffer), e.centralExtra]);
+      e.versionNeeded = Math.max(45, e.versionNeeded);
+    }
+    if (Math.max(e.rawName.length, e.centralExtra.length, e.localExtra.length) > 0xffff) {
+      throw new SkipFileError('zip-too-large', 'ZIP member name or metadata too long');
+    }
     const flags = e.flags & ~0x8; // sizes go into the local header, no data descriptor
     const local = new Uint8Array(30 + e.rawName.length + e.localExtra.length);
     const dv = new DataView(local.buffer);
@@ -295,21 +326,53 @@ export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
     cv.setUint16(32, 0, true);
     cv.setUint16(36, e.internalAttr, true);
     cv.setUint32(38, e.externalAttr, true);
-    cv.setUint32(42, offset, true);
+    cv.setUint32(42, Math.min(MAX32, offset), true);
     cen.set(e.rawName, 46);
     cen.set(e.centralExtra, 46 + e.rawName.length);
-    parts.push(local, e.data);
-    central.push(cen);
-    offset += local.length + e.data.length;
+    this.push(local);
+    this.push(e.data);
+    this.central.push(cen);
+    this.offset += local.length + e.data.length;
   }
-  const cd = concatBytes(central);
-  const end = new Uint8Array(22);
-  const ev = new DataView(end.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, entries.length, true);
-  ev.setUint16(10, entries.length, true);
-  ev.setUint32(12, cd.length, true);
-  ev.setUint32(16, offset, true);
-  return concatBytes([...parts, cd, end]);
+
+  end() {
+    let size = 0;
+    for (const entry of this.central) {
+      this.push(entry);
+      size += entry.length;
+    }
+    const count = this.central.length;
+    if (count >= 0xffff || this.offset >= MAX32 || size >= MAX32) {
+      const zip64 = new DataView(new ArrayBuffer(56 + 20));
+      zip64.setUint32(0, 0x06064b50, true);
+      zip64.setBigUint64(4, 44n, true);
+      zip64.setUint16(12, 45, true);
+      zip64.setUint16(14, 45, true);
+      zip64.setBigUint64(24, BigInt(count), true);
+      zip64.setBigUint64(32, BigInt(count), true);
+      zip64.setBigUint64(40, BigInt(size), true);
+      zip64.setBigUint64(48, BigInt(this.offset), true);
+      // Locator immediately before the ordinary end record.
+      zip64.setUint32(56, 0x07064b50, true);
+      zip64.setBigUint64(64, BigInt(this.offset + size), true);
+      zip64.setUint32(72, 1, true);
+      this.push(new Uint8Array(zip64.buffer));
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, Math.min(count, 0xffff), true);
+    end.setUint16(10, Math.min(count, 0xffff), true);
+    end.setUint32(12, Math.min(size, MAX32), true);
+    end.setUint32(16, Math.min(this.offset, MAX32), true);
+    this.push(new Uint8Array(end.buffer));
+  }
 }
 
+/** Repack an individual document, retaining metadata and already compressed members. */
+export function writeZip(entries: readonly ZipEntry[]): Uint8Array {
+  const parts: Uint8Array[] = [];
+  const zip = new ZipOutput((chunk) => parts.push(chunk));
+  for (const entry of entries) zip.entry(entry);
+  zip.end();
+  return concatBytes(parts);
+}

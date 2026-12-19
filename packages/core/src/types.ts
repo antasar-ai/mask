@@ -73,6 +73,8 @@ export interface FileIssue {
 }
 
 export interface HandlerContext {
+  /** Replace supported embedded images with blank images of the same type. */
+  blankImages?: boolean;
   /** Path of the file inside the job, for reports. Embedded files get "outer.msg/attachment.docx". */
   path: string;
   mode: 'scan' | 'write';
@@ -81,7 +83,8 @@ export interface HandlerContext {
    * Process an embedded file (mail attachment, ZIP entry, embedded workbook) with whichever handler accepts it.
    * Resolves to the processed bytes, or null when no handler accepts the file; the caller then applies its own policy.
    */
-  recurse(name: string, bytes: Uint8Array): Promise<Uint8Array | null>;
+  // Removable parts isolate failures and unchecked images so the container can omit just that part.
+  recurse(name: string, bytes: Uint8Array, removable?: boolean): Promise<Uint8Array | null>;
   issue(issue: FileIssue): void;
 }
 

@@ -3,6 +3,7 @@
 import { classifyFullText, FullTextRead, type NerModel } from './detect/classify.ts';
 import { FULL_TEXT_BUDGET, recordingScanner, Scanner, type Marks, type ScanRecord } from './detect/scan.ts';
 import { HandlerRegistry } from './formats/registry.ts';
+import { OutputPaths, safePart } from './formats/paths.ts';
 import { extOf } from './formats/encoding.ts';
 import { IMAGE_EXT, isSystemFile, MAX_FILE_SIZE, VIDEO_EXT } from './formats/media.ts';
 import type { Lexicon } from './lexicon.ts';
@@ -22,6 +23,7 @@ export interface JobFile {
 }
 
 export interface JobOptions {
+  blankImages?: boolean;
   groups: Record<MaskGroup, boolean>;
   style: 'realistic' | 'placeholder';
   /** Stand-ins in running text and table cells come out as [[Jonas Becker]]: an AI knows what was replaced, and putting names back is exact. */
@@ -37,11 +39,7 @@ export interface JobOptions {
   previousSeed?: string;
   /** Files above this size are skipped and reported. */
   maxFileSize: number;
-  /**
-   * The model reads all text up to this many characters of distinct text; beyond it, only names that mean nothing
-   * else are replaced, by their spelling. A browser reads about 1,000 characters a second on the processor (4 threads,
-   * 2025 laptop), about 11,000 on the graphics card. See FULL_TEXT_BUDGET.
-   */
+  /** Optional limit for diagnostic runs only. Defaults to all text. */
   fullTextBudget: number;
   /** Substitutes from an earlier run's restore file. */
   previous?: RestoreEntry[];
@@ -146,7 +144,7 @@ export async function scanContent(handlers: HandlerRegistry, lex: Lexicon, file:
   if (!h) return skipped(noHandler(file.path));
   const issues: FileIssue[] = [];
   const rewrite: Rewrite = (seg: Segment) => {
-    if (seg.ctx.kind === 'file-name') scanner.fileName(seg.text, file.path);
+    if (seg.ctx.kind === 'file-name') scanner.fileName(seg.text, file.path, seg.ctx.field === 'folder');
     else scanner.segment(seg, file.path);
     return undefined;
   };
@@ -176,7 +174,7 @@ export class MaskJob {
 
   constructor(lex: Lexicon, handlers: HandlerRegistry, options: Partial<JobOptions> = {}, reg?: Register) {
     this.lex = lex;
-    this.handlers = handlers;
+    this.handlers = options.blankImages ? new HandlerRegistry(handlers.handlers, true) : handlers;
     this.options = { ...DEFAULT_OPTIONS, ...options, groups: { ...DEFAULT_OPTIONS.groups, ...options.groups } };
     this.seed = this.options.previousSeed || this.options.seed || randomSeed();
     this.reg = reg ?? new Register(lex);
@@ -187,6 +185,7 @@ export class MaskJob {
   /** Skip decision that needs no reading: images, video, size. */
   precheck(path: string, size: number): FileResult | undefined {
     const ext = extOf(path);
+    if (ext === 'antasar') return this.skip(path, 'recovery-key');
     if (isSystemFile(path)) return this.skip(path, 'system');
     if (IMAGE_EXT.has(ext)) return this.skip(path, 'image');
     if (VIDEO_EXT.has(ext)) return this.skip(path, 'video');
@@ -224,7 +223,7 @@ export class MaskJob {
         if (this.scannedFolders.has(folder)) return;
         this.scannedFolders.add(folder);
       }
-      this.scanner.fileName(part, path);
+      this.scanner.fileName(part, path, i < parts.length - 1);
     });
     this.scanner.apply(scan.record, path);
     const r: FileResult = { path, ...scan.outcome };
@@ -308,7 +307,7 @@ export class MaskJob {
     const m = this.getMasker();
     return path
       .split('/')
-      .map((part) => m.fileName(part).replace(/[\\/:*?"<>|]/g, '_'))
+      .map((part, i, all) => safePart(m.fileName(part, i < all.length - 1), i < all.length - 1))
       .join('/');
   }
 
@@ -318,8 +317,14 @@ export class MaskJob {
   holdTotal = 256 * 1024 * 1024;
   private heldBytes = 0;
 
+  resetWrite(scanned: ReadonlyMap<string, FileResult>) {
+    this.held.clear();
+    this.heldBytes = 0;
+    for (const [path, result] of scanned) this.files.set(path, result);
+  }
+
   /** Where each file is saved, for the masker in use: built again when an answer changes the masker. */
-  private saved?: { masker: Masker; byPath: Map<string, string>; taken: Set<string> };
+  private saved?: { masker: Masker; byPath: Map<string, string>; taken: OutputPaths };
 
   /**
    * Where a file is saved: its masked path, with "(2)" when a file before it in input order masks to the
@@ -329,7 +334,7 @@ export class MaskJob {
   savedPath(path: string): string {
     const masker = this.getMasker();
     if (this.saved?.masker !== masker) {
-      this.saved = { masker, byPath: new Map(), taken: new Set() };
+      this.saved = { masker, byPath: new Map(), taken: new OutputPaths() };
       for (const p of this.files.keys()) this.claim(p);
     }
     return this.saved.byPath.get(path) ?? this.claim(path);
@@ -337,15 +342,7 @@ export class MaskJob {
 
   private claim(path: string): string {
     const { byPath, taken } = this.saved!;
-    const want = this.outPath(path);
-    const key = (p: string) => p.toLowerCase(); // Windows and macOS file systems ignore case
-    let out = want;
-    for (let n = 2; taken.has(key(out)); n++) {
-      const slash = want.lastIndexOf('/');
-      const dot = want.lastIndexOf('.');
-      out = dot > slash + 1 ? `${want.slice(0, dot)} (${n})${want.slice(dot)}` : `${want} (${n})`;
-    }
-    taken.add(key(out));
+    const out = taken.claim(path, this.outPath(path));
     byPath.set(path, out);
     return out;
   }
@@ -411,7 +408,7 @@ export class MaskJob {
       if (e) replacements += e.length;
       else {
         const k = memo(seg);
-        if (k !== undefined) unchanged.add(k);
+        if (k !== undefined && unchanged.size < 20_000) unchanged.add(k);
       }
       return e;
     };
@@ -420,7 +417,7 @@ export class MaskJob {
       out = await h.process(bytes, this.handlers.context(file.path, 'write', rewrite, (i) => issues.push(i)));
       if (issues.some((i) => i.level === 'fail')) throw new SkipFileError('unsafe', issues.find((i) => i.level === 'fail')!.message);
       // every name the model marked is masked, or kept by a list or the user: otherwise the file is held, for the user to see
-      if (unmasked.length) throw new SkipFileError('unsafe', `${unmasked.length} words of names the model marked were not replaced (${[...new Set(unmasked)].slice(0, 3).join(', ')})`);
+      if (unmasked.length) throw new SkipFileError('unsafe', `${unmasked.length} ${unmasked.length === 1 ? 'word' : 'words'} flagged by the model could not be replaced (${[...new Set(unmasked)].slice(0, 3).join(', ')}).`);
       const v = await h.verify(out, this.handlers.context(file.path, 'scan', () => undefined, (i) => issues.push(i)));
       if (!v.ok) throw new SkipFileError('unsafe', `check failed: ${v.problems.slice(0, 3).join('; ')}`);
       // idempotence: masking the output again must change nothing
@@ -516,7 +513,7 @@ export class MaskJob {
     const lits = [...this.reg.literals.values()].filter((l) => l.decision !== 'keep');
     const ofType = (...t: string[]) => lits.filter((l) => t.includes(l.type));
     // an example that shows the change; none when nothing of that kind changes
-    const ex = (...list: (string | undefined)[]) => {
+    const ex = (list: string[]) => {
       for (const s of list.slice(0, 50)) {
         const after = s && m.maskText(s);
         if (s && after !== s) return { before: s, after };
@@ -535,17 +532,19 @@ export class MaskJob {
         break;
       }
       out.push({ kind: 'people', count: this.reg.peopleCount(), ...pair });
-      out.push({ kind: 'emails', count: ofType('email').length, ...ex(...ofType('email').map((l) => l.text)) });
-      out.push({ kind: 'phones', count: ofType('phone').length, ...ex(...ofType('phone').map((l) => l.text)) });
+      out.push({ kind: 'emails', count: ofType('email').length, ...ex(ofType('email').map((l) => l.text)) });
+      out.push({ kind: 'dates', count: ofType('date').length });
+      out.push({ kind: 'phones', count: ofType('phone').length, ...ex(ofType('phone').map((l) => l.text)) });
     }
     if (g.org) {
       const orgs = this.reg.activeOrgs();
-      out.push({ kind: 'companies', count: orgs.length, ...ex(...orgs.map((o) => o.name)) });
+      out.push({ kind: 'companies', count: orgs.length, ...ex(orgs.map((o) => o.name)) });
     }
-    if (g.address) out.push({ kind: 'addresses', count: ofType('address').length, ...ex(...ofType('address').map((l) => l.text)) });
-    if (g.ids) out.push({ kind: 'ids', count: ofType('iban', 'id', 'secret').length, ...ex(...ofType('iban', 'id', 'secret').map((l) => l.text)) });
+    if (g.ids || g.person) out.push({ kind: 'links', count: ofType('link').length });
+    if (g.address) out.push({ kind: 'addresses', count: ofType('address').length, ...ex(ofType('address').map((l) => l.text)) });
+    if (g.ids) out.push({ kind: 'ids', count: ofType('iban', 'id', 'secret').length, ...ex(ofType('iban', 'id', 'secret').map((l) => l.text)) });
     const custom = this.options.customWords.filter(Boolean);
-    if (custom.length) out.push({ kind: 'words', count: custom.length, ...ex(...custom) });
+    if (custom.length) out.push({ kind: 'words', count: custom.length, ...ex(custom) });
     return out.filter((r) => r.count > 0);
   }
 

@@ -424,6 +424,19 @@ describe('pictures inside a document', () => {
   const bytesOf = (doc: Uint8Array, name: string) => unzipParts(doc)[name]!;
   const has = (b: Uint8Array, s: string) => new TextDecoder('latin1').decode(b).includes(s);
 
+  it('can replace the whole JPEG and PNG while retaining valid picture types', async () => {
+    const reg = new HandlerRegistry([docxHandler], true);
+    const { output, issues } = await rewriteWith(docxHandler, input(), NAMES, 'a.docx', reg);
+    const j = bytesOf(output, 'word/media/photo.jpeg');
+    const p = bytesOf(output, 'word/media/shot.png');
+    expect(j.subarray(0, 2)).toEqual(jpeg.subarray(0, 2));
+    expect(p.subarray(0, 8)).toEqual(png.subarray(0, 8));
+    expect(j.subarray(-5)).not.toEqual(jpeg.subarray(-5));
+    expect(has(j, 'Anna Schmidt') || has(j, 'Bernd Huber') || has(p, 'Clara Vogel')).toBe(false);
+    expect(issues.map((i) => i.code)).toContain('image-blanked');
+    expect(issues.map((i) => i.code)).not.toContain('image-not-checked');
+  });
+
   it('removes EXIF, comments and PNG text but keeps orientation and pixels', async () => {
     const { output } = await rewriteWith(docxHandler, input(), NAMES);
     const j = bytesOf(output, 'word/media/photo.jpeg');

@@ -16,6 +16,7 @@ export type FlowEvent =
   | { type: 'configure' }
   | { type: 'scan' }
   | { type: 'scanned' }
+  | { type: 'auto-save' }
   | { type: 'write' }
   | { type: 'written' }
   | { type: 'restore' }
@@ -50,7 +51,7 @@ export const TRANSITIONS: Record<Step, Partial<Record<FlowEvent['type'], Target>
   home: { files: 'setup', configure: 'setup', how: 'how', ...aside },
   setup: { files: 'setup', scan: 'scan', back: 'home', how: 'how', ...aside },
   // the worker is busy: cancel stops it; only after an error do retry and back apply
-  scan: { scanned: 'review', cancel: 'setup', retry: 'scan', back: (f) => (f.error ? 'setup' : 'scan') },
+  scan: { scanned: 'review', 'auto-save': 'saving', cancel: 'setup', retry: 'scan', back: (f) => (f.error ? 'setup' : 'scan') },
   review: { write: 'saving', back: 'setup', ...aside },
   saving: { written: 'done', cancel: 'review', retry: 'saving', back: (f) => (f.error ? 'review' : 'saving') },
   done: aside,

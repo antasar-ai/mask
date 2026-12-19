@@ -81,11 +81,11 @@ export function Explain({ onHow }: { onHow?: () => void }) {
 /** Why it is safe to use, as the home mockup lists it. */
 const BENEFITS: [IconName, string, string][] = [
   ['laptop', '100% on your device', 'Works in your browser with zero data uploads, even offline.'],
-  ['gift', 'Completely free', 'Free to use with no account, no limits, and no tracking.'],
-  ['sparkle', 'Latest on-device AI', 'Runs modern local PII models and pattern rules to catch names in context.'],
-  ['shield', 'Leading ~98% PII removal', 'Top-tier detection for names, companies, contacts, IBANs, IDs, and passwords.'],
+  ['gift', 'Completely free', 'Free to use without an account or tracking.'],
+  ['sparkle', 'Local AI', 'Uses the same model throughout your folder to recognize names in context.'],
+  ['shield', 'Automatic checks', 'Checks masked files for known details that remain and sets failed files aside.'],
   ['files', 'Works for most file types', 'Word, Excel, PowerPoint, PDF, Outlook, CSV, Jira, and ZIP.'],
-  ['folder', 'Fast on large folders', 'Process entire project folders in one go, accelerated on your GPU.'],
+  ['folder', 'Whole project folders', 'Mask files together with consistent replacements across the folder.'],
   ['key', 'Restore real names anytime', 'Optional local recovery key puts real names back into AI answers.'],
   ['code', 'Public source code', 'Your IT and security team can read every line.'],
 ];

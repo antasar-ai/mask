@@ -1,11 +1,13 @@
 // Messages between the page and the worker that does all reading, detecting and writing. A request may
 // carry an id; the answer to it carries the same id (see call() in App.tsx). Progress has no id.
 
-import type { Edit, Entry, FileOutcome, FileResult, JobOptions, LexiconFiles, MaskJob, PreviewSegment, WriteSnapshot } from '@antasar/mask-core';
+import type { Edit, Entry, FileOutcome, FileResult, JobOptions, LexiconFiles, ModelMark, MaskJob, PreviewSegment, WriteSnapshot } from '@antasar/mask-core';
 
 export interface InputFile {
   path: string;
   file: File;
+  /** A cloud entry was listed but could not be opened. Its empty File is never scanned. */
+  unreadable?: 'file' | 'folder';
 }
 
 export type Summary = ReturnType<MaskJob['summary']>;
@@ -29,9 +31,7 @@ export type ModelFiles = { bytes: number; cached: boolean; missing: boolean };
  * (its maker's name when the browser gives it, why not otherwise), and the space left for this site, when known. */
 export type Probe = { cpu: ModelFiles; gpu: ModelFiles; graphics: { ok: boolean; name?: string; why?: string }; free?: number };
 
-/** Whether a scan used the model, and where; when it could not load or run, why; when the graphics card failed and
- * the processor took over, why the card failed. */
-export type ModelUse = { usedModel: boolean; device?: Device; gpuError?: string };
+export type ModelUse = { usedModel: boolean; device?: Device };
 /** How a scan's error starts when the AI model could not download, start or run: the app shows NoAi for it. */
 export const NO_AI = 'Local AI could not run. ';
 
@@ -50,6 +50,7 @@ export type ToWorker = { id?: number } & (
   | { type: 'write'; out?: FileSystemDirectoryHandle; zip?: string; restore: boolean; writers?: number; leaveOut?: string[] }
   /** Stops a write between two files; the scan stays. */
   | { type: 'stop' }
+  | { type: 'pause' | 'resume'; run: number }
   /** Deletes the masked ZIP from the browser's private storage once it is downloaded. */
   | { type: 'forget'; name: string }
   /** The masked bytes of a file that failed a check, for Save anyway. */
@@ -67,10 +68,10 @@ export type Added = { text: string; count: number; partial?: boolean; refused?: 
 
 export type FromWorker = { id?: number } & (
   | ({ type: 'probe' } & Probe)
-  | { type: 'model'; device: Device; gpuError?: string }
+  | { type: 'model'; device: Device }
   | { type: 'progress'; phase: Phase; done: number; total: number; detail?: string }
   /** pictures: files with pictures inside, whose content nobody checked. */
-  | ({ type: 'scanned'; summary: Summary; skipped: FileResult[]; pictures: string[]; overview: Overview } & ModelUse)
+  | ({ type: 'scanned'; summary: Summary; skipped: FileResult[]; warnings: FileResult[]; blanked: number; pictures: string[]; overview: Overview } & ModelUse)
   | { type: 'entries'; entries: Entry[]; overview: Overview }
   | { type: 'added'; added: Added[]; entries: Entry[]; overview: Overview }
   | { type: 'preview'; path: string; outPath: string; segments: PreviewSegment[]; more: boolean }
@@ -81,6 +82,7 @@ export type FromWorker = { id?: number } & (
   | { type: 'unmasked'; edits: Edit[] }
   | { type: 'unmasked-file'; name: string; bytes: ArrayBuffer; count: number }
   | { type: 'held'; name: string; bytes: ArrayBuffer }
+  | { type: 'paused'; run: number }
   | { type: 'done' }
   | { type: 'error'; message: string }
 );
@@ -96,6 +98,8 @@ export type Reply = {
   preview: 'preview';
   write: 'written';
   stop: 'done';
+  pause: 'done';
+  resume: 'done';
   forget: 'done';
   held: 'held';
   key: 'key';
@@ -110,7 +114,7 @@ export interface WriterStats {
 }
 
 /** Between the job worker and a write worker: the word lists and the job's decisions once, then one file at a time. */
-export type ToWriter = { type: 'init'; lexicon: LexiconFiles; snapshot: WriteSnapshot } | { type: 'file'; id: number; path: string; file: File };
+export type ToWriter = { type: 'init'; lexicon: LexiconFiles; snapshot: WriteSnapshot } | { type: 'file'; id: number; path: string; file: File; marks?: Map<string, ModelMark[]> };
 
 /** failed: the writer cannot go on (it could not start, or a file threw); its files are written by the job worker. */
 export type FromWriter = { type: 'done'; id: number; outcome: FileOutcome } | { type: 'failed' };

@@ -41,7 +41,9 @@ self.onmessage = (e: MessageEvent<ToWriter>) => {
   queue = queue.then(async () => {
     try {
       const j = await job!;
+      if (m.marks) j.scanner.marks.set(m.path, m.marks);
       const outcome: FileOutcome = await j.rewriteFile({ path: m.path, size: m.file.size, read: async () => new Uint8Array(await read) });
+      j.scanner.marks.delete(m.path);
       const bytes = outcome.bytes && own(outcome.bytes);
       post({ type: 'done', id: m.id, outcome: { ...outcome, bytes } }, bytes ? [bytes.buffer] : []);
     } catch {

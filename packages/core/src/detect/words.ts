@@ -41,7 +41,7 @@ export const ID_HEADER_WORDS = [...ID_WORDS, 'personal no.', 'user id', 'benutze
 const PHONE_WORDS = ['tel.', 'telefon', 'mobil', 'mobile', 'handy', 'phone', 'fax', 'durchwahl'];
 /** Right before a number in text, also as a signature's one-letter label: "T: ", "M ". */
 export const PHONE_TEXT_WORDS = [...PHONE_WORDS, 'fon', 'cell', 'rufnummer', 'whatsapp', 't', 'm', 'f'];
-export const PHONE_HEADER_WORDS = [...PHONE_WORDS, 'telefonnummer', 'tel. nr.', 'mobilnummer', 'mobiltelefon', 'handynummer', 'phone number', 'mobile phone', 'faxnummer'];
+export const PHONE_HEADER_WORDS = [...PHONE_WORDS, 'telefonnummer', 'tel. nr.', 'mobilnummer', 'mobiltelefon', 'handynummer', 'phone number', 'mobile phone', 'business phones', 'business phone', 'home phone', 'work phone', 'telephone number', 'mobile number', 'cell phone', 'faxnummer'];
 
 // ---- streets ---------------------------------------------------------------------------------------------
 

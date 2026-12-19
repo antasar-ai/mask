@@ -575,8 +575,8 @@ export const Mark = () => (
 export const canPickFolder = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
 /** A ZIP is built whole in the browser's own storage before it downloads, so it needs its size free twice over. */
-export const ZIP_MAX = 2e9;
-export const zipFits = (bytes: number, free: number | undefined) => bytes <= ZIP_MAX && (free === undefined || bytes * 2 <= free);
+export const zipFits = (bytes: number, free: number | undefined) =>
+  (free === undefined || bytes * 2 <= free) && (bytes <= 512 * 1024 * 1024 || !!globalThis.navigator?.storage?.getDirectory);
 
 /** Room left in the browser's own storage, once known. */
 export function useFreeSpace(): number | undefined {
@@ -751,7 +751,17 @@ export const REASON: Record<string, [string, string]> = {
   image: ['Images', 'Image files aren’t scanned. Excluded.'],
   video: ['Audio & video', 'Media files aren’t scanned. Excluded.'],
   unsupported: ['Unsupported format', 'Unsupported file format. Excluded.'],
-  'too-large': ['Over 512 MB', 'Exceeds 512 MB limit. Excluded.'],
+  'too-large': ['Over the size limit', 'Too large for this file type. Excluded.'],
+  'zip-too-large': ['Large archive', 'The expanded archive exceeds the safety limit.'],
+  'zip-corrupt': ['Damaged archive', 'The ZIP could not be checked.'],
+  'recovery-key': ['Recovery keys', 'A recovery key contains original values. Keep it separate.'],
+  'excluded-pictures': ['Unchecked images', 'Excluded because the file contains unchecked images.'],
+  'output-name': ['Output path rejected', 'The destination rejected this file or folder name.'],
+  'invalid-json': ['Damaged JSON', 'The JSON is incomplete or malformed.'],
+  'invalid-csv': ['Damaged tables', 'The table has invalid quoting.'],
+  'invalid-xml': ['Damaged XML', 'The XML could not be parsed.'],
+  'unavailable': ['Unavailable files', 'Make the file available offline and select it again.'],
+  'unavailable-folder': ['Unavailable folders', 'Could not list the entire folder. Its contents may be missing.'],
   encrypted: ['Password-protected', 'Password-protected file. Excluded.'],
   macros: ['Macro-enabled Office files', 'Macro-enabled files aren’t supported. Excluded.'],
   scanned: ['Scanned PDFs', 'Scanned PDF (no selectable text). Excluded.'],
@@ -767,7 +777,12 @@ export const REASON: Record<string, [string, string]> = {
 export function LeftOut({ list, title, onSave }: { list: FileResult[]; title?: string; onSave?: (path: string) => void }) {
   if (!list.length) return null;
   const by = new Map<string, FileResult[]>();
-  for (const f of list) by.set(f.reason ?? 'error', [...(by.get(f.reason ?? 'error') ?? []), f]);
+  for (const f of list) {
+    const reason = f.reason ?? 'error';
+    let group = by.get(reason);
+    if (!group) by.set(reason, (group = []));
+    group.push(f);
+  }
   return (
     <details className="fold">
       <summary>
@@ -784,24 +799,11 @@ export function LeftOut({ list, title, onSave }: { list: FileResult[]; title?: s
             </div>
             {onSave && fs.some((f) => f.held) ? (
               <>
-                <p className="meta">Save one anyway only if what the check found is not personal data, such as a product name.</p>
-                <ul className="paths held">
-                  {fs.map((f) => (
-                    <li key={f.path}>
-                      <span>
-                        {f.path}: {f.detail}
-                      </span>
-                      {f.held && (
-                        <button className="link sm" onClick={() => onSave(f.path)}>
-                          Save anyway
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <p className="meta">Only save a file if you’ve checked that the flagged text is safe to share.</p>
+                <Paths list={fs} onSave={onSave} />
               </>
             ) : (
-              <Paths list={fs.map((f) => (f.detail && (reason === 'unsafe' || reason === 'error') ? `${f.path}: ${f.detail}` : f.path))} />
+              <Paths list={fs} />
             )}
           </div>
         ))}
@@ -810,14 +812,41 @@ export function LeftOut({ list, title, onSave }: { list: FileResult[]; title?: s
   );
 }
 
-export const Paths = ({ list }: { list: string[] }) => (
-  <ul className="paths">
-    {list.slice(0, 50).map((p) => (
-      <li key={p}>{p}</li>
-    ))}
-    {list.length > 50 && <li>and {en(list.length - 50)} more, all in the list of changes</li>}
-  </ul>
-);
+/** Local details can show attachment names. The downloaded report contains only issue codes. */
+export function formatNotes(f: FileResult) {
+  return [f.path, ...f.issues.filter((i) => i.level === 'warn').map((i) =>
+    i.code === 'attachment-removed' && i.part ? `Removed “${i.part}” because it could not be checked.` : i.message,
+  )].join(' · ');
+}
+
+export function Paths({ list, onSave }: { list: (string | FileResult)[]; onSave?: (path: string) => void }) {
+  const label = (f: string | FileResult) => typeof f === 'string' ? f : f.detail ? `${f.path}: ${f.detail}` : f.path;
+  const [query, setQuery] = useState('');
+  const [offset, setOffset] = useState(0);
+  const needle = query.toLowerCase();
+  const rows = needle ? list.filter((p) => label(p).toLowerCase().includes(needle)) : list;
+  const at = offset < rows.length ? offset : 0;
+  return (
+    <>
+      {list.length > 50 && <input type="search" aria-label="Search file paths" placeholder="Search file paths" value={query} onChange={(e) => { setQuery(e.target.value); setOffset(0); }} />}
+      <ul className={onSave ? 'paths held' : 'paths'}>
+        {rows.slice(at, at + 50).map((p, i) => (
+          <li key={i}>
+            <span>{typeof p === 'string' ? p : <><bdi>{p.path}</bdi>{p.detail && <span className="block">{p.detail}</span>}</>}</span>
+            {onSave && typeof p !== 'string' && p.held && (
+              <button className="link sm" onClick={() => onSave(p.path)}>Save anyway</button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {list.length > 50 && <div className="row between">
+        <button className="link sm" disabled={!at} onClick={() => setOffset(at - 50)}>Previous</button>
+        <span className="meta">{rows.length ? `${en(at + 1)}–${en(Math.min(at + 50, rows.length))} of ${en(rows.length)}` : 'No matches'}</span>
+        <button className="link sm" disabled={at + 50 >= rows.length} onClick={() => setOffset(at + 50)}>Next</button>
+      </div>}
+    </>
+  );
+}
 
 // ---- file picker for the preview ----------------------------------------------------------------------------------
 
@@ -911,8 +940,9 @@ export function PickButton({ folder, primary, label, onFiles, onCount }: { folde
     let dir: FileSystemDirectoryHandle;
     try {
       dir = await picker({ mode: 'read', id: 'source' });
-    } catch {
-      return; // cancelled
+    } catch (e) {
+      if ((e as DOMException).name !== 'AbortError') onFiles(Promise.reject(e));
+      return;
     }
     onFiles(filesFromHandle(dir, onCount));
   };
@@ -949,13 +979,19 @@ const counter = (out: unknown[], count?: Count) => {
 };
 
 /** Every file below a folder chosen with the File System Access API, paths starting with the folder's name. */
-async function filesFromHandle(dir: FileSystemDirectoryHandle, count?: Count): Promise<InputFile[]> {
+export async function filesFromHandle(dir: FileSystemDirectoryHandle, count?: Count): Promise<InputFile[]> {
   const out: InputFile[] = [];
   const tell = counter(out, count);
   const walk = async (d: FileSystemDirectoryHandle, path: string): Promise<void> => {
     for await (const h of (d as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
-      if (h.kind === 'file') out.push({ path: path + h.name, file: await (h as FileSystemFileHandle).getFile() }), tell();
-      else await walk(h as FileSystemDirectoryHandle, `${path}${h.name}/`);
+      const name = path + h.name;
+      try {
+        if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, name + '/');
+        else out.push({ path: name, file: await (h as FileSystemFileHandle).getFile() });
+      } catch {
+        out.push({ path: name, file: new File([], h.name), unreadable: h.kind === 'file' ? 'file' : 'folder' });
+      }
+      tell();
     }
   };
   await walk(dir, `${dir.name}/`);
@@ -989,6 +1025,14 @@ export async function filesFromDrop(dt: DataTransfer, count?: Count): Promise<In
   const out: InputFile[] = [];
   const tell = counter(out, count);
   const walk = async (entry: FileSystemEntry, path: string): Promise<void> => {
+    try {
+      await read(entry, path);
+    } catch {
+      out.push({ path: path + entry.name, file: new File([], entry.name), unreadable: entry.isFile ? 'file' : 'folder' });
+      tell();
+    }
+  };
+  const read = async (entry: FileSystemEntry, path: string): Promise<void> => {
     if (entry.isFile) {
       const file = await new Promise<File>((res, rej) => (entry as FileSystemFileEntry).file(res, rej));
       out.push({ path: path + entry.name, file });

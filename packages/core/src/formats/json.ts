@@ -4,6 +4,7 @@
 import { SkipFileError } from '../types.ts';
 import type { FormatHandler, HandlerContext, SegmentContext, VerifyResult } from '../types.ts';
 import { decodeBytes, extOf } from './encoding.ts';
+import { rewriteHtml } from './html.ts';
 import { checkSize, finishText, rewriteText, withLimits } from './text.ts';
 import type { Splice } from './text.ts';
 
@@ -153,6 +154,19 @@ async function processJson(input: Uint8Array, ctx: HandlerContext): Promise<Uint
   checkSize(input);
   const dec = decodeBytes(input);
   const src = dec.text;
+  const multi = MULTI_EXTS.has(extOf(ctx.path));
+  validateJson(src, multi);
+  // ADF mentions and Jira history objects carry their meaning in a sibling
+  // property. Resolve it independently of key order. Other node IDs stay IDs.
+  const mentions = new Set<string>();
+  const changes = new Set<string>();
+  if (src.includes('mention') || src.includes('changelog') || src.includes('histories')) {
+    scanJson(src, (s) => {
+      if (s.isKey) return;
+      if (s.value === 'mention' && /(?:^|\.)type$/.test(s.path)) mentions.add(join(s.record, 'attrs'));
+      if (/(?:^|\.)histories\[\]\.items\[\]\.field(?:Id)?$/.test(s.path) && /^(assignee|reporter|creator)$/i.test(s.value)) changes.add(s.record);
+    }, multi);
+  }
   const rewrite = withLimits(ctx.rewrite, dec);
   const splices: Splice[] = [];
   const asciiOnly = asciiOnlyJson(src);
@@ -161,23 +175,48 @@ async function processJson(input: Uint8Array, ctx: HandlerContext): Promise<Uint
     const segCtx: SegmentContext = s.isKey ? { kind: 'json-key' } : { kind: 'json-value', record: s.record || '$' };
     if (s.path) segCtx.field = s.path;
     if (s.number) segCtx.valueType = 'number';
-    const out = rewriteText(rewrite, s.value, loc, segCtx);
+    if (!s.isKey && mentions.has(s.record)) {
+      if (s.path.endsWith('.id')) segCtx.field = 'mention.accountId';
+      if (s.path.endsWith('.text')) segCtx.field = 'mention.displayName';
+    }
+    if (!s.isKey && changes.has(s.record)) {
+      if (/\.(from|to)$/.test(s.path)) segCtx.field = 'user.accountId';
+      if (/\.(from|to)String$/.test(s.path)) segCtx.field = 'user.displayName';
+    }
+    // Rendered Jira fields contain HTML. Decode entities and inline runs for the
+    // model, then escape edits back into their original nodes before JSON quoting.
+    const html = !s.isKey && /(?:^|\.)renderedFields\./.test(s.path) && /<[a-z][^>]*>/i.test(s.value);
+    if (html && /data:image\//i.test(s.value)) ctx.issue({ level: 'info', code: 'image-not-checked', message: 'Images in rendered HTML were not checked.' });
+    const out = html ? rewriteHtml(s.value, { loc, record: s.record, rewrite }) : rewriteText(rewrite, s.value, loc, segCtx);
     // a replaced number is written as a string: a stand-in is no number
     if (out !== undefined) splices.push({ start: s.start, end: s.end, text: s.number ? JSON.stringify(out) : escapeJson(out, src.slice(s.start, s.end), asciiOnly) });
-  }, MULTI_EXTS.has(extOf(ctx.path)));
+  }, multi);
   return finishText(input, ctx, dec, splices);
 }
 
 const MULTI_EXTS = new Set(['jsonl', 'ndjson']);
 const JSON_EXTS = new Set(['json', 'jsonl', 'ndjson', 'geojson', 'har', 'ipynb', 'webmanifest']);
 
+// The streaming walker locates values but does not enforce commas, colons or number
+// syntax. Check the actual grammar without serialising numbers through JavaScript.
+function validateJson(text: string, multi: boolean) {
+  try {
+    if (!multi) JSON.parse(text);
+    else {
+      for (const line of text.matchAll(/[^\r\n]+/g)) if (line[0].trim()) JSON.parse(line[0]);
+    }
+  } catch {
+    throw new SkipFileError('invalid-json', 'The JSON is incomplete or malformed.');
+  }
+}
+
 export const jsonHandler: FormatHandler = {
   id: 'json',
   accepts: (name) => JSON_EXTS.has(extOf(name)),
   process: processJson,
-  verify: async (output): Promise<VerifyResult> => {
+  verify: async (output, ctx): Promise<VerifyResult> => {
     try {
-      scanJson(decodeBytes(output).text, () => {});
+      validateJson(decodeBytes(output).text, MULTI_EXTS.has(extOf(ctx.path ?? '')));
       return { ok: true, problems: [] };
     } catch (e) {
       return { ok: false, problems: [(e as Error).message] };

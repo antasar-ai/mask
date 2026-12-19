@@ -4,11 +4,25 @@ import { textFamilyHandlers } from '../formats/text-family.ts';
 import { MaskJob, type JobFile } from '../job.ts';
 import { Register } from '../register.ts';
 import { testLexicon } from '../testing.ts';
-import { classifyFullText, type NerModel } from './classify.ts';
+import { classifyFullText, FullTextRead, type NerModel } from './classify.ts';
 import { Scanner } from './scan.ts';
 import { parsePersonName } from './names.ts';
 
 describe('classify', () => {
+  it('maps names across a long document cut once and preserves the following cell', async () => {
+    const name = 'Anna Schmidt';
+    const reader = new FullTextRead({
+      id: 'exact',
+      detect: async (texts) => texts.map((text) => Array.from(text.matchAll(/Anna Schmidt/g), (m) => ({
+        label: 'person', score: 1, start: m.index, end: m.index + name.length,
+      }))),
+    });
+    reader.add(' '.repeat(99600) + name + ' '.repeat(384) + name + ' paid', 'log.txt');
+    reader.add(name, 'log.txt');
+    const found = await reader.finish();
+    expect(found.map((spans) => spans.map((s) => [s.start, s.end]))).toEqual([[[99600, 99612], [99996, 100008]], [[0, 12]]]);
+  });
+
   it('reads a sentence in an author field as no name, a name with a particle as one', () => {
     const lex = testLexicon();
     expect(parsePersonName('This is the Author', lex)).toBeUndefined();

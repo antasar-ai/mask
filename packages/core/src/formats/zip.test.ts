@@ -5,7 +5,7 @@ import { collectSegments, rewriteWith } from '../testing.ts';
 import { fromUtf8, utf8 } from './encoding.ts';
 import { textFamilyHandlers, textFallbackHandler } from './text-family.ts';
 import { readZip, ZIP_LIMITS, zipHandler } from './zip.ts';
-import { crc32 } from './zipio.ts';
+import { crc32, ZipOutput } from './zipio.ts';
 
 const latin1Text = (b: Uint8Array) => new TextDecoder('latin1').decode(b);
 import { SkipFileError } from '../types.ts';
@@ -108,7 +108,7 @@ describe('zip handler', () => {
   });
 
   it('leaves out entries no handler accepts or their handler refuses, and says so without their names', async () => {
-    const input = zipSync({ 'a.bin': new Uint8Array([0, 1, 2, 0, 5]), 'Max.rtf': utf8('{\\rtf1 Max}'), 'b.txt': utf8('Max') });
+    const input = zipSync({ 'a.bin': new Uint8Array([0, 1, 2, 0, 5]), 'Max.rtf': utf8('{\\rtf1 Max{\\pict 1234}}'), 'b.txt': utf8('Max') });
     const { output, issues } = await rewriteWith(zipHandler, input, { Max: 'Ben' }, 'a.zip', registry);
     expect(issues).toEqual([expect.objectContaining({ level: 'warn', code: 'entry-left-out', message: '2 files in the archive were left out: they cannot be checked' })]);
     expect(Object.keys(unzipSync(output))).toEqual(['b.txt']);
@@ -156,4 +156,34 @@ describe('zip handler', () => {
     expect(readZip(z).entries[0]!.usize / readZip(z).entries[0]!.csize).toBeGreaterThan(ZIP_LIMITS.maxRatio);
     expect(readZip(z).entries).toHaveLength(1);
   });
+});
+
+it('handles ./ prefixes and avoids overwriting duplicate paths on extraction', async () => {
+  const input = zipSync({ './Data/file.txt': utf8('first'), 'Data/FILE.txt': utf8('second') });
+  const { output } = await rewriteWith(zipHandler, input, {}, 'a.zip', registry);
+  expect(Object.keys(unzipSync(output))).toEqual(['Data/file.txt', 'Data/FILE (2).txt']);
+  await expect(rewriteWith(zipHandler, zipSync({ '../private.txt': utf8('x') }), {}, 'a.zip', registry)).rejects.toMatchObject({ reason: 'unsafe' });
+});
+
+it('blanks image attachments and omits recovery keys inside archives', async () => {
+  const reg = new HandlerRegistry(registry.handlers, true);
+  const input = zipSync({ 'private.png': utf8('private pixels'), 'key.antasar': utf8('secret'), 'doc.txt': utf8('hello') });
+  const { output, issues } = await rewriteWith(zipHandler, input, {}, 'a.zip', reg);
+  expect(issues.map((i) => i.code)).toEqual(['image-blanked', 'entry-left-out']);
+  const files = unzipSync(output);
+  expect(Object.keys(files)).toEqual(['private.png', 'doc.txt']);
+  expect([...files['private.png']!.slice(0, 4)]).toEqual([137, 80, 78, 71]);
+  expect(latin1Text(files['private.png']!)).not.toContain('private');
+});
+
+it('streams ZIP64 counts beyond the 16-bit entry limit', () => {
+  let end: DataView | undefined;
+  const zip = new ZipOutput((b) => {
+    if (b.length === 76) end = new DataView(b.buffer, b.byteOffset, b.length);
+  });
+  for (let i = 0; i < 65536; i++) zip.add(String(i), new Uint8Array());
+  zip.end();
+  expect(end?.getUint32(0, true)).toBe(0x06064b50);
+  expect(end?.getBigUint64(32, true)).toBe(65536n);
+  expect(end?.getUint32(56, true)).toBe(0x07064b50);
 });
