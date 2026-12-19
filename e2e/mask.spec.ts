@@ -149,8 +149,8 @@ test('mask a folder, check the copy, restore the real names', async ({ page, bas
   const shapes = (report as unknown as { leaks: { type: string }[] }).leaks.filter((l) => l.type !== 'person' && l.type !== 'org');
   if (shapes.length) console.log(JSON.stringify(shapes.slice(0, 10), null, 1));
   expect(report.summary.checkedFiles).toBeGreaterThan(20);
-  // without the model: every fixed shape and every own word goes, in every part of every file
-  for (const type of ['email', 'phone', 'iban', 'id', 'address', 'custom']) expect(report.byType[type]?.recall, type).toBe(1);
+  // without the model: every fixed shape and every own word goes, in every part of every file (streets are the model's call)
+  for (const type of ['email', 'phone', 'iban', 'id', 'custom']) expect(report.byType[type]?.recall, type).toBe(1);
 
   // restore: lines without numbers or addresses come back exactly
   const pairs: { before: string; after: string }[] = [];

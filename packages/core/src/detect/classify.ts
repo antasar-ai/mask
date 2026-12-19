@@ -7,8 +7,8 @@ import { inList, isParticle, parsePersonName } from './names.ts';
 import type { Lexicon } from '../lexicon.ts';
 import { ABBREVIATIONS } from '../mask-shapes.ts';
 import { FILE_NAMES, windowContext, type ModelMark, type Scanner } from './scan.ts';
-import { anyOf, STREET_WORDS } from './words.ts';
-import type { Context } from '../register.ts';
+import { anyOf, STREET_ALONE, STREET_WORDS } from './words.ts';
+import type { Context, NameToken } from '../register.ts';
 import { nameKey } from '../text/normalize.ts';
 
 /** email is read by the model evaluation only: addresses have a fixed shape, the patterns find them. */
@@ -187,7 +187,7 @@ function modelName(surface: string, scanner: Scanner) {
 /** "Anna Müllers Bericht", "Stocks Team": a genitive s on a known surname is no other person (Peters stays). */
 function surname(w: string, scanner: Scanner): string {
   const known = (x: string) => scanner.lex.isSurname(x) || scanner.reg.last.has(nameKey(x));
-  return /[^s]s$/.test(w) && !known(w) && known(w.slice(0, -1)) ? w.slice(0, -1) : w;
+  return /[^s]s$/i.test(w) && !known(w) && known(w.slice(0, -1)) ? w.slice(0, -1) : w;
 }
 
 // a degree the model reads as part of a name: Dipl.-Ing. Weber
@@ -268,8 +268,10 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
   if (!texts.length) return;
   // started: the read that has had every kept text since the scan began (MaskJob.readWhileScanning)
   const results = started ? await started.finish(onProgress) : await detectInFiles(model, texts, onProgress);
+  // the first-name and surname cells of one row, by file and row: one person
+  const rows = new Map<string, Partial<Record<'first' | 'last', NameToken>>>();
   for (let i = 0; i < texts.length; i++) {
-    const { text, path, kind, key, at, repeats = 1 } = texts[i]!;
+    const { text, path, kind, key, at, repeats = 1, record } = texts[i]!;
     const ctx = (a: number): Context => windowContext(text, a, path, kind);
     const spans = joinSoft(text, results[i] ?? [], threshold);
     const marks: ModelMark[] = [];
@@ -281,9 +283,16 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
       const value = text.slice(at).trim();
       if (/^\p{L}[\p{L}\p{M}'’-]{1,59}$/u.test(value) && !/^(?:none|null|unknown|unbekannt|missing|redacted|test|n\/a)$/i.test(value)) {
         const start = text.indexOf(value, at);
-        if (scanner.reg.addToken(value, role, 'field', 1, ctx(start))) {
+        const tok = scanner.reg.addToken(value, role, 'field', 1, ctx(start));
+        if (tok) {
           for (let r = 1; r < repeats; r++) scanner.reg.addToken(value, role, 'field', 1, ctx(start));
           marks.push({ start: start - at, end: start - at + value.length, label: 'person' });
+          if (record) {
+            const row = rows.get(`${path}\u0001${record}`) ?? {};
+            row[role] = tok;
+            rows.set(`${path}\u0001${record}`, row);
+            if (row.first && row.last) scanner.reg.pair(row.first, row.last, row.last.text, ctx(start));
+          }
         }
       }
     }
@@ -347,11 +356,16 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
   await recheckNames(scanner, model, threshold);
 }
 
+/** At most this many mentions of one name are read again, and this many in all: a surname that is also a common
+ * word (Post, Grund, Rolle) in a large folder would otherwise keep the model busy for minutes. */
+const RECHECK_PER_NAME = 200;
+const RECHECK_MAX = 5000;
+
 /**
  * A long document can drown out the context of an isolated mention. Give the
- * same model the local line on its own, retaining the field label for cells.
- * Only revisit a word that is also a confirmed name. Never add new people,
- * promote an unrelated prediction or supply a suggested answer to the model.
+ * same model the sentence around it on its own (the line where there is no sentence), retaining the field label
+ * for cells. Only revisit a word that is also a confirmed name, and only the model's decided person counts.
+ * Never add new people, promote an unrelated prediction or supply a suggested answer to the model.
  */
 async function recheckNames(scanner: Scanner, model: NerModel, threshold: number) {
   const { first, last } = scanner.reg;
@@ -377,7 +391,7 @@ async function recheckNames(scanner: Scanner, model: NerModel, threshold: number
     for (const hits of pending.values()) {
       const predictions = results[i++]!;
       for (const { scope, key, start, end, local, month } of hits) {
-        const person = predictions.some((s) => s.label === 'person' && s.score >= threshold && s.start <= local && s.end >= local + end - start);
+        const person = predictions.some((s) => !s.soft && s.label === 'person' && s.score >= threshold && s.start <= local && s.end >= local + end - start);
         if (!person) {
           if (month) {
             // A nearby full name can bias a deadline in a different sentence.
@@ -399,7 +413,10 @@ async function recheckNames(scanner: Scanner, model: NerModel, threshold: number
     pending.clear();
   };
 
+  const perName = new Map<string, number>();
+  let total = 0;
   for (const { text, path, kind, key, at } of scanner.texts) {
+    if (total >= RECHECK_MAX) break;
     const scope = kind === 'file-name' ? FILE_NAMES : path;
     const marks = scanner.marks.get(scope)?.get(key);
     for (const word of text.matchAll(/[\p{L}\p{M}]+/gu)) {
@@ -416,20 +433,18 @@ async function recheckNames(scanner: Scanner, model: NerModel, threshold: number
       const right = text.slice(word.index + word[0].length, word.index + word[0].length + 120).split('\n')[0]!;
       // An isolated word has less information than the original model call.
       if (!/\p{L}/u.test(left + right) || (at && text.slice(at).trim() === word[0])) continue;
+      const seen = perName.get(canonical) ?? 0;
+      if (seen >= RECHECK_PER_NAME || total >= RECHECK_MAX) continue;
+      perName.set(canonical, seen + 1);
+      total++;
       const spelling = canonical.length === word[0].length ? canonical : word[0];
       const line = left + spelling + right;
       const sentence = sentences?.segment(line).containing(left.length);
-      const views = [{ segment: line, index: 0 }];
-      if (sentence && sentence.segment.trim().length > spelling.length + 1) {
-        if (month) views[0] = sentence;
-        else if (sentence.segment.trim() !== line.trim()) views.push(sentence);
-      }
-      for (const { segment, index } of views) {
-        let hits = pending.get(segment);
-        if (!hits) pending.set(segment, (hits = []));
-        hits.push({ scope, key, start, end, local: left.length - index, month });
-        if (++count === 512) await flush();
-      }
+      const { segment, index } = sentence && sentence.segment.trim().length > spelling.length + 1 ? sentence : { segment: line, index: 0 };
+      let hits = pending.get(segment);
+      if (!hits) pending.set(segment, (hits = []));
+      hits.push({ scope, key, start, end, local: left.length - index, month });
+      if (++count === 512) await flush();
     }
   }
   await flush();
@@ -453,7 +468,7 @@ function joinSoft(text: string, spans: NerSpan[], threshold: number): NerSpan[] 
   return out;
 }
 
-const STREET_END = new RegExp(`${anyOf([...STREET_WORDS, 'street', 'road', 'avenue', 'lane', 'drive', 'way'])}$`, 'i');
+const STREET_END = new RegExp(`(?:${anyOf([...STREET_WORDS, 'street', 'road', 'avenue', 'lane', 'drive', 'way'])}|\\s${anyOf(STREET_ALONE)})$`, 'i');
 
 /**
  * A company the model names. Whether it is one, the model decided: every word of it gets a stand-in, but the legal
@@ -463,10 +478,8 @@ function addModelOrg(scanner: Scanner, surface: string, ctx: Context, score: num
   const lex = scanner.lex;
   // "Anthropic's team": the company is Anthropic
   surface = surface.replace(/['’]s(?=[^\p{L}\p{N}]*$)/u, '');
-  // the legal form at the end, also of several words: UG (haftungsbeschränkt), GmbH & Co. KG
-  let legal: string | undefined;
-  for (const m of surface.matchAll(lex.legalFormRe)) if (m.index > 0 && !/[\p{L}\p{N}]/u.test(surface.slice(m.index + m[0].length))) legal = m[0];
-  const words = (legal ? surface.slice(0, surface.lastIndexOf(legal)) : surface).split(/\s+/).map((w) => w.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '')).filter(Boolean);
+  const legal = lex.legalFormAtEnd(surface);
+  const words = lex.withoutLegalForm(surface).split(/\s+/).map((w) => w.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '')).filter(Boolean);
   const distinctive = words.filter((w) => !lex.isNeverMask(w) && !lex.isLegalForm(w));
   if (distinctive.length) scanner.reg.addOrg(surface, distinctive, legal, 'model', score, ctx);
 }

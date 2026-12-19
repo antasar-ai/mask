@@ -2,7 +2,7 @@
 
 import { cueValue, jiraParts, nameFieldRole, readField, trackerIdField } from './detect/fields.ts';
 import { isParticle } from './detect/names.ts';
-import { findPatterns, RESERVED_DOMAIN, SHARE_LINK, splitEmail } from './detect/patterns.ts';
+import { domainLabels, findPatterns, RESERVED_DOMAIN, SHARE_LINK, splitEmail } from './detect/patterns.ts';
 import { FILE_NAMES, fileNameText, MESSAGE_ID, monthsInDates, spanKey, type Marks, type ModelMark } from './detect/scan.ts';
 import type { Lexicon } from './lexicon.ts';
 import { PLACEHOLDER_GROUP, type LiteralType, type NameToken, type PairEntry, type Register } from './register.ts';
@@ -18,6 +18,8 @@ export interface MaskOptions {
   style: 'realistic' | 'placeholder';
   /** Words the user wants masked everywhere (project codenames). */
   customWords: string[];
+  /** Words, people and companies the user keeps as they are ("Nordic Solutions GmbH", "Max Müller"). */
+  neverMask?: string[];
   /** Wrap stand-ins in running text and table cells: [[Jonas Becker]], [[Person_001]], [[phone]]. */
   mark?: boolean;
 }
@@ -70,6 +72,8 @@ export class Masker {
   readonly initialsMap = new Map<string, string>();
   private matcher: Matcher<Rep>;
   readonly protector: Matcher<string>;
+  /** The company labels of registered domains (helix of helix.de): a hit on one may be a host name. */
+  private readonly hostLabels = new Set<string>();
   private placeholderOf = new Map<string, string>(); // token key → Person_001
   private seed: number;
   private leakCache?: Matcher<string>;
@@ -98,7 +102,9 @@ export class Masker {
     }
     // what is never masked: phrases of the lists, and the people the user kept, whole ("Anna Schmidt" of a kept Anna Schmidt)
     const keptPeople = [...this.reg.pairs.values()].filter((p) => p.decision === 'keep').flatMap((p) => spellings(`${p.first} ${p.lastFull}`).concat(spellings(`${p.lastFull}, ${p.first}`)));
-    this.protector = new Matcher([...this.lex.neverPhrases, ...keptPeople].map((t) => ({ text: t, caseSensitive: false, value: t })));
+    // the user's own never-mask terms, a company also without its legal form: "Nordic Solutions" of Nordic Solutions GmbH
+    const kept = (opts.neverMask ?? []).flatMap((t) => [t.trim(), this.lex.withoutLegalForm(t)]).filter(Boolean);
+    this.protector = new Matcher([...this.lex.neverPhrases, ...keptPeople, ...kept].map((t) => ({ text: t, caseSensitive: false, value: t })));
   }
 
   /** What the raw sweep searches for in written files: built once per masker, so it follows decisions and groups. */
@@ -113,10 +119,16 @@ export class Masker {
     for (const k of this.customMap.keys()) out.push(...spellings(this.opts.customWords.find((w) => nameKey(w) === k)!));
     for (const lit of this.reg.literals.values()) {
       if (lit.decision === 'keep') continue;
-      if (lit.type === 'address' && lit.street && this.opts.groups.address && this.streetMap.has(nameKey(streetBase(lit.street)))) out.push(...streetVariants(streetBase(lit.street)));
+      if (lit.type === 'address' && lit.street && this.opts.groups.address && this.streetMap.has(nameKey(streetBase(lit.street)))) out.push(...this.streetForms(lit.text, lit.street));
       if (lit.type === 'email' && this.email(lit.text) !== lit.text) out.push(lit.text);
     }
     return out;
+  }
+
+  /** How a street is searched: every spelling of its name; a name that is also a word (Markt, Ring) only with its number. */
+  private streetForms(text: string, street: string): string[] {
+    const base = streetBase(street);
+    return this.lex.isOrdinary(base) ? [text] : streetVariants(base);
   }
 
   // ---- substitutes ------------------------------------------------------------------------------------------
@@ -206,6 +218,7 @@ export class Masker {
       const activeLast = new Map(lasts.map((t) => [t.key, t]));
       const ini = (f: string, l: string) => `${f.charAt(0)}${l.charAt(0)}`.toUpperCase();
       for (const p of [...this.reg.pairs.values()].sort((a, b) => b.mentions - a.mentions || nameKey(a.first + a.last).localeCompare(nameKey(b.first + b.last)))) {
+        if (p.decision === 'keep') continue;
         const ft = activeFirst.get(nameKey(p.first));
         const lt = activeLast.get(nameKey(surnameHead(p.lastFull)));
         if (!ft || !lt) continue;
@@ -258,6 +271,7 @@ export class Masker {
       const sure = (t: { confidence: number } | undefined) => !!t && t.confidence >= 0.9;
       const fromPairs = new Map<string, string>();
       for (const p of [...this.reg.pairs.values()].sort((a, b) => b.mentions - a.mentions)) {
+        if (p.decision === 'keep') continue;
         const ini = this.initialsOf(p);
         const f = this.firstMap.get(nameKey(p.first));
         const l = this.lastMap.get(nameKey(surnameHead(p.lastFull)));
@@ -351,13 +365,16 @@ export class Masker {
       }
       // before the names: initials the model marked as a person (SS, JS) stay initials, not a surname of two letters
       for (const [ini, to] of this.initialsMap) out.push({ text: ini, caseSensitive: true, value: { kind: 'initials', to, ambiguous: false, strict: ABBREVIATIONS.has(ini) } });
+      // Peters is a surname of its own, not Peter's genitive, where the job has both
+      const names = new Set([...this.firstMap.keys(), ...this.lastMap.keys()]);
+      const withGenitives = (forms: string[]) => withGenitive(forms).filter((f, i) => i < forms.length || !names.has(nameKey(f)));
       for (const t of this.reg.activeTokens('first')) {
         const to = this.firstMap.get(t.key);
         if (!to || to === t.text) continue;
         // Wolf alone is the surname of Sabine Wolf when the job names it more often as a surname than as a first name
         const asLast = this.reg.last.get(t.key);
         if (asLast && asLast.decision !== 'keep' && asLast.mentions > t.mentions && this.lastMap.has(t.key)) continue;
-        add(withGenitive(this.spellingsOf('first', t.text)), { kind: 'first', to, ambiguous: t.ambiguous || t.local, confirmed: !!t.confirmed });
+        add(withGenitives(this.spellingsOf('first', t.text)), { kind: 'first', to, ambiguous: t.ambiguous || t.local, confirmed: !!t.confirmed });
       }
       // a company written exactly so wins over a derived spelling of a surname: Kahler IT AG and Anselm Kähler
       const orgWords = g.org ? new Set(this.reg.activeOrgs().flatMap((o) => o.distinctive.map((d) => d.toLowerCase()))) : new Set<string>();
@@ -366,7 +383,7 @@ export class Masker {
         if (!to) continue;
         const own = t.text.toLowerCase();
         const forms = this.spellingsOf('last', t.text).filter((sp) => sp.toLowerCase() === own || !orgWords.has(sp.toLowerCase()));
-        add(withGenitive(forms), { kind: 'last', to, ambiguous: t.ambiguous || t.local, confirmed: !!t.confirmed });
+        add(withGenitives(forms), { kind: 'last', to, ambiguous: t.ambiguous || t.local, confirmed: !!t.confirmed });
       }
       for (const whole of this.reg.phrases.values()) {
         // the particles go with the name: van den Berg → Moorbach
@@ -403,14 +420,15 @@ export class Masker {
         for (const d of org.distinctive) {
           const to = this.orgMap.get(nameKey(d));
           if (!to) continue;
-          // a frequent word, a place or two letters (Plateau, Pfalz, XY) alone is replaced where the model marked it:
-          // "mit Plateau", "(Plateau)" are the company, "das Plateau" is not; a rare one (Zeta) everywhere
-          const common = d.length < 3 || ((this.lex.isCommonWord(d) || this.lex.isCity(d)) && !this.lex.isLexiconName(d));
+          // a word, a place, an industry or two letters (Post, Pfalz, Systemhaus, XY) alone is replaced where the model
+          // marked it: "mit Plateau", "(Plateau)" are the company, "das Plateau" is not; a rare one (Zeta) everywhere
+          const common = d.length < 3 || this.lex.isPlainOrgWord(d);
           add(common ? [d] : spellings(d), { kind: 'org', to, ambiguous: common });
         }
         for (const dom of org.domains) {
-          const label = dom.split('.').slice(0, -1).join('.');
-          const parts = label.split('.').pop()!;
+          const parts = domainLabels(dom).at(-1);
+          if (!parts) continue;
+          this.hostLabels.add(parts.toLowerCase());
           const subLabel = parts
             .split('-')
             .map((p) => (this.orgMap.get(nameKey(p)) ?? p).toLowerCase())
@@ -430,7 +448,8 @@ export class Masker {
         const base = streetBase(lit.street);
         const to = this.streetMap.get(nameKey(base));
         if (!to) continue;
-        add(streetVariants(base), { kind: 'street', to, ambiguous: false });
+        // Markt 5 → Lindenhof 5: a street named like a word is replaced with its number, which stays
+        add(this.streetForms(lit.text, lit.street), { kind: 'street', to: this.lex.isOrdinary(base) ? lit.text.replace(lit.street, to) : to, ambiguous: false });
       }
     }
     return out;
@@ -548,7 +567,8 @@ export class Masker {
         const to = this.email(h.text);
         if (to !== h.text) fixed.push({ start: h.start, end: h.end, text: to, group: 'person' });
       } else if (h.type === 'phone' && g.person) fixed.push({ start: h.start, end: h.end, text: '[phone]', group: 'person' });
-      else if ((h.type === 'iban' || h.type === 'id' || h.type === 'secret') && g.ids) fixed.push({ start: h.start, end: h.end, text: `[${h.type}]`, group: 'ids' });
+      // "Passwort: KeePass" names where the password is, not the password
+      else if ((h.type === 'iban' || h.type === 'id' || (h.type === 'secret' && !this.lex.isPlainText(h.text))) && g.ids) fixed.push({ start: h.start, end: h.end, text: `[${h.type}]`, group: 'ids' });
     }
     // [[person4711@maldorin.example]], [[phone]]: marked like the names around them
     if (mark) for (const f of fixed) if (!f.text.startsWith('https://')) f.text = markText(text, f.start, f.end, f.text);
@@ -616,10 +636,11 @@ export class Masker {
         tail = /^['’]\s+\p{Ll}/u.test(text.slice(end, end + 4)) ? "'s" : 's';
         end += 1;
       }
-      // a host name is marked whole, [[altrion-it.de]]; a link (https://altrion-it.de/login, www.altrion-it.de)
-      // stays unmarked, so it still works
-      const tld = rep.kind === 'domain' ? /^\.\p{L}{2,24}(?![\p{L}\p{N}-]|[./:]\S)/u.exec(text.slice(h.end))?.[0] : undefined;
-      const inLink = rep.kind === 'domain' && (/[/.@:]/.test(text[h.start - 1] ?? '') || /^[/:]/.test(text.slice(h.end, h.end + 1)) || (!tld && /^\.\p{L}/u.test(text.slice(h.end, h.end + 2))));
+      // a host name is marked whole, [[altrion-it.de]], [[corvana.co.uk]]; a link (https://altrion-it.de/login,
+      // www.altrion-it.de) stays unmarked, so it still works. A one-word company (Helix GmbH, helix.de) is found as the company.
+      const host = rep.kind === 'domain' || (rep.kind === 'org' && found === found.toLowerCase() && this.hostLabels.has(found));
+      const tld = host ? /^(?:\.(?:co|com|org|net|gv|ac))?\.\p{L}{2,24}(?![\p{L}\p{N}-]|[./:]\S)/u.exec(text.slice(h.end))?.[0] : undefined;
+      const inLink = host && (/[/.@:]/.test(text[h.start - 1] ?? '') || /^[/:]/.test(text.slice(h.end, h.end + 1)) || (!tld && /^\.\p{L}/u.test(text.slice(h.end, h.end + 2))));
       // already marked (a masked file masked again): no second pair of brackets
       const marked = mark && MARKED_KINDS.has(rep.kind) && !inLink && !(text.startsWith('[[', h.start - 2) && text.startsWith(']]', h.end + (tld?.length ?? 0)));
       const group = rep.kind === 'literal' ? (LITERAL_GROUP[rep.to.slice(1, -1) as LiteralType] ?? 'ids') : GROUP_OF[rep.kind];
@@ -692,8 +713,9 @@ export class Masker {
     const clean = found.replace(/[­​]/g, '');
     if ((rep.kind === 'first' || rep.kind === 'last') && /s$/i.test(clean) && !/s$/i.test(rep.to) && clean.length > 2) {
       const base = clean.slice(0, -1);
-      // Heß takes an apostrophe: Müllers → Heß', not Heßs
-      if (this.firstMap.has(nameKey(base)) || this.lastMap.has(nameKey(base))) return { core: matchCase(rep.to, base), tail: SIBILANT.test(rep.to) ? "'" : clean.slice(-1) };
+      // Heß takes an apostrophe: Müllers → Heß', not Heßs. Peters is a surname of its own, also next to a Peter.
+      const names = rep.kind === 'first' ? this.firstMap : this.lastMap;
+      if (names.has(nameKey(base)) && !names.has(nameKey(clean))) return { core: matchCase(rep.to, base), tail: SIBILANT.test(rep.to) ? "'" : clean.slice(-1) };
     }
     return { core: matchCase(rep.to, clean), tail: '' };
   }
@@ -867,10 +889,9 @@ export class Masker {
     let newDomain = domain;
     if (this.lex.isFreemail(domain)) newDomain = 'mail.example';
     else if (g.org) {
-      const labels = domain.split('.');
-      const tld = labels.length > 2 && /^(co|com|org|net|gv|ac)$/.test(labels[labels.length - 2]!) ? 2 : 1;
-      const name = labels.length - tld - 1;
-      const keep = labels.slice(0, -tld).map((label, i) => {
+      const labels = domainLabels(domain);
+      const name = labels.length - 1;
+      const keep = labels.map((label, i) => {
         // helix-logistik, wolf-it: companies and people the text names get their stand-ins
         const to = label
           .split('-')
@@ -934,7 +955,7 @@ export class Masker {
       for (const p of this.reg.pairs.values()) {
         const f = this.firstMap.get(nameKey(p.first));
         const l = this.lastMap.get(nameKey(p.last));
-        if (!f || !l) continue;
+        if (!f || !l || p.decision === 'keep') continue;
         const sub = this.subSurname(p.lastFull) ?? l;
         // the spelling the tokens settled on: Müller, not the Mueller of the mail address the pair was first seen in
         const first = this.reg.first.get(nameKey(p.first))?.text ?? p.first;
@@ -961,10 +982,11 @@ export class Masker {
       for (const [k, s] of this.lastMap) if (!seen.has(s)) out.push({ type: 'last', original: this.reg.last.get(k)!.text, substitute: s });
       for (const [k, s] of this.firstMap) if (!seen.has(s)) out.push({ type: 'first', original: this.reg.first.get(k)!.text, substitute: s });
     }
+    // [[Org_001]] stands for the whole name, Helix Logistik GmbH; a realistic stand-in for one word of it
     const orgSubs = new Set<string>();
     for (const org of this.reg.activeOrgs()) for (const d of org.distinctive) {
       const s = this.orgMap.get(nameKey(d));
-      if (s && !orgSubs.has(s)) (orgSubs.add(s), out.push({ type: 'org', original: d, substitute: s }));
+      if (s && !orgSubs.has(s)) (orgSubs.add(s), out.push({ type: 'org', original: this.opts.style === 'placeholder' ? org.name : d, substitute: s }));
     }
     const streetSubs = new Set<string>();
     for (const lit of this.reg.literals.values()) {

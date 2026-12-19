@@ -1,17 +1,17 @@
 // Pass 1: every segment goes through the fixed patterns, and its text, with its label, goes to the model.
 // Rules here only find what has a fixed shape: email addresses (and the name in them), phone numbers, IBANs, IDs,
-// values under an ID, phone, birth-date or IBAN header, @handles and tracker mentions, streets with a house number.
-// Whether a word is a person or a company, the model decides (classify.ts).
+// values under an ID, phone, birth-date or IBAN header, @handles and tracker mentions.
+// Whether a word is a person, a company or a street, the model decides (classify.ts).
 
 import type { Lexicon } from '../lexicon.ts';
 import type { Context, LiteralType, Register, Source } from '../register.ts';
 import { SOURCE_CONFIDENCE } from '../register.ts';
 import { own } from '../text/normalize.ts';
 import type { Segment, SegmentKind } from '../types.ts';
-import { cueValue, type CueType, jiraParts, readField, trackerIdField } from './fields.ts';
+import { cueValue, type CueType, jiraParts, nameFieldRole, readField, trackerIdField } from './fields.ts';
 import { parsePersonName, parseUsername, splitCamel } from './names.ts';
-import { findPatterns, JIRA_MENTION_RE, RESERVED_DOMAIN, SHARE_LINK, splitEmail } from './patterns.ts';
-import { anyOf, capitalise, FEMALE_TITLES, MALE_TITLES, STREET_ALONE, STREET_PREPOSITIONS, STREET_WORDS } from './words.ts';
+import { domainLabels, findPatterns, JIRA_MENTION_RE, RESERVED_DOMAIN, SHARE_LINK, splitEmail } from './patterns.ts';
+import { anyOf, FEMALE_TITLES, MALE_TITLES } from './words.ts';
 
 const CAP = String.raw`\p{Lu}[\p{L}\p{M}'’]*[\p{L}\p{M}]`;
 // Herr Weber, Frau Dr. Lang: the title tells the stand-in's gender, nothing more
@@ -39,22 +39,6 @@ export function monthsInDates(text: string): Set<number> {
   }
   return out;
 }
-
-// every street ends in a house number: 12, 3a, 12-14
-const HOUSE = String.raw`\d{1,4}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,4}[a-zA-Z]?)?`;
-const PREPOSITION = anyOf(STREET_PREPOSITIONS, { sep: ' ' });
-// Hauptstraße 5, Konrad-Adenauer-Straße 1
-const STREET_RE = new RegExp(String.raw`(?<![\p{L}\p{M}])(\p{Lu}[\p{L}\p{M}.-]*(?:${anyOf(STREET_WORDS)}|-${anyOf(STREET_WORDS.map(capitalise))}))\s+(${HOUSE})(?![\p{L}\p{N}])`, 'gu');
-// Würzburger Ufer 15, Lange Straße 3, Alte Landstraße 12; Swiss and Austrian: Rossauer Lände 3, Lerchenfelder Gürtel 9
-const STREET2_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])(\p{Lu}[\p{L}\p{M}]+(?:er|e|es)\s+${anyOf([...STREET_WORDS, ...STREET_ALONE].map(capitalise))})\s+(${HOUSE})(?![\p{L}\p{N}])`,
-  'gu',
-);
-// Am Graben 16, In der Au 3a, Alte Gasse 3: a street whatever the noun, when a postcode and town follow
-const STREET3_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{M}])((?:${PREPOSITION}|Alte|Alter|Neue|Neuer)\s+\p{Lu}[\p{L}\p{M}-]+)\s+(\d{1,4}\s?[a-zA-Z]?)(?=,?\s+\d{5}\s+\p{Lu})`,
-  'gu',
-);
 
 /** Mail headers that hold ids, not text: <CAH7…@mail.gmail.com>, <f_mxstmkwl1>. */
 export const MESSAGE_ID = /^(?:message-id|in-reply-to|references|resent-message-id|original-message-id|content-id)$/i;
@@ -116,6 +100,8 @@ export interface ModelText {
   key: string;
   at: number;
   repeats?: number;
+  /** The row of a first-name or surname cell: the two cells of one row are one person (classify.ts). */
+  record?: string;
 }
 
 /** Only explicit diagnostic runs should limit text coverage. The app batches instead. */
@@ -246,18 +232,17 @@ export class Scanner<R extends RegisterSink = Register> {
     }
     if (kind === 'json-key' || !/\p{L}/u.test(text)) return;
     this.handles(text, ctxAt);
-    this.streets(text, path);
     if (GENDER_HINT.test(text)) for (const m of text.matchAll(GENDER_RE)) this.reg.hintGender(m[2]!, MALE_TITLES.includes(m[1]!) ? 'm' : 'f');
     // a Message-ID or Content-ID is a mail program's id, which the masker replaces whole or leaves (Masker.rewrite):
     // read alone, "f_mxstmkwl1" can look like a name to the model, and its mark would hold the file for nothing
     if (field && MESSAGE_ID.test(field)) return;
-    this.keepText(text, path, kind, field);
+    this.keepText(text, path, kind, field, nameFieldRole(field) && seg.ctx.record);
   }
 
   /** Text for the model, up to the budget. */
-  private keepText(raw: string, path: string, kind: SegmentKind, field?: string) {
+  private keepText(raw: string, path: string, kind: SegmentKind, field?: string, record?: string) {
     const { text, at } = modelText(raw, kind, field);
-    this.keep({ text, kind, key: spanKey(raw, kind, field), at }, path);
+    this.keep({ text, kind, key: spanKey(raw, kind, field), at, ...(record ? { record } : {}) }, path);
   }
 
   private keep(t: Omit<ModelText, 'path'>, path: string) {
@@ -267,7 +252,8 @@ export class Scanner<R extends RegisterSink = Register> {
     }
     if (this.texts.at(-1)?.path !== path) this.repeated.clear();
     const prior = this.repeated.get(t.key);
-    if (prior && prior.text === t.text) {
+    // a name cell of another row is another person's half: kept, so its row can be linked
+    if (prior && prior.text === t.text && prior.record === t.record) {
       prior.repeats = (prior.repeats ?? 1) + (t.repeats ?? 1);
       return;
     }
@@ -342,9 +328,7 @@ export class Scanner<R extends RegisterSink = Register> {
   }
 
   domain(domain: string, ctx: Context) {
-    const labels = domain.split('.');
-    const core = labels.length > 2 && /^(co|com|org|net|gv|ac)$/.test(labels[labels.length - 2]!) ? labels.slice(0, -2) : labels.slice(0, -1);
-    const main = core[core.length - 1];
+    const main = domainLabels(domain).at(-1);
     if (!main || main.length < 3) return;
     const parts = main.split('-').filter(Boolean);
     const distinctive = parts.filter((p) => !this.lex.isIndustryWord(p) && !this.lex.isOrdinary(p) && p.length >= 3);
@@ -377,14 +361,6 @@ export class Scanner<R extends RegisterSink = Register> {
     }
   }
 
-  /** Streets with a house number; every street pattern ends in one. */
-  private streets(text: string, path: string) {
-    if (!/\d/.test(text)) return;
-    const reg = this.reg;
-    for (const m of text.matchAll(STREET2_RE)) reg.addLiteral('address', m[0], path, m[1]!);
-    for (const m of text.matchAll(STREET3_RE)) reg.addLiteral('address', `${m[1]} ${m[2]}`, path, m[1]!);
-    for (const m of text.matchAll(STREET_RE)) reg.addLiteral('address', m[0], path, m[1]!);
-  }
 }
 
 /**

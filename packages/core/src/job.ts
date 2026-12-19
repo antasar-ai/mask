@@ -269,7 +269,8 @@ export class MaskJob {
 
   /**
    * A name the scan missed, added in the review: a person when it reads as one ("Rinaldi", "Ana Rinaldi"),
-   * otherwise a word to mask everywhere. Returns what it became.
+   * otherwise a word to mask everywhere. Returns what it became. A single name the user typed is masked wherever it
+   * stands, also where it is a word too (Koch): the user asked for it, as the count in the review shows.
    */
   addName(text: string): 'person' | 'word' | undefined {
     const t = text.trim();
@@ -281,10 +282,14 @@ export class MaskJob {
       const pair = p.first && p.last && this.reg.pairs.get(`${nameKey(p.first)}|${nameKey(p.last.split(/[\s-]+/).pop()!)}`);
       if (pair) pair.decision = 'mask';
       let found = false;
+      const single = !(p.first && p.last);
       for (const [map, part] of [[this.reg.first, p.first], [this.reg.last, p.last]] as const) {
         for (const w of part?.split(/[\s-]+/) ?? []) {
           const tok = map.get(nameKey(w));
-          if (tok) (tok.decision = 'mask'), (tok.answered = true), (found = true);
+          if (!tok) continue;
+          tok.decision = 'mask';
+          tok.answered = found = true;
+          if (single) tok.ambiguous = tok.local = false;
         }
       }
       // a word the lists protect (Lenkungskreis, a city) gives no name token: what the person typed still wins
@@ -296,7 +301,7 @@ export class MaskJob {
 
   getMasker(): Masker {
     if (!this.masker) {
-      const opts: MaskOptions = { groups: this.options.groups, style: this.options.style, customWords: this.options.customWords, mark: this.options.markStandIns };
+      const opts: MaskOptions = { groups: this.options.groups, style: this.options.style, customWords: this.options.customWords, neverMask: this.options.neverMask, mark: this.options.markStandIns };
       this.masker = new Masker(this.reg, opts, this.seed, this.options.previous, this.scanner.marks);
     }
     return this.masker;

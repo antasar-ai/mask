@@ -11,6 +11,7 @@ import {
   textFallbackHandler,
   textFamilyHandlers,
   utf8,
+  type Edit,
   type NerModel,
   type NerSpan,
 } from '@antasar/mask-core';
@@ -103,14 +104,14 @@ for (const lang of langs) {
 
   // 2. the whole chain: one job over all examples, each example one file
   const job = new MaskJob(lex, new HandlerRegistry([...textFamilyHandlers, textFallbackHandler]), { threshold });
-  for (const e of examples) {
+  const fileOf = (e: Example) => {
     const b = utf8(e.text);
-    await job.scanFile({ path: `${e.id}.txt`, size: b.length, read: async () => b });
-  }
+    return { path: `${e.id}.txt`, size: b.length, read: async () => b };
+  };
+  for (const e of examples) await job.scanFile(fileOf(e));
   const t1 = performance.now();
   await job.classify(model);
   const classifyMs = performance.now() - t1;
-  const masker = job.getMasker();
   const byLabel: Record<string, { gold: number; masked: number }> = {};
   let initials = 0;
   let initialsMasked = 0;
@@ -119,7 +120,15 @@ for (const lang of langs) {
   const misses: string[] = [];
   const falses: string[] = [];
   for (const e of examples) {
-    const ed = masker.edits(e.text);
+    // as the file is written: segment by segment, with the model's marks of that file
+    const ed: Edit[] = [];
+    let at = 0;
+    for (const seg of (await job.preview(fileOf(e), Infinity)).segments) {
+      const start = e.text.indexOf(seg.text, at);
+      if (start < 0) continue;
+      for (const x of seg.edits) ed.push({ ...x, start: x.start + start, end: x.end + start });
+      at = start + seg.text.length;
+    }
     edits += ed.length;
     for (const x of ed) {
       if (!e.spans.some((g) => overlaps(g, x))) {

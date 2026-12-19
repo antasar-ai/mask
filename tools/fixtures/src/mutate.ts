@@ -1041,12 +1041,15 @@ export function quickMutants(all: Mutant[]): Mutant[] {
 const SILENT: NerModel = { id: 'silent', detect: async (texts) => texts.map(() => []) };
 
 /**
- * A fake model that labels exactly the planted people's names, as one span per name, and the planted companies with
- * the words up to their legal form (Helix Logistik GmbH), never inside an email or a host name.
+ * A fake model that labels exactly the planted people's names, as one span per name, the planted companies with
+ * the words up to their legal form (Helix Logistik GmbH), never inside an email or a host name, and the planted
+ * streets with their number and postcode (Hauptstraße 12, 80331), as the model marks an address.
  */
 function oracle(people: Person[], keep: string[]): NerModel {
   const words = [...new Set(people.flatMap((p) => [p.first, ...surnameWords(p.last)]))].filter((w) => w.length > 1);
   const orgs = LITERALS.filter((l) => l.kind === 'org').map((l) => l.value);
+  const streets = LITERALS.filter((l) => l.kind === 'street').map((l) => l.value);
+  const streetRe = new RegExp(`(?<![\\p{L}])(?:${streets.join('|')})[ \\t]+\\d{1,4}[a-z]?(?:,[ \\t]*\\d{5})?`, 'gu');
   const orgRe = new RegExp(`(?<![\\p{L}\\p{N}@.-])(?:${orgs.join('|')})(?:(?:[ \\t]+\\p{Lu}[\\p{L}&]*){0,2}[ \\t]+(?:GmbH|AG|SE|KG))?(?![\\p{L}\\p{N}]|[.-][\\p{L}\\p{N}])`, 'gu');
   const re = new RegExp(`(?<![\\p{L}\\p{N}@._])(?:${words.map(variantSource).join('|')})(?:s|'s|’s)?(?![\\p{L}\\p{N}@]|[._][\\p{L}\\p{N}])`, 'giu');
   // one name runs on along its line, as the model reads it: never across a line break or into the next cell
@@ -1065,6 +1068,7 @@ function oracle(people: Person[], keep: string[]): NerModel {
           }
         }
         for (const m of t.matchAll(orgRe)) spans.push({ start: m.index, end: m.index + m[0].length, label: 'org', score: 0.95 });
+        for (const m of t.matchAll(streetRe)) spans.push({ start: m.index, end: m.index + m[0].length, label: 'address', score: 0.95 });
         return spans.sort((a, b) => a.start - b.start);
       });
     },

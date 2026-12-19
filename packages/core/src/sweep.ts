@@ -56,7 +56,7 @@ export function leakMatcher(reg: Register, groups: Record<MaskGroup, boolean>, e
   }
   if (groups.org) {
     for (const o of reg.activeOrgs()) for (const d of o.distinctive) {
-      if (d.length < 4 || lex.isOrdinary(d)) continue;
+      if (d.length < 4 || lex.isPlainOrgWord(d)) continue;
       pats.push({ text: d, caseSensitive: false, value: d });
     }
   }
@@ -64,6 +64,11 @@ export function leakMatcher(reg: Register, groups: Record<MaskGroup, boolean>, e
   for (const t of extra) if (t.trim()) pats.push({ text: t, caseSensitive: false, value: t });
   return new Matcher(pats);
 }
+
+const ZIP = [0x50, 0x4b, 0x03, 0x04];
+const CFB_MAGIC = [0xd0, 0xcf, 0x11, 0xe0];
+const PDF = [0x25, 0x50, 0x44, 0x46];
+const startsWith = (data: Uint8Array, magic: number[]) => magic.every((b, i) => data[i] === b);
 
 /** Handlers nest embedded files four deep; every container level adds one here, a CFB stream one more. */
 const MAX_DEPTH = 6;
@@ -91,7 +96,7 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
     }
     if (BINARY_EXT.has(extOf(part))) return;
     if (depth > MAX_DEPTH) return unchecked(part, 'nested too deeply');
-    if (data[0] === 0x50 && data[1] === 0x4b && data[2] === 0x03 && data[3] === 0x04) {
+    if (startsWith(data, ZIP)) {
       try {
         // Inflate one part at a time, including duplicate names. Never retain a
         // second, fully expanded copy of the archive during verification.
@@ -113,7 +118,7 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
       }
       return;
     }
-    if (data[0] === 0xd0 && data[1] === 0xcf && data[2] === 0x11 && data[3] === 0xe0) {
+    if (startsWith(data, CFB_MAGIC)) {
       try {
         const doc = CFB.read(data, { type: 'buffer' });
         doc.FileIndex.forEach((f, i) => {
@@ -135,14 +140,15 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
           const name = `${part}/${path}`;
           check(name, withoutFonts(utf16(content)));
           check(name, withoutFonts(latin1(content)));
-          if (content[0] === 0x50 && content[1] === 0x4b) scan(name, content, depth + 1);
+          // an attachment stream that is a file of its own: a ZIP (an Office file), an Outlook item or a PDF
+          if (startsWith(content, ZIP) || startsWith(content, CFB_MAGIC) || startsWith(content, PDF)) scan(name, content, depth + 1);
         });
       } catch {
         return unchecked(part, 'does not open as an Outlook or Office file');
       }
       return;
     }
-    if (data[0] === 0x25 && data[1] === 0x50 && data[2] === 0x44 && data[3] === 0x46) {
+    if (startsWith(data, PDF)) {
       // PDF: page text is compressed and font-encoded, so the handler's re-scan checks it. What is plain here
       // is searched: document info, bookmarks, form fields and annotations written as plain strings.
       check(part, latin1(data).replace(PDF_STREAM, ' ').replace(PDF_FONT_FAMILY, ' ').replace(PDF_NAME, ' '));

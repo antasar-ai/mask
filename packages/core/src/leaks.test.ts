@@ -55,12 +55,14 @@ describe('register literals', () => {
     expect(masker(reg).maskText('Kostenstelle 4711')).toBe('Kostenstelle 4711');
   });
 
-  it('takes only what looks like a secret after "Passwort:", and keeps shape-only numbers where they stand', async () => {
+  it('takes only what looks like a secret after "Passwort:", and keeps a zero-padded number where it stands', async () => {
     const notes = 'Zugangsdaten: siehe Keepass / Passwort: folgt separat / Token: wird nachgereicht / PIN: bitte anrufen\nKennwort: Sommer2024!, Kostenstelle 0001234567';
     const { text } = await run([file('a.txt', notes), file('b.txt', 'Der Bericht folgt am Montag. Kostenstelle 0001234567 bitte siehe Anhang.')]);
     expect(text('a.txt')).toContain('Kennwort: [[secret]], Kostenstelle');
     expect(text('a.txt')).toContain('siehe Keepass / Passwort: folgt separat / Token: wird nachgereicht / PIN: bitte');
-    expect(text('b.txt')).toBe('Der Bericht folgt am Montag. Kostenstelle [[phone]] bitte siehe Anhang.');
+    // 0001234567 is no phone: no number starts 000 (zero-padded SAP and ERP numbers do)
+    expect(text('a.txt')).toContain('Kostenstelle 0001234567');
+    expect(text('b.txt')).toBe('Der Bericht folgt am Montag. Kostenstelle 0001234567 bitte siehe Anhang.');
   });
 
   it('puts the literals into the raw sweep', async () => {

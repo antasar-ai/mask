@@ -766,15 +766,16 @@ async function restorer(k?: KeyInput): Promise<Restorer> {
 }
 
 /**
- * A name typed in the check. Ordinary words ("the", "Termin") and one or two letters are not taken: they
- * would change text everywhere. Otherwise it is masked wherever it occurs, and the answer says how often it
- * occurs in the text the scan kept (in a large folder that is only part of it: partial).
+ * A name typed in the check. Ordinary words ("the", "Termin", "Aufträgen") and one or two letters are not taken:
+ * they would change text everywhere. Otherwise it is masked wherever it occurs, in any case, as counted here
+ * (MaskJob.addName), and the answer says how often it occurs in the text the scan kept (in a large folder that is
+ * only part of it: partial). A name that is also a word (Koch) is taken: the user typed it.
  */
 function add(text: string): Added {
   const t = text.trim();
   const one = !/\s/.test(t);
   if (t.length <= 2) return { text: t, count: 0, refused: 'short' };
-  if (one && (lexicon!.isWord(t) || lexicon!.isCompound(t)) && !lexicon!.isLexiconName(t)) return { text: t, count: 0, refused: 'word' };
+  if (one && lexicon!.isOrdinary(t) && !lexicon!.isLexiconName(t)) return { text: t, count: 0, refused: 'word' };
   const re = new RegExp(`(?<![\\p{L}\\p{N}])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'giu');
   let count = 0;
   for (const s of job!.scanner.texts) count += (s.text.match(re)?.length ?? 0) * (s.repeats ?? 1);

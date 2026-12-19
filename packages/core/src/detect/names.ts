@@ -115,16 +115,21 @@ export function parsePersonName(raw: string, lex: Lexicon): ParsedName | undefin
   return { first, last, title: titles.length ? titles.join(' ') : undefined };
 }
 
-/** max.mueller, mmueller, anna_schmidt: only when the parts are known names. */
+/**
+ * max.mueller, m.mueller, anna_schmidt: only when the parts are known names. e-invoicing, dev-ops and job-portal are
+ * words: no name is read from them (the address itself is still masked).
+ */
 export function parseUsername(s: string, lex: Lexicon): ParsedName | undefined {
   const parts = s.split(/[._-]+/).filter(Boolean);
-  if (parts.length === 2) {
-    const [a, b] = parts as [string, string];
-    const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase();
-    if (lex.firstGender(a) && b.length > 1) return { first: cap(a), last: cap(b) };
-    if (lex.firstGender(b) && a.length > 1 && lex.isSurname(a)) return { first: cap(b), last: cap(a) };
-    if (a.length === 1 && b.length > 2) return { last: cap(b) };
-  }
+  if (parts.length !== 2 || /^\p{L}-/u.test(s)) return undefined;
+  const [a, b] = parts as [string, string];
+  // a dictionary word, not a compound: weisshaupt is Weiß + Haupt and a surname
+  const word = (x: string) => lex.isNeverMask(x) || lex.isRoleMailbox(x) || (lex.isWord(x) && !lex.isLexiconName(x));
+  if (word(s) || word(a + b) || word(b)) return undefined;
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase();
+  if (lex.firstGender(a) && b.length > 1) return { first: cap(a), last: cap(b) };
+  if (lex.firstGender(b) && a.length > 1 && lex.isSurname(a)) return { first: cap(b), last: cap(a) };
+  if (a.length === 1 && b.length > 2) return { last: cap(b) };
   return undefined;
 }
 

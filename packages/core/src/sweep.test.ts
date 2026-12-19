@@ -169,6 +169,14 @@ describe('raw sweep: what it searches', () => {
     expect(hits.filter((l) => l.unchecked).map((l) => l.part)).toEqual(['/Root Entry/__substg1.0_10090102']);
   });
 
+  it('opens an Outlook item attached to an Outlook item, and the ZIP inside it', async () => {
+    const { writeCfb } = await import('./formats/msg/cfb-write.ts');
+    // deflated in the ZIP: the name is in no stream as plain text
+    const inner = writeCfb([{ path: '__attach_version1.0_#00000000/__substg1.0_37010102', type: 'stream', content: zipSync({ 'a.txt': utf8('von Lehmann') }) }]);
+    const outer = writeCfb([{ path: '__attach_version1.0_#00000000/__substg1.0_3701000D/__properties_version1.0', type: 'stream', content: inner }]);
+    expect(rawSweep(outer, register('Lehmann'), groups).map((l) => l.text)).toEqual(['Lehmann']);
+  });
+
   it('reports a file nested too deeply, and stops after twenty leaks', () => {
     let z: Uint8Array = utf8('Lehmann');
     for (let k = 0; k < 8; k++) z = zipSync({ [`z${k}.zip`]: z });
