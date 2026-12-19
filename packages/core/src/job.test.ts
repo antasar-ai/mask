@@ -7,7 +7,7 @@ import { emlHandler } from './formats/eml.ts';
 import { fromUtf8, utf8 } from './formats/encoding.ts';
 import { MaskJob, scanContent, type JobFile, type JobOptions } from './job.ts';
 import { readRestoreFile, Restorer, writeRestoreFile } from './restore.ts';
-import { namesModel, TEST_LEXICON, testLexicon } from './testing.ts';
+import { namesModel, TEST_LEXICON, testLexicon, writeBothWays } from './testing.ts';
 import { Lexicon } from './lexicon.ts';
 
 const registry = () => new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]);
@@ -45,7 +45,7 @@ Helix Logistik GmbH | Hauptstraße 12, 80331 München
 `;
 
 /** What the model marks in CSV and MAIL ("Zimmermann, Rolf" as one name). */
-const PEOPLE = namesModel(['Anna Müller', 'Zimmermann, Rolf', 'Zimmermann', 'Max Koch', 'Sabine Brandt', 'Anna'], ['Helix Logistik GmbH']);
+const PEOPLE = namesModel(['Anna Müller', 'Zimmermann, Rolf', 'Zimmermann', 'Max Koch', 'Sabine Brandt', 'Anna'], ['Helix Logistik GmbH'], ['Hauptstraße 12, 80331 München']);
 
 describe('readField', () => {
   it('reads the cue of a header as written and of a JSON path by its last key', () => {
@@ -395,10 +395,10 @@ describe('model spans on birth dates', () => {
   });
 });
 
-describe('Swiss and Austrian streets', () => {
+describe('streets the model marks', () => {
   it('replaces Limmatquai, Rossauer Lände and Lerchenfelder Gürtel with their numbers', async () => {
     const text = 'Lieferadresse: Limmatquai 114, 8001 Zürich. Büro: Rossauer Lände 3, 1090 Wien. Lager: Lerchenfelder Gürtel 9.';
-    const { out } = await run([file('a.txt', text)]);
+    const { out } = await run([file('a.txt', text)], {}, namesModel([], [], ['Limmatquai 114, 8001 Zürich', 'Rossauer Lände 3, 1090 Wien', 'Lerchenfelder Gürtel 9']));
     const o = [...out.values()][0]!;
     for (const s of ['Limmatquai', 'Rossauer Lände', 'Lerchenfelder Gürtel']) expect(o).not.toContain(s);
     expect(o).toContain('Zürich');
@@ -921,4 +921,131 @@ it('lets the model distinguish a deadline from the same word in a full name near
   const { out } = await run([file('report.txt', 'Due by May. Another note.\n\nAsk John May for details.')], {}, model);
   expect(out.get('report.txt')).toContain('Due by May.');
   expect(out.get('report.txt')).not.toContain('John May');
+});
+
+describe("the user's never-mask list", () => {
+  it('keeps a company of several words, also without its legal form, and still writes the file', async () => {
+    const text = 'Nordic Solutions GmbH liefert. Mit Nordic Solutions ist alles klar, sagt anna.mueller@nordic-solutions.de. Anna Müller prüft.\n';
+    const { job, out } = await run([file('a.txt', text)], { neverMask: ['Nordic Solutions GmbH'] }, namesModel(['Anna Müller'], ['Nordic Solutions GmbH', 'Nordic Solutions']));
+    expect(job.files.get('a.txt')!.status).toBe('written');
+    expect(job.reg.orgs.size).toBe(0);
+    const o = out.get('a.txt')!;
+    expect(o).toContain('Nordic Solutions GmbH liefert. Mit Nordic Solutions ist');
+    expect(o).not.toContain('Müller');
+  });
+
+  it('keeps a person of the list and masks the others, the same in every write worker', async () => {
+    const text = 'Max Müller und Anna Schmidt prüfen. Herr Müller meldet sich.\n';
+    const newJob = () => new MaskJob(testLexicon(), registry(), { neverMask: ['Max Müller'], seed: 'keep' });
+    const { one, single, parallel } = await writeBothWays(newJob, [file('a.txt', text)], undefined, namesModel(['Max Müller', 'Anna Schmidt', 'Müller']));
+    expect(one.files.get('a.txt')!.status).toBe('written');
+    const o = fromUtf8(single[0]!.bytes);
+    expect(o).toContain('Max Müller und');
+    expect(o).toContain('Herr Müller meldet');
+    expect(o).not.toContain('Schmidt');
+    expect(fromUtf8(parallel[0]!.bytes)).toBe(o);
+  });
+});
+
+describe('a name added in the review', () => {
+  it('is masked wherever it stands, in any case, also when it is a word too', async () => {
+    const text = 'Koch meldet sich. Herr Koch prüft. KOCH bestätigt.\n';
+    const job = new MaskJob(testLexicon(), registry());
+    await job.scanFile(file('a.txt', text));
+    await job.classify(namesModel([]));
+    expect(job.addName('Koch')).toBe('person');
+    const out = fromUtf8((await job.writeFile(file('a.txt', text)))!.bytes);
+    expect(job.files.get('a.txt')!.status).toBe('written');
+    expect(out).not.toMatch(/koch/i);
+  });
+});
+
+describe('a company named by one word and its domain', () => {
+  it('keeps a link working and marks a host name whole', async () => {
+    const text = 'Helix GmbH: Login unter https://helix.de/login, Infos auf helix.de, Mail an anna.mueller@helix.de.\n';
+    const { out } = await run([file('a.txt', text)], {}, namesModel(['Anna Müller'], ['Helix GmbH']));
+    const o = out.get('a.txt')!;
+    expect(o).toMatch(/Login unter https:\/\/[a-z]+\.de\/login,/);
+    expect(o).toMatch(/Infos auf \[\[[a-z]+\.de\]\],/);
+    expect(o).toMatch(/^\[\[[A-Z][a-z]+ GmbH\]\]:/);
+    expect(o).not.toMatch(/helix/i);
+  });
+
+  it('marks a host name with a two-part suffix whole', async () => {
+    const text = 'Helix Ltd. in London: siehe helix.co.uk oder schreib an anna.mueller@helix.co.uk.\n';
+    const { out } = await run([file('a.txt', text)], {}, namesModel(['Anna Müller'], ['Helix Ltd.']));
+    expect(out.get('a.txt')).toMatch(/siehe \[\[[a-z]+\.co\.uk\]\] oder/);
+    expect(out.get('a.txt')).not.toMatch(/helix/i);
+  });
+});
+
+describe('restore and stand-ins', () => {
+  it('restores a company placeholder to the whole name it replaced', async () => {
+    const { job, out } = await run([file('a.txt', 'Die Helix Logistik GmbH liefert.\n')], { style: 'placeholder' }, namesModel([], ['Helix Logistik GmbH']));
+    expect(out.get('a.txt')).toBe('Die [[Org_001]] liefert.\n');
+    expect(job.restoreData().entries).toContainEqual({ type: 'org', original: 'Helix Logistik GmbH', substitute: 'Org_001' });
+  });
+
+  it('gives Peters its own stand-in next to a Peter, not Peter’s with an s', async () => {
+    const { job } = await run([file('a.txt', 'Peter Schmidt und Anna Peters. Peters meldet sich.\n')], {}, namesModel(['Peter Schmidt', 'Anna Peters', 'Peters']));
+    const m = job.getMasker();
+    expect(m.maskText('Peters')).toBe(m.lastMap.get('peters'));
+  });
+
+  it('reads MÜLLERS the model marks as Müller’s genitive, not another person', async () => {
+    const { job } = await run([file('a.txt', 'Anna Müller prüft.\nMÜLLERS TEAM\n')], {}, namesModel(['Anna Müller', 'MÜLLERS']));
+    expect(job.reg.last.has('muellers')).toBe(false);
+    const to = job.getMasker().lastMap.get('mueller')!;
+    expect(job.getMasker().maskText('MÜLLERS TEAM')).toBe(`${to.toUpperCase()}S TEAM`);
+  });
+
+  it('leaves a kept person out of the count, the initials and the restore file', async () => {
+    const text = 'Anna Müller, Anna Schmidt und Max Müller prüfen.\n';
+    const { job } = await run([file('a.txt', text)], {}, namesModel(['Anna Müller', 'Anna Schmidt', 'Max Müller']));
+    job.answer(`pair:${[...job.reg.pairs.keys()].find((k) => k === 'anna|mueller')}`, 'keep');
+    expect(job.reg.peopleCount()).toBe(2);
+    expect(job.getMasker().initialsMap.has('AM')).toBe(false);
+    expect(job.restoreData().entries.map((e) => e.original)).not.toContain('Anna Müller');
+  });
+});
+
+describe('first-name and surname columns', () => {
+  it('link the two cells of one row into one person, also when a first name repeats', async () => {
+    const csv = 'Vorname,Nachname,Rolle\nAnna,Schmidt,PL\nMax,Koch,Dev\nAnna,Krause,QA\n';
+    const { job } = await run([file('team.csv', csv)], {}, namesModel([]));
+    expect([...job.reg.pairs.keys()].sort()).toEqual(['anna|krause', 'anna|schmidt', 'max|koch']);
+    expect(job.reg.first.get('anna')!.mentions).toBe(2);
+  });
+});
+
+describe('reading a mention of a name again', () => {
+  /** The full read marks Max Koch; reading a sentence again, the model answers with `again`. */
+  const model = (again: Partial<NerSpan>): NerModel & { rechecked: number } => {
+    let calls = 0;
+    const m = {
+      id: 'recheck',
+      rechecked: 0,
+      async detect(texts: string[]) {
+        if (calls++ === 0) return texts.map((t) => [...t.matchAll(/Max Koch/g)].map((x) => ({ start: x.index, end: x.index + 8, label: 'person' as const, score: 0.95 })));
+        m.rechecked += texts.length;
+        return texts.map((t) => [...t.matchAll(/Koch/g)].map((x) => ({ start: x.index, end: x.index + 4, label: 'person' as const, score: 0.6, ...again })));
+      },
+    };
+    return m;
+  };
+  const text = 'Max Koch leitet das Projekt.\n\nDer Termin mit Koch ist am Montag.\n';
+
+  it('counts only a person the model decided on, not a soft guess', async () => {
+    const soft = await run([file('a.txt', text)], {}, model({ soft: true }));
+    expect(soft.out.get('a.txt')).toContain('Termin mit Koch ist');
+    const hard = await run([file('a.txt', text)], {}, model({}));
+    expect(hard.out.get('a.txt')).not.toContain('Koch');
+  });
+
+  it('reads at most 200 mentions of one name again', async () => {
+    const lines = Array.from({ length: 300 }, (_, i) => `Punkt ${i}: Koch prüft den Stand.`).join('\n\n');
+    const m = model({});
+    await run([file('a.txt', `Max Koch leitet.\n\n${lines}\n`)], {}, m);
+    expect(m.rechecked).toBe(200);
+  });
 });

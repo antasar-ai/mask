@@ -22,8 +22,8 @@ Try it at [mask.antasar.com](https://mask.antasar.com) (no account required, wor
 
 ## How it works
 
-1. **Scan for fixed patterns.** Finds values with a fixed shape: email addresses (and the names inside them), phone numbers, IBANs, IDs, logins, `@mentions`, and street addresses with house numbers.
-2. **Detect people and companies locally.** The [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3) reads running text, labelled table cells, document properties and file names. Column headers travel with each value, including in aligned text tables. Explicit first and last name fields help catch names in directories. For ambiguous words already known as names, the same model can check a short local context again.
+1. **Scan for fixed patterns.** Finds values with a fixed shape: email addresses (and the names inside them), phone numbers, IBANs, IDs, logins and `@mentions`. Words that only look like a value (`Login: offen`, `Passwort: KeePass`) are never replaced across the folder.
+2. **Detect people, companies and street addresses locally.** The [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3) reads running text, labelled table cells, document properties and file names. Column headers travel with each value, including in aligned text tables. Explicit first and last name fields help catch names in directories, and link the two halves of a name in one row. For ambiguous words already known as names, the same model can check a short local context again.
 3. **Replace consistently.** One register covers the folder. Names that also mean ordinary words, such as `Koch`, depend on context including model predictions, titles and person fields. Rewritten email addresses use reserved `.example` domains. With people or IDs enabled, recognized SharePoint and OneDrive sharing URLs become inert links. Links cannot be restored.
 4. **Verify before saving.** The app checks marked names, runs format checks, tries the replacements again and searches for known originals in file contents and paths. Files that fail are left out. These checks can still miss personal data.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findPatterns, RESERVED_DOMAIN, splitEmail, validIban } from './patterns.ts';
+import { domainLabels, findPatterns, RESERVED_DOMAIN, splitEmail, validIban } from './patterns.ts';
 
 /** "type text" of every hit, with a * for hits found by a cue word. */
 const found = (text: string) => findPatterns(text).map((h) => `${h.type}${h.cued ? '*' : ''} ${h.text}`);
@@ -151,5 +151,37 @@ describe('Jira and Azure DevOps user identifiers', () => {
     for (const d of ['aad', 'aadgp', 'msa', 'vssgp', 'svc', 's2s', 'bnd', 'imp']) expect(ids(`Deskriptor ${d}.MDAwMDAwMDAtMDAwMC04ODg4`)).toEqual([`${d}.MDAwMDAwMDAtMDAwMC04ODg4`]);
     expect(ids(`https://dev.azure.com/org/_apis/IDENTITIES/${guid}`)).toEqual([guid]);
     expect(ids(`<a DATA-VSS-MENTION="version:2.0,${guid}">@Anna</a>`)).toEqual([guid]);
+  });
+});
+
+describe('enterprise numbers that are no phone, card or secret', () => {
+  it('reads no zero-padded ID as a phone, and still finds 0049 and national numbers', () => {
+    expect(found('Kostenstelle 0000012345, Auftrag 000047110815')).toEqual([]);
+    expect(found('Tel. 0000012345')).toEqual([]);
+    expect(found('0049 89 1234567').map((h) => h.replace('*', ''))).toEqual(['phone 0049 89 1234567']);
+    expect(found('Artikel 0815 4711 0815')).toEqual([]);
+    expect(found('Tel. 0815 4711 0815').map((h) => h.replace('*', ''))).toEqual(['phone 0815 4711 0815']);
+  });
+
+  it('takes a payment card only with an issuer prefix and length, and whole', () => {
+    expect(found('Karte 4111 1111 1111 1111')).toEqual(['id 4111 1111 1111 1111']);
+    expect(found('Amex 3782 822463 10005')).toEqual(['id 3782 822463 10005']);
+    // a millisecond timestamp, an EAN-13 barcode and an ERP number pass Luhn by chance, not by issuer
+    expect(found('ts=1734608400000')).toEqual([]);
+    expect(found('EAN 4006381333931')).toEqual([]);
+    expect(found('Beleg 1000000000000009')).toEqual([]);
+    expect(found('X4111111111111111')).toEqual([]);
+  });
+
+  it('reads a secret cue only as a whole word', () => {
+    expect(found('Spin: 2026x, Pinguin: abc123')).toEqual([]);
+    expect(found('PIN: 4711x')).toEqual(['secret* 4711x']);
+  });
+
+  it('splits a domain before its public suffix, also a two-part one', () => {
+    expect(domainLabels('helix.de')).toEqual(['helix']);
+    expect(domainLabels('mail.helix-logistik.co.uk')).toEqual(['mail', 'helix-logistik']);
+    expect(domainLabels('wien.gv.at')).toEqual(['wien']);
+    expect(domainLabels('helix.com.au')).toEqual(['helix']);
   });
 });

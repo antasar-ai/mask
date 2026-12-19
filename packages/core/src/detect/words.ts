@@ -49,10 +49,6 @@ export const PHONE_HEADER_WORDS = [...PHONE_WORDS, 'telefonnummer', 'tel. nr.', 
 export const STREET_WORDS = ['straße', 'strasse', 'str.', 'weg', 'allee', 'platz', 'gasse', 'ring', 'damm', 'ufer', 'chaussee', 'steig', 'pfad', 'markt', 'graben', 'wall', 'stieg', 'promenade', 'landstraße', 'landstrasse', 'quai', 'kai', 'gürtel', 'lände', 'zeile', 'steg', 'halde'];
 /** Street words only as a word of their own (Brandenburger Tor 1): glued, they end Monitor and Bahnhof. */
 export const STREET_ALONE = ['tor', 'hof', 'brücke'];
-/** A preposition and a noun: Am Graben 16, In der Au 3a. */
-export const STREET_PREPOSITIONS = ['Am', 'An der', 'An den', 'Auf der', 'Auf dem', 'Im', 'In der', 'In den', 'Unter den', 'Zum', 'Zur', 'Hinter der', 'Hinter dem', 'Vor dem', 'Bei der'];
-
-export const capitalise = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
 // ---- titles ----------------------------------------------------------------------
 

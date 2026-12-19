@@ -72,6 +72,19 @@ export class Lexicon {
     return this.legalFormSet.has(s.toLowerCase().replace(/\.$/, ''));
   }
 
+  /** The legal form at the end of a company name, also of several words: UG (haftungsbeschränkt), GmbH & Co. KG. */
+  legalFormAtEnd(name: string): string | undefined {
+    let legal: string | undefined;
+    for (const m of name.matchAll(this.legalFormRe)) if (m.index > 0 && !/[\p{L}\p{N}]/u.test(name.slice(m.index + m[0].length))) legal = m[0];
+    return legal;
+  }
+
+  /** Nordic Solutions GmbH → Nordic Solutions. */
+  withoutLegalForm(name: string): string {
+    const legal = this.legalFormAtEnd(name);
+    return (legal ? name.slice(0, name.lastIndexOf(legal)) : name).trim();
+  }
+
   constructor(data: LexiconData) {
     this.data = data;
     for (const f of data.firstNames) if (!this.first.has(nameKey(f.n))) this.first.set(nameKey(f.n), f.g);
@@ -202,8 +215,22 @@ export class Lexicon {
     return this.never.has(l) || this.never.has(stripDiacritics(l));
   }
 
+  /**
+   * Words anyone writes (offen, siehe Wiki, KeePass, OAuth2): never an ID or a secret to replace wherever it stands.
+   */
+  isPlainText(text: string): boolean {
+    const words = text.trim().split(/[\s.'’-]+/).filter(Boolean);
+    return words.length > 0 && words.every((w) => /^\p{L}+\d{0,2}$/u.test(w) && (this.isNeverMask(w) || this.isNeverMask(w.replace(/\d+$/, '')) || (!/\d/.test(w) && this.isOrdinary(w))));
+  }
+
   isIndustryWord(token: string): boolean {
     return this.industry.has(token.toLowerCase());
+  }
+
+  /** A word of a company name that is also a word, a place or an industry (Post, Pfalz, Systemhaus): alone, it is the
+   * company only where the model marked it, and the final check never looks for it. */
+  isPlainOrgWord(token: string): boolean {
+    return this.isCommonWord(token) || this.isOrdinary(token) || this.isCity(token) || this.isIndustryWord(token);
   }
 
   isFreemail(domain: string): boolean {

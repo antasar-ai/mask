@@ -155,7 +155,10 @@ export class Register {
     // "Anna Papadakis's team": the surname is Papadakis
     if (last) last = last.trim().replace(/['’]s$/, '');
     else if (first) first = first.trim().replace(/['’]s$/, '');
-    const f = first ? this.addToken(first, 'first', source, confidence, ctx) : undefined;
+    // A compound noun the model alone read as a name (Stammdatenpflege) is likelier its mistake than a surname:
+    // replaced only where it marked it (local), until a full name, a field or an address shows it (Jürgen Weißhaupt).
+    const guess = (w: string) => source === 'model' && !(first && last) && !this.lex.isLexiconName(w) && this.lex.isCompound(w);
+    const f = first ? this.addToken(first, 'first', source, confidence, ctx, guess(first)) : undefined;
     // multi-part surnames ("van der Berg", "Müller-Lüdenscheidt") are kept whole and per part
     let l: NameToken | undefined;
     if (last) {
@@ -163,7 +166,7 @@ export class Register {
       const words = last.trim().split(/\s+/);
       const bare = words.filter((t, i) => i === words.length - 1 || !isParticle(t)).join(' ');
       const parts = bare.split(/[\s-]+/).filter((p) => p.length > 1);
-      for (const part of parts) l = this.addToken(part, 'last', source, confidence, ctx) ?? l;
+      for (const part of parts) l = this.addToken(part, 'last', source, confidence, ctx, guess(part)) ?? l;
       // the whole surname as written, so "van den Berg" is replaced even though "den Berg" reads as a word
       const whole = last.trim().replace(/\s+/g, ' ');
       // Al-Masri, El-Idrissi: the particle is glued on; the phrase keeps "Herr Al-Masri" whole
@@ -171,14 +174,19 @@ export class Register {
         if (parts.filter((p) => !isParticle(p)).every((p) => this.last.has(nameKey(p)))) this.phrases.set(nameKey(whole), own(whole));
       }
     }
-    if (f && l) {
-      f.confirmed = l.confirmed = true;
-      const key = `${f.key}|${l.key}`;
-      let p = this.pairs.get(key);
-      if (!p) this.pairs.set(key, (p = { first: f.text, last: l.text, lastFull: (last ?? l.text).trim().replace(/\s+/g, ' '), mentions: 0, files: new FileTally(), decision: 'mask' }));
-      p.mentions++;
-      if (ctx) p.files.add(ctx.path);
-    }
+    if (f && l) this.pair(f, l, last ?? l.text, ctx);
+  }
+
+  /** A first name and a surname seen as one person: in a full name, or in the first-name and surname cells of one row. */
+  pair(f: NameToken, l: NameToken, last = l.text, ctx?: Context) {
+    f.confirmed = l.confirmed = true;
+    const key = `${f.key}|${l.key}`;
+    const lastFull = last.trim().replace(/\s+/g, ' ');
+    let p = this.pairs.get(key);
+    // a person on the user's never-mask list ("Max Müller") is kept, as if kept in the review
+    if (!p) this.pairs.set(key, (p = { first: f.text, last: l.text, lastFull, mentions: 0, files: new FileTally(), decision: this.kept.has(nameKey(`${f.text} ${lastFull}`)) ? 'keep' : 'mask' }));
+    p.mentions++;
+    if (ctx) p.files.add(ctx.path);
   }
 
   /** local: the model marked it, as part of a name no rule splits; replaced only where the model marked it. */
@@ -246,7 +254,8 @@ export class Register {
     if (this.lex.isNeverMask(clean) || distinctive.every((d) => this.lex.isNeverMask(d))) return undefined;
     // one company per distinctive core ("Helix Logistik GmbH" and "Helix Logistik" are the same)
     const key = nameKey(distinctive.join(' '));
-    if (this.kept.has(key)) return undefined;
+    // "Nordic Solutions GmbH" on the never-mask list keeps Nordic Solutions GmbH, and Nordic Solutions
+    if (this.kept.has(key) || this.kept.has(nameKey(clean))) return undefined;
     let o = this.orgs.get(key);
     if (!o) {
       o = { key: own(key), name: own(clean), distinctive: distinctive.map(own), legalForm: legalForm && own(legalForm), domains: new Set(), confidence: 0, sources: new Set(), mentions: 0, files: new FileTally(), contexts: [], decision: 'mask' };
@@ -283,11 +292,12 @@ export class Register {
     return e;
   }
 
-  /** Phones, IDs, IBANs, secrets and dates that the masker replaces wherever they occur. */
+  /** Phones, IDs, IBANs, secrets and dates that the masker replaces wherever they occur. A word anyone writes
+   * ("Login: offen", "Passwort: KeePass") is replaced in its own cell at most, never everywhere. */
   maskedLiterals(groups: Record<MaskGroup, boolean>): LiteralEntry[] {
     return [...this.literals.values()].filter((l) => {
       const g = PLACEHOLDER_GROUP[l.type];
-      return !!g && groups[g] && l.decision !== 'keep' && replaceEverywhere(l.text);
+      return !!g && groups[g] && l.decision !== 'keep' && replaceEverywhere(l.text) && !this.lex.isPlainText(l.text);
     });
   }
 
@@ -307,20 +317,23 @@ export class Register {
   peopleCount(): number {
     // every part of a pair's surname: Okonkwo-Brandtner is one person, not three
     const inPairs = new Set([...this.pairs.values()].flatMap((p) => `${p.last} ${p.lastFull}`.split(/[\s-]+/).map(nameKey)));
-    let n = this.pairs.size;
+    let n = [...this.pairs.values()].filter((p) => p.decision !== 'keep').length;
     for (const t of this.activeTokens('last')) if (!inPairs.has(t.key)) n++;
     return n;
   }
 
+  /** A word, a person or a company on the user's never-mask list; a company also without its legal form. */
   keepWord(text: string) {
-    const key = nameKey(text);
-    this.kept.add(key);
-    for (const m of [this.first, this.last]) {
-      const t = m.get(key);
-      if (t) t.decision = 'keep';
+    for (const key of new Set([nameKey(text), nameKey(this.lex.withoutLegalForm(text))])) {
+      if (!key) continue;
+      this.kept.add(key);
+      for (const m of [this.first, this.last]) {
+        const t = m.get(key);
+        if (t) t.decision = 'keep';
+      }
+      const o = this.orgs.get(key);
+      if (o) o.decision = 'keep';
     }
-    const o = this.orgs.get(key);
-    if (o) o.decision = 'keep';
   }
 
   /**

@@ -72,11 +72,16 @@ export function trackerIdField(field: string | undefined, value: string): boolea
   return /^id$/i.test(key) && USER_UUID.test(v);
 }
 
+/** A note in a cell where a value would be: "Login: offen", "Mitarbeiter-ID: unbekannt". Under a password header
+ * the cell goes whatever it says ("admin" may be the password); only an ordinary word is never replaced elsewhere. */
+const NOTE = /^(?:offen|intern|extern|keine?|unbekannt|unknown|none|null|n\/?a|tbd|tba|standard|default|admin|aktiv|inaktiv|active|inactive|ja|nein|yes|no|siehe .*|see .*|[-–—?.]+)$/i;
+
 /** The value has the shape the cue promises; a placeholder or a note ("intern", "–") stays. */
 export function cueValue(type: CueType, value: string): boolean {
   const v = value.trim();
   if (!v || /^(?:\[\w+\]|\[\[\w+\]\])$/.test(v)) return false;
   if (type === 'secret') return v.length >= 4 && !/^\[\[?secret\]\]?$/.test(v);
+  if (NOTE.test(v)) return false;
   if (type === 'id') return /[\p{L}\p{N}]/u.test(v) && v.length <= 60;
   const digits = v.replace(/\D/g, '').length;
   if (type === 'phone') return digits >= 5 && v.length <= 40;

@@ -46,13 +46,14 @@ export const TEST_LEXICON: LexiconData = {
 export const testLexicon = () => new Lexicon(TEST_LEXICON);
 
 /**
- * A stand-in for the AI model: it marks the people and companies a test names, as whole words wherever they stand,
- * with a score of 0.95. Name each spelling the model would mark ("Anna Müller", "Herrn Zimmermann" → "Zimmermann").
+ * A stand-in for the AI model: it marks the people, companies and postal addresses a test names, as whole words
+ * wherever they stand, with a score of 0.95. Name each spelling the model would mark ("Anna Müller", "Herrn
+ * Zimmermann" → "Zimmermann").
  */
-export function namesModel(people: string[], orgs: string[] = []): NerModel {
+export function namesModel(people: string[], orgs: string[] = [], addresses: string[] = []): NerModel {
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = (xs: string[]) => (xs.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...xs].sort((a, b) => b.length - a.length).map(esc).join('|')})(?![\\p{L}\\p{N}])`, 'gu') : undefined);
-  const find: [RegExp | undefined, NerSpan['label']][] = [[re(people), 'person'], [re(orgs), 'org']];
+  const find: [RegExp | undefined, NerSpan['label']][] = [[re(people), 'person'], [re(orgs), 'org'], [re(addresses), 'address']];
   return {
     id: 'names-model',
     async detect(texts) {

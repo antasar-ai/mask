@@ -36,7 +36,7 @@ export interface PiiModelOptions {
   dtype?: ModelDtype;
   /** Tokens per forward pass, padding included. */
   maxTokens?: number;
-  /** Words whose entity mass is at least this, but below O, come back as soft spans. */
+  /** Words where O wins but a used type still has at least this probability come back as soft spans. */
   minSoft?: number;
   /** Browser: where the ONNX Runtime .wasm and .mjs files are served. Without it transformers.js uses a CDN. */
   wasmPaths?: { mjs: string; wasm: string };
@@ -51,7 +51,8 @@ type Model = Awaited<ReturnType<typeof AutoModelForTokenClassification.from_pret
 
 const WINDOW = 510; // + <bos> and <eos>: the 512 tokens the model was trained on
 const STRIDE = 382; // 128 tokens of overlap, as the model card does
-const WORD = /[^\s,;|"<>()[\]{}*^]+/g;
+// Müller/Schmidt are two words: a slash separates names, as it separates the parts of a date or a phone number
+const WORD = /[^\s,;|/"<>()[\]{}*^]+/g;
 const OPEN = '([{<"\'«„';
 const CLOSE = ')]}>"\'».,;:!?';
 
@@ -160,55 +161,7 @@ export class PiiModel implements NerModel {
       });
       onProgress?.(worked, work);
     }
-    return texts.map((text, i) => this.words(text, acc[i]!, cnt[i]!, bmass[i]!));
-  }
-
-  /** One type per word, then neighbouring words of one type as one span. */
-  private words(text: string, acc: Float32Array, cnt: Uint16Array, bmass: Float32Array): NerSpan[] {
-    const T = this.types.length + 1;
-    const O = this.types.length;
-    const out: (NerSpan & { type: number; mass: number[] })[] = [];
-    const v = new Float32Array(T);
-    for (const m of text.matchAll(WORD)) {
-      let a = m.index;
-      let b = a + m[0].length;
-      while (a < b && OPEN.includes(text[a]!)) a++;
-      while (b > a && CLOSE.includes(text[b - 1]!)) b--;
-      if (a >= b) continue;
-      v.fill(0);
-      let n = 0;
-      let first = -1;
-      for (let c = a; c < b; c++) {
-        if (!cnt[c]) continue;
-        if (first < 0) first = c;
-        n += cnt[c]!;
-        for (let t = 0; t < T; t++) v[t]! += acc[c * T + t]!;
-      }
-      if (!n) continue;
-      let k = 0;
-      for (let t = 1; t < T; t++) if (v[t]! > v[k]!) k = t;
-      const entity = 1 - v[O]! / n;
-      let soft = false;
-      if (k === O) {
-        // O wins: still worth a look when the model gave a used type some weight
-        if (entity < this.opts.minSoft) continue;
-        k = 0;
-        for (let t = 1; t < O; t++) if (v[t]! > v[k]!) k = t;
-        soft = true;
-      }
-      const label = LABEL[this.types[k]!];
-      if (!label) continue;
-      const prev = out[out.length - 1];
-      const gap = prev ? text.slice(prev.end, a) : '';
-      if (prev && prev.type === k && prev.soft === soft && !gap.replace(/[ ,\-/.()]/g, '') && !gap.includes('\n\n') && bmass[first]! / cnt[first]! < 0.5) {
-        prev.end = b;
-        prev.mass.push(entity);
-        prev.score = prev.mass.reduce((x, y) => x + y, 0) / prev.mass.length;
-      } else out.push({ start: a, end: b, label, score: entity, soft, type: k, mass: [entity] });
-    }
-    return out
-      .filter((s) => valid(text.slice(s.start, s.end), this.types[s.type]!))
-      .map(({ start, end, label, score, soft }) => (soft ? { start, end, label, score, soft } : { start, end, label, score }));
+    return texts.map((text, i) => decodeWords(text, acc[i]!, cnt[i]!, bmass[i]!, this.types, this.opts.minSoft));
   }
 
   /** One padded batch of sequences, each wrapped in <bos> … <eos>. Returns logits [B, L, classes]. */
@@ -239,6 +192,60 @@ export class PiiModel implements NerModel {
   async dispose() {
     await (this.model as unknown as { dispose?: () => Promise<void> }).dispose?.();
   }
+}
+
+/**
+ * One type per word, then neighbouring words of one type as one span. acc holds, per character where a token starts,
+ * the probability of each type summed over windows (types, then O last); cnt how many tokens start there; bmass the
+ * B- share. A span's score is the probability of its type, averaged over its words.
+ */
+export function decodeWords(text: string, acc: Float32Array, cnt: Uint16Array, bmass: Float32Array, types: string[], minSoft: number): NerSpan[] {
+  const T = types.length + 1;
+  const O = types.length;
+  const out: (NerSpan & { type: number; mass: number[] })[] = [];
+  const v = new Float32Array(T);
+  for (const m of text.matchAll(WORD)) {
+    let a = m.index;
+    let b = a + m[0].length;
+    while (a < b && OPEN.includes(text[a]!)) a++;
+    while (b > a && CLOSE.includes(text[b - 1]!)) b--;
+    if (a >= b) continue;
+    v.fill(0);
+    let n = 0;
+    let first = -1;
+    for (let c = a; c < b; c++) {
+      if (!cnt[c]) continue;
+      if (first < 0) first = c;
+      n += cnt[c]!;
+      for (let t = 0; t < T; t++) v[t]! += acc[c * T + t]!;
+    }
+    if (!n) continue;
+    let k = 0;
+    for (let t = 1; t < T; t++) if (v[t]! > v[k]!) k = t;
+    const soft = k === O;
+    // O wins: still worth a look when the model gave a used type some weight
+    if (soft) {
+      k = 0;
+      for (let t = 1; t < O; t++) if (v[t]! > v[k]!) k = t;
+    }
+    // the probability of the type itself: a threshold of 0.9 means the model gives this type 90 %
+    const p = v[k]! / n;
+    if (soft && p < minSoft) continue;
+    const label = LABEL[types[k]!];
+    if (!label) continue;
+    const prev = out[out.length - 1];
+    const gap = prev ? text.slice(prev.end, a) : '';
+    // 089/1234567 and 12/03/1985 are one value; two people with a slash between (Müller/Schmidt) stay two
+    const joins = label === 'person' ? /[ ,\-.()]/g : /[ ,\-/.()]/g;
+    if (prev && prev.type === k && prev.soft === soft && !gap.replace(joins, '') && !gap.includes('\n\n') && bmass[first]! / cnt[first]! < 0.5) {
+      prev.end = b;
+      prev.mass.push(p);
+      prev.score = prev.mass.reduce((x, y) => x + y, 0) / prev.mass.length;
+    } else out.push({ start: a, end: b, label, score: p, soft, type: k, mass: [p] });
+  }
+  return out
+    .filter((s) => valid(text.slice(s.start, s.end), types[s.type]!))
+    .map(({ start, end, label, score, soft }) => (soft ? { start, end, label, score, soft } : { start, end, label, score }));
 }
 
 /** The model card's format checks: phone numbers need 5 digits, identifiers 2, links must look like links. */

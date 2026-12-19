@@ -19,7 +19,8 @@ export const SHARE_LINK = /https?:\/\/(?:[\w.-]+\.sharepoint\.(?:com|de|us|cn)|1
 export const EMAIL_RE = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]+(?:['’][\p{L}\p{M}\p{N}._%+-]+)*@(?:[\p{L}\p{N}-]+\.)+[A-Za-z]{2,24}(?![\p{L}\p{N}-])/gu;
 
 // +49 89 123456-78, 0049 (0)89 1234567, 089/1234567, 0171 2345678, +41 44 123 45 67, (089) 12 34 56
-const PHONE_RE = /(?<![\p{L}\p{N}+])(?:(?:\+|00)\d{1,3}[\s.\-/]*(?:\(0\)[\s.\-/]*)?|\(?0)\d{1,5}\)?(?:[\s.\-/]*\d{1,8}){1,5}(?![\p{L}\p{N}])/gu;
+// a number never starts 000: zero-padded IDs (0000012345) are no phone
+const PHONE_RE = /(?<![\p{L}\p{N}+])(?:(?:\+|00(?=[1-9]))\d{1,3}[\s.\-/]*(?:\(0\)[\s.\-/]*)?|\(?0(?=[1-9]))\d{1,5}\)?(?:[\s.\-/]*\d{1,8}){1,5}(?![\p{L}\p{N}])/gu;
 // a cue word right before a value; a dot is optional, a space may be a hyphen or several spaces
 const CUE = { sep: String.raw`[-\s]*`, dot: String.raw`\.?` };
 const PHONE_CUE = new RegExp(String.raw`${anyOf(PHONE_TEXT_WORDS, CUE)}\.?\s*[:.]?\s*$`, 'i');
@@ -34,13 +35,14 @@ const ID_RULES: { re: RegExp; cue?: RegExp }[] = [
     re: /(?<![\p{L}\p{N}])[A-Z]{0,3}[-\s]?\d[\d\s/-]{3,16}\d[A-Z]?(?![\p{L}\p{N}])/gu,
     cue: new RegExp(String.raw`${anyOf(ID_TEXT_WORDS, CUE)}\s*[:#.]?\s*$`, 'i'),
   },
-  // card numbers, checked with Luhn below
-  { re: /(?<![\p{N}])(?:\d[ -]?){12,18}\d(?![\p{N}])/gu },
+  // card numbers, checked below (isCard): not a millisecond timestamp, a barcode or an ERP number
+  { re: /(?<![\p{L}\p{N}])(?:\d[ -]?){12,18}\d(?![\p{L}\p{N}])/gu },
 ];
 
 const LOOSE_ID_CUE = new RegExp(anyOf(ID_NEAR_WORDS, CUE), 'i');
 
-const SECRET_RE = /(?:passwor[dt]|kennwort|pwd|pin|api[-_ ]?key|token|secret|zugangsdaten)\s*[:=]\s*(\S{4,})/gi;
+// a whole cue word: "Spin: 2026" holds no PIN
+const SECRET_RE = /(?<![\p{L}])(?:passwor[dt]|kennwort|pwd|pin|api[-_ ]?key|token|secret|zugangsdaten)\s*[:=]\s*(\S{4,})/giu;
 
 /** Jira mentions: [~accountid:557058:f581…], [~jdoe]. */
 export const JIRA_MENTION_RE = /\[~(?:accountid:)?([^\]\s]{2,80})\]/dgi;
@@ -135,7 +137,7 @@ function findNumbers(text: string, hits: PatternHit[]) {
         const near = text.slice(Math.max(0, start - 80), start);
         if (!(LOOSE_ID_CUE.test(near) && /^(?:[A-Z]{1,4}[-\s]?\d{4,}|\d{6,})$/.test(s))) continue;
       }
-      if (rule === ID_RULES[2] && !luhn(s)) continue;
+      if (rule === ID_RULES[2] && !isCard(s)) continue;
       hits.push({ type: 'id', start, end: start + s.length, text: s, cued: !!rule.cue || undefined });
     }
   }
@@ -170,10 +172,12 @@ function isPhone(s: string, before: string): boolean {
   // a date inside, or starting just before: "03-05-2026 03" in a file name, "LK_16-06-2026_02", "2026-05-03 14" in a log
   if (!/^\+/.test(s) && /(?:^|\D)(?:\d{1,2}[./-]\d{1,2}[./-](?:19|20)\d{2}|(?:19|20)\d{2}[./-]\d{1,2}[./-]\d{1,2})(?:\D|$)/.test(before.slice(-6) + s)) return false;
   if (/^\d{1,3}([.,]\d{3})+$/.test(s)) return false; // amount like 1.187.400
-  const international = /^(\+|00)/.test(s);
-  const national = /^\(?0\d/.test(s);
+  const international = /^(\+|00[1-9])/.test(s);
+  const national = /^\(?0[1-9]/.test(s);
   if (!international && !national) return false;
   if (PHONE_CUE.test(before)) return true;
+  // 0815 4711 0815: blocks of four digits are a code, unless a cue says phone
+  if (/^0\d{3}(?: \d{4}){2,}$/.test(s)) return false;
   // Without a cue word require a phone-like shape: a separator after the area code, or a long run of digits.
   if (international) return true;
   return /^\(?0\d{1,5}\)?[\s/\-]/.test(s) || digits.length >= 10;
@@ -191,9 +195,13 @@ export function validIban(raw: string): boolean {
   return rem === 1;
 }
 
-function luhn(raw: string): boolean {
+/** Issuer prefixes and lengths: Visa, Mastercard, Amex, Discover, JCB, Diners Club, Maestro. */
+const CARD = /^(?:4\d{15}(?:\d{3})?|(?:5[1-5]\d\d|222[1-9]|22[3-9]\d|2[3-6]\d\d|27[01]\d|2720)\d{12}|3[47]\d{13}|(?:6011|64[4-9]\d|65\d\d)\d{12,15}|35(?:2[89]|[3-8]\d)\d{12,15}|3(?:0[0-5]|[68]\d)\d{11,16}|(?:5[06-8]|6\d)\d{14,17})$/;
+
+/** A payment card number: an issuer's prefix and length, and the Luhn check digit. */
+function isCard(raw: string): boolean {
   const d = raw.replace(/\D/g, '');
-  if (d.length < 13 || d.length > 19) return false;
+  if (!CARD.test(d)) return false;
   let sum = 0;
   for (let i = 0; i < d.length; i++) {
     let n = Number(d[d.length - 1 - i]);
@@ -204,6 +212,12 @@ function luhn(raw: string): boolean {
     sum += n;
   }
   return sum % 10 === 0;
+}
+
+/** The labels before the public suffix: helix.de → [helix], mail.helix-logistik.co.uk → [mail, helix-logistik]. */
+export function domainLabels(domain: string): string[] {
+  const labels = domain.split('.');
+  return labels.slice(0, labels.length > 2 && /^(?:co|com|org|net|gv|ac)$/.test(labels.at(-2)!) ? -2 : -1);
 }
 
 export function splitEmail(email: string): { local: string; domain: string } {
