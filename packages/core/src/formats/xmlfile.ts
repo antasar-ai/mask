@@ -199,12 +199,16 @@ export function xmlEncodingHint(bytes: Uint8Array) {
 async function processXml(input: Uint8Array, ctx: HandlerContext): Promise<Uint8Array> {
   checkSize(input);
   const dec = decodeBytes(input, xmlEncodingHint(input));
+  if (/data:image\//i.test(dec.text)) ctx.issue({ level: 'info', code: 'image-not-checked', message: 'Inline images in the XML were not checked.' });
   let tokens;
   try {
     tokens = tokenizeXml(dec.text);
   } catch (e) {
     if (e instanceof XmlError) throw new SkipFileError('invalid-xml', e.message);
     throw e;
+  }
+  if (tokens.some((t) => t.name && /^(?:binData|base64Binary)$/i.test(localName(t.name)))) {
+    throw new SkipFileError('unsupported', 'XML with embedded binary data cannot be checked');
   }
   const enc = dec.encoding;
   const changed = walkMarkup(
@@ -242,8 +246,8 @@ export const xmlFileHandler: FormatHandler = {
   accepts: (name, head) => {
     const ext = extOf(name);
     if (XML_EXTS.has(ext)) return true;
-    if (ext !== '') return false;
-    return /^(?:\xef\xbb\xbf)?\s*<\?xml\s/.test(asciiHead(head, 64));
+    if (ext !== '' && ext !== 'xls' && ext !== 'doc') return false;
+    return /^\s*(?:<\?xml\s|<Workbook[\s>]|<w:wordDocument[\s>])/i.test(decodeBytes(head).text);
   },
   process: processXml,
   verify: async (output): Promise<VerifyResult> => {

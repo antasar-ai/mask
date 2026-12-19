@@ -16,11 +16,9 @@ import { counts, FileTree, picked } from './tree.tsx';
  * How long a scan takes, measured in headless Chromium on a laptop (fixtures-out/e2e-s7: 1.6 MB in 119 files).
  * Word lists read about 1 MB a second. The AI model, on four threads, starts in 5 s and reads about 1,000
  * characters a second: 2.5 min for that folder, about 10 KB of files a second (15 real project files, 5.6 MB:
- * 6 min). The core reads up to 20 million characters of distinct text whole, however long it takes: about 5.5 h at
- * most. On the graphics card (Chrome on the same laptop) it reads about 11,000 characters a second and starts
- * in about 8 s: 30 min at most. The scan shows the time left. The download is not included.
+ * 6 min). These are rough estimates. The model reads all batches, so large text exports can take much longer.
  */
-const estimate = (bytes: number, on?: Device) => 2 + bytes / 1e6 + (on === 'gpu' ? 8 + Math.min(bytes / 1e5, 1_800) : on === 'cpu' ? 5 + Math.min(bytes / 1e4, 20_000) : 0);
+const estimate = (bytes: number, on?: Device) => 2 + bytes / 1e6 + (on === 'gpu' ? 8 + bytes / 1e5 : on === 'cpu' ? 5 + bytes / 1e4 : 0);
 
 /** The AI model ahead of the scan: being fetched, or why fetching failed. */
 export type ModelState = {
@@ -48,10 +46,11 @@ export type SetupProps = {
   onClear: () => void;
   onModel: () => void;
   onRemoveModel: () => void;
-  onScan: () => void;
+  onScan: (output?: FileSystemDirectoryHandle) => void;
 };
 
 export function Setup(p: SetupProps) {
+  const [output, setOutput] = useState<FileSystemDirectoryHandle>();
   const [details, setDetails] = useState(false);
   // text instead of files: it becomes one file, paste.txt, and takes the same way as any other
   const [pasting, setPasting] = useState(false);
@@ -59,7 +58,7 @@ export function Setup(p: SetupProps) {
     <div className="page">
       <h1 tabIndex={-1}>{p.home ? 'Anonymize project files on your device' : 'Configure masking'}</h1>
       {p.error}
-      {pasting && !p.files.length ? <PasteBox onFiles={p.onFiles} /> : <FilesBox {...p} />}
+      {pasting && !p.files.length ? <PasteBox onFiles={p.onFiles} /> : <FilesBox {...p} onClear={() => { setOutput(undefined); p.onClear(); }} />}
       {p.home ? (
         <>
           <nav className="row links">
@@ -79,8 +78,8 @@ export function Setup(p: SetupProps) {
           <ModelCard {...p} onDetails={() => setDetails(true)} />
           <Remove {...p} />
           <Replace {...p} />
-          <Options {...p} />
-          <Summary {...p} />
+          <Options {...p} output={output} setOutput={setOutput} />
+          <Summary {...p} output={output} />
           {details && <ModelDetails {...p} onClose={() => setDetails(false)} />}
         </>
       )}
@@ -323,7 +322,15 @@ function Replace({ settings, setSettings }: SetupProps) {
   );
 }
 
-function Options({ ui, files, ruled, settings, setSettings, previous, setPrevious }: SetupProps) {
+function Options({ ui, files, ruled, settings, setSettings, previous, setPrevious, output, setOutput }: SetupProps & { output?: FileSystemDirectoryHandle; setOutput: (folder?: FileSystemDirectoryHandle) => void }) {
+  const chooseOutput = async () => {
+    try {
+      const picker = window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> };
+      setOutput(await picker.showDirectoryPicker({ mode: 'readwrite', id: 'masked' }));
+    } catch (e) {
+      if ((e as DOMException).name !== 'AbortError') ui.fail(e);
+    }
+  };
   const [reuse, setReuse] = useState(!!previous);
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
   return (
@@ -338,10 +345,21 @@ function Options({ ui, files, ruled, settings, setSettings, previous, setPreviou
           <WordChips label="Files to leave out" placeholder="Type .pdf, a folder such as Drafts/, or a name, then Enter" value={settings.skip} onChange={(skip) => set({ skip })} />
           {files.length > 0 && words(settings.skip).length > 0 && <p className="meta">{ruled.size ? `${plural(ruled.size, 'file', 'files')} excluded. See the list above.` : 'No file matches.'}</p>}
         </Switch>
-        <Switch label="Exclude files with embedded images" hint="Text inside images isn’t masked (e.g. screenshots, scanned IDs). Off: images stay in the copy." checked={settings.dropPictures} onChange={(on) => set({ dropPictures: on })} />
+        <Switch label="Remove embedded images" hint="Blank PNG, JPEG and GIF images in Office documents, email attachments and ZIP files. Exclude files with other detected pictures, including PDFs with images. Turn off to keep unchecked images." checked={settings.dropPictures} onChange={(on) => set({ dropPictures: on })} />
         <Switch label="Reuse previous recovery key" hint="Load an earlier .antasar key to keep replacements consistent across runs." checked={reuse} onChange={(on) => (setReuse(on), on || setPrevious(undefined))}>
           <KeySlot ui={ui} value={previous} onChange={setPrevious} empty="The .antasar file from an earlier run" />
         </Switch>
+        {canPickFolder && (
+          <Switch label="Save automatically" hint="Choose a folder to save the masked copy without pausing for review. Your originals stay untouched." checked={!!output} onChange={(on) => on ? void chooseOutput() : setOutput(undefined)}>
+            {output && (
+              <div className="row">
+                <Icon name="folder" />
+                <span className="clip grow" title={output.name}>{output.name}</span>
+                <button className="link" onClick={chooseOutput}>Change folder</button>
+              </div>
+            )}
+          </Switch>
+        )}
       </div>
     </section>
   );
@@ -361,7 +379,7 @@ function removes(s: Settings): string[] {
   ];
 }
 
-function Summary({ files, unpicked, ruled, settings, probe, previous, onScan }: SetupProps) {
+function Summary({ files, unpicked, ruled, settings, probe, previous, onScan, output }: SetupProps & { output?: FileSystemDirectoryHandle }) {
   const read = picked(files, unpicked, ruled);
   const c = counts(files, unpicked, ruled);
   const bytes = read.reduce((n, f) => n + f.file.size, 0);
@@ -372,8 +390,10 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan }: 
   const ai = !probe ? 'Checking this computer' : !on ? 'Not on this site' : fresh ? (probe[on].bytes ? `Downloads first, ${mb(probe[on].bytes)}` : 'Downloads first') : <Ready>Ready</Ready>;
   const gone = removes(settings);
   // Firefox and Safari save only a ZIP: say before a scan of hours that this copy can't be saved here
-  const stuck = read.length > 0 && !canPickFolder && !zipFits(bytes, useFreeSpace());
+  const free = useFreeSpace();
+  const stuck = read.length > 0 && !canPickFolder && !zipFits(bytes, free);
   const secs = estimate(bytes, on);
+  const disabled = !probe || noModel || !read.length || stuck || (!!previous && previous.state !== 'ok');
   return (
     <section className="summary" aria-label="Summary">
       <h2>Summary</h2>
@@ -385,7 +405,8 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan }: 
               <>
                 {plural(c.read, 'file', 'files')}
                 {c.cannot + c.rule > 0 && `, ${en(c.cannot + c.rule)} excluded`}
-                {settings.dropPictures && <span className="meta">Files with embedded images excluded</span>}
+                {settings.dropPictures && <span className="meta block">Common embedded images blanked. Files with remaining detected images excluded.</span>}
+                {(settings.groups.person || settings.groups.ids) && <span className="meta block">Recognized SharePoint and OneDrive links disabled.</span>}
               </>
             ) : (
               'None yet'
@@ -399,14 +420,16 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan }: 
               <Example was="Max Müller" now={settings.style === 'realistic' ? shown(settings, 'person', 'Jonas Becker') : shown(settings, 'person', 'Person_001')} />
             </>,
           ],
-          ['Local AI', ai],
+          ['Local AI', <>{ai}{on && <span className="meta block">{on === 'gpu' ? 'GPU · FP16' : 'CPU · INT8'} for the whole folder</span>}</>],
+          ...(output ? ([['Save to', <><bdi>{output.name}</bdi><span className="meta">New subfolder, without review</span></>]] as [string, ReactNode][]) : []),
           ...(read.length ? ([['Est. time', `${about(secs).replace(/^a/, 'A')}${fresh ? ', after the download' : ''}`]] as [string, string][]) : []),
         ]}
       />
+      {bytes >= 1e9 && !stuck && <Note tone="watch">Make cloud files available offline before starting. Large text exports can take hours or days. Keep this tab open and save to a new local folder with enough free space.</Note>}
       {stuck && <Note tone="risk">{tooBig(bytes)}</Note>}
       {files.length ? (
-        <button className="btn pri big" disabled={!probe || noModel || !read.length || stuck || (!!previous && previous.state !== 'ok')} onClick={onScan}>
-          Start masking
+        <button className="btn pri big" disabled={disabled} onClick={() => onScan(output)}>
+          {output ? 'Mask and save' : 'Start masking'}
         </button>
       ) : (
         <button className="btn pri big" onClick={() => document.getElementById('files')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>

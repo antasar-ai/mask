@@ -193,7 +193,7 @@ function emitParagraph(em: Emitter, lines: Line[]): void {
   if (lines.length === 0) return;
   const first = lines[0]!;
   const last = lines[lines.length - 1]!;
-  if (lines.length > MAX_BLOCK_LINES || last.end - first.start > MAX_BLOCK_CHARS) {
+  if (lines.length > 1 && (lines.length > MAX_BLOCK_LINES || last.end - first.start > MAX_BLOCK_CHARS)) {
     for (const l of lines) emitParagraph(em, [l]);
     return;
   }
@@ -230,6 +230,34 @@ function tableCells(line: Line): CellSpan[] {
     }
   }
   return cells;
+}
+
+/** A fixed-width text report with a header and at least two aligned rows.
+ * Pass column names to the model just as in a spreadsheet. Unaligned text
+ * stays together as prose. Leave the original whitespace and line breaks alone.
+ */
+function emitAligned(em: Emitter, lines: Line[], table: number): boolean {
+  if (lines.length < 3) return false;
+  const header = lines[0]!.text;
+  const starts = [0, ...Array.from(header.matchAll(/ {2,}(?=\S)/g), (m) => m.index + m[0].length)];
+  if (starts.length < 2 || starts.length > 100 || !/^\S/.test(header)) return false;
+  const names = starts.map((s, i) => header.slice(s, starts[i + 1]).trim());
+  if (!names.every((name) => /\p{L}/u.test(name))) return false;
+  for (const line of lines) {
+    for (const s of starts) {
+      if (!line.text[s] || /\s/.test(line.text[s]!) || (s && line.text[s - 1] !== ' ')) return false;
+    }
+  }
+  lines.forEach((line, row) => {
+    const record = '#table' + table + '!r' + (row + 1);
+    starts.forEach((s, col) => {
+      const value = line.text.slice(s, starts[col + 1]).trimEnd();
+      const ctx: SegmentContext = row ? { kind: 'cell', record, field: names[col]! } : { kind: 'header-cell' };
+      const out = rewriteRaw(em.rewrite, value, record + 'c' + (col + 1), ctx);
+      if (out !== undefined) em.splices.push({ start: line.start + s, end: line.start + s + value.length, text: out });
+    });
+  });
+  return true;
 }
 
 function emitTable(em: Emitter, lines: Line[], tableNo: number): void {
@@ -306,7 +334,10 @@ function processTextLike(src: string, markdown: boolean, rewrite: Rewrite): Spli
     let j = i;
     while (j < lines.length && !isBlank(lines[j]!)) j++;
     const block = lines.slice(i, j);
-    if (!markdown) emitParagraph(em, block);
+    if (!markdown) {
+      if (emitAligned(em, block, tableNo + 1)) tableNo++;
+      else emitParagraph(em, block);
+    }
     else {
       let para: Line[] = [];
       let k = 0;
@@ -335,6 +366,10 @@ function processTextLike(src: string, markdown: boolean, rewrite: Rewrite): Spli
 async function processText(input: Uint8Array, ctx: HandlerContext, markdown: boolean): Promise<Uint8Array> {
   checkSize(input);
   const dec = decodeBytes(input);
+  if (ENCODED_MAIL.test(dec.text)) throw new SkipFileError('unsupported', 'A mail with an encoded body, saved under a name that is not .eml');
+  if (!TEXT_EXTS.has(extOf(ctx.path))) {
+    ctx.issue({ level: 'warn', code: 'plain-text-only', message: 'Unknown format read as plain text. Check any embedded or encoded content.' });
+  }
   return finishText(input, ctx, dec, processTextLike(dec.text, markdown, withLimits(ctx.rewrite, dec)));
 }
 
@@ -391,14 +426,11 @@ function controlRatio(text: string): number {
 }
 
 // a mail saved under another name: its encoded body would be copied as it is
-const ENCODED_MAIL = /^content-transfer-encoding:[ \t]*(?:base64|quoted-printable)[ \t]*\r?$/im;
+export const ENCODED_MAIL = /^content-transfer-encoding:[ \t]*(?:base64|quoted-printable)[ \t]*\r?$/im;
 
 export const textFallbackHandler: FormatHandler = {
   id: 'text-fallback',
-  accepts: (_name, head) => looksLikeText(head),
-  process: (input, ctx) => {
-    if (ENCODED_MAIL.test(decodeBytes(input).text)) throw new SkipFileError('unsupported', 'A mail with an encoded body, saved under a name that is not .eml');
-    return processText(input, ctx, false);
-  },
+  accepts: (name, head) => !/\.(?:docx?|docm|dot[xm]?|xlsx?|xls[mrb]|xlt[xm]?|pptx?|pptm|pot[xm]?|pps[xm]?|pdf|oft|msg|antasar|one|onepkg|vsdx?|mpp|pbix)$/i.test(name) && looksLikeText(head),
+  process: (input, ctx) => processText(input, ctx, false),
   verify: async (output) => verifyDecodes(output),
 };

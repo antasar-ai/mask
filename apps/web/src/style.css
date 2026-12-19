@@ -642,6 +642,7 @@ textarea {
   color: var(--mute);
 }
 .recap dd {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -957,11 +958,31 @@ textarea {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+.paths li {
+  line-height: 20px;
+  padding: 3px 0;
+}
+.paths bdi {
+  color: var(--ink-2);
+}
 .paths.held li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 8px 0;
+}
+.paths.held button {
+  justify-self: start;
+  white-space: nowrap;
+}
+@media (max-width: 540px) {
+  .paths.held li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fold-body {
+    padding-left: 0;
+  }
 }
 .paths.held li + li {
   border-top: 1px solid var(--fog);
@@ -2299,7 +2320,21 @@ button.slot {
     right: 16px;
   }
   .recap > div {
-    grid-template-columns: 100px 1fr;
+    grid-template-columns: 86px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .switch-row {
+    position: relative;
+  }
+  .switch-row .hint {
+    position: static;
+  }
+  .switch-row .hint-pop {
+    max-width: min(260px, 100%);
+  }
+  .recap dd > .ex {
+    flex-wrap: wrap;
+    white-space: normal;
   }
   .summary {
     padding: 20px;

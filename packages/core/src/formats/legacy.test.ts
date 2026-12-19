@@ -19,9 +19,9 @@ async function refusal(bytes: Uint8Array, name: string) {
 }
 
 describe('files we recognise but cannot mask', () => {
-  it('refuses RTF under any name: its escapes hide names from the plain-text fallback', async () => {
+  it('keeps mislabelled RTF away from the plain-text fallback', async () => {
     const rtf = utf8("{\\rtf1\\ansi J\\'fcrgen M\\'fcller}");
-    expect(await refusal(rtf, 'brief.rtf')).toEqual({ handler: 'legacy', reason: 'unsupported', message: 'RTF files cannot be masked yet: save it as .docx to mask it' });
+    expect(registry.find('brief.rtf', rtf)?.id).toBe('rtf');
     expect((await refusal(rtf, 'brief.txt')).handler).toBe('legacy');
     expect(textFallbackHandler.accepts('brief.dat', rtf)).toBe(false);
   });

@@ -851,7 +851,7 @@ async function processAttachment(job: Job, msg: MessageState, path: string, dept
       let result: Uint8Array | null;
       let refused = false;
       try {
-        result = await job.ctx.recurse(name, bytes);
+        result = await job.ctx.recurse(name, bytes, true);
       } catch (e) {
         // an attachment its handler refuses (encrypted, scanned, an older format) cannot be checked
         if (!(e instanceof SkipFileError || e instanceof UnsupportedPartError)) throw e;
@@ -859,17 +859,17 @@ async function processAttachment(job: Job, msg: MessageState, path: string, dept
         refused = true;
       }
       if (refused) {
-        removeAttachmentData(job, st, data);
+        removeAttachmentData(job, st, data, name);
       } else if (result) {
         if (job.write && !sameBytes(result, bytes)) {
           job.set(data.stream, result);
           if (data.entry) setSize(data.entry, bytes.length, result.length, 0);
           st.psChanged = true;
         }
-      } else if (mime.startsWith('image/') || IMAGE_EXT.has(ext)) {
+      } else if (!job.ctx.blankImages && (mime.startsWith('image/') || IMAGE_EXT.has(ext))) {
         job.issue('info', 'image-not-checked', 'Image attachment copied, not checked', name);
       } else {
-        removeAttachmentData(job, st, data);
+        removeAttachmentData(job, st, data, name);
       }
     }
   }
@@ -880,8 +880,8 @@ async function processAttachment(job: Job, msg: MessageState, path: string, dept
 }
 
 /** The attachment stays listed with its (masked) name; its content goes. No name in the message: it goes into the report. */
-function removeAttachmentData(job: Job, st: MessageState, data: PropItem): void {
-  job.issue('warn', 'attachment-removed', 'An attachment was removed: it cannot be checked', data.stream);
+function removeAttachmentData(job: Job, st: MessageState, data: PropItem, name: string): void {
+  job.issue('warn', 'attachment-removed', 'An attachment was removed: it cannot be checked', name);
   if (!job.write) return;
   dropItem(job, st.ps, data);
   st.psChanged = true;

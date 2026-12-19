@@ -6,6 +6,7 @@ import { SkipFileError, UnsupportedPartError, type FormatHandler, type HandlerCo
 import { extOf, sameBytes, utf8 } from './encoding.ts';
 import { IMAGE_EXT, isSystemFile } from './media.ts';
 import { stripImageMetadata } from './imagemeta.ts';
+import { OutputPaths } from './paths.ts';
 import { rewriteText } from './text.ts';
 import { entryBytes, readZip, stripExtra, withContent, writeZip, type ZipEntry } from './zipio.ts';
 
@@ -19,14 +20,23 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
   const renamed = new Map<string, string>();
   // .DS_Store, Thumbs.db, desktop.ini, __MACOSX/ and ._ AppleDouble files are left out of the output. A name
   // written on Windows may separate folders with backslashes, which unpackers read as folders: so do we.
-  const entries = archive.entries.filter((e) => !isSystemFile(e.name)).map((e) => (e.name.includes('\\') ? { ...e, name: e.name.replace(/\\/g, '/') } : e));
+  const entries = archive.entries.map((e) => {
+    const name = e.name.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+    return name === e.name ? e : { ...e, name, normalized: true };
+  }).filter((e) => !isSystemFile(e.name) && (e.name || e.usize));
   for (const e of entries) {
+    if (!e.name || (e.name.endsWith('/') && e.usize)) throw new SkipFileError('unsafe', 'Invalid archive directory');
     const comps = e.name.split('/');
+    if (comps.some((c, i) => c === '..' || c === '.' || (!c && i < comps.length - 1) || /[\x00-\x1f]/.test(c)) || /^[a-z]:/i.test(e.name)) {
+      throw new SkipFileError('unsafe', 'The archive contains an invalid file path');
+    }
     comps.forEach((c, i) => {
-      if (!c || renamed.has(c)) return;
+      const folder = i < comps.length - 1;
+      const key = folder ? c + '/' : c;
+      if (!c || renamed.has(key)) return;
       const loc = `${comps.slice(0, i + 1).join('/')}#name`;
-      const out = rewriteText(ctx.rewrite, c, loc, { kind: 'file-name', limits: { forbidden: FORBIDDEN_NAME_CHARS } });
-      renamed.set(c, out === undefined ? c : out.replace(/[/\\:*?"<>|\r\n]/g, '_'));
+      const out = rewriteText(ctx.rewrite, c, loc, { kind: 'file-name', field: folder ? 'folder' : undefined, limits: { forbidden: FORBIDDEN_NAME_CHARS } });
+      renamed.set(key, out === undefined ? c : out.replace(/[/\\:*?"<>|\r\n]/g, '_'));
     });
   }
   const out: ZipEntry[] = [];
@@ -35,23 +45,18 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
   const targets = entries.map((e) =>
     e.name
       .split('/')
-      .map((c) => (c ? (renamed.get(c) ?? c) : c))
+      .map((c, i, all) => (c ? (renamed.get(i < all.length - 1 ? c + '/' : c) ?? c) : c))
       .join('/'),
   );
   // Every output name, lowercased (unpacking on Windows or macOS ignores case). Names that stay are
   // reserved first, so a renamed entry never lands on one that comes later in the archive.
-  const usedNames = new Set<string>(entries.filter((e, i) => targets[i] === e.name).map((e) => e.name.toLowerCase()));
+  const paths = new OutputPaths();
+  const unchanged = targets.map((t, i) => t === entries[i]!.name);
+  for (const same of [true, false]) {
+    for (const [i, e] of entries.entries()) if (unchanged[i] === same) targets[i] = paths.claim(e.name, targets[i]!);
+  }
   for (const [i, e] of entries.entries()) {
-    let name = targets[i]!;
-    if (name !== e.name && !e.name.endsWith('/')) {
-      // Two names that became the same get a number (folders that meet are merged).
-      const base = name;
-      for (let n = 2; usedNames.has(name.toLowerCase()); n++) {
-        const dot = base.lastIndexOf('.');
-        name = dot > base.lastIndexOf('/') + 1 ? `${base.slice(0, dot)} (${n})${base.slice(dot)}` : `${base} (${n})`;
-      }
-    }
-    usedNames.add(name.toLowerCase());
+    const name = targets[i]!;
     const isDir = e.name.endsWith('/');
     let entry: ZipEntry = e;
     if (!isDir && e.usize > 0) {
@@ -59,7 +64,7 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
       let result: Uint8Array | null;
       try {
         bytes = entryBytes(e);
-        result = await ctx.recurse(e.name, bytes);
+        result = await ctx.recurse(e.name, bytes, true);
       } catch (err) {
         // an entry its handler refuses (encrypted, scanned, an older format) or stored with a method we
         // cannot unpack cannot be checked: it is left out, like one no handler reads
@@ -68,7 +73,7 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
         result = null;
       }
       if (result === null) {
-        if (bytes && IMAGE_EXT.has(extOf(e.name))) {
+        if (bytes && !ctx.blankImages && IMAGE_EXT.has(extOf(e.name))) {
           ctx.issue({ level: 'info', code: 'not-checked', message: `Image ${e.name} copied, not checked`, part: e.name });
           const clean = ctx.mode === 'write' ? stripImageMetadata(bytes, extOf(e.name)) : bytes;
           // packed pictures do not pack again
@@ -79,7 +84,7 @@ async function processZip(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
         }
       } else if (!sameBytes(result, bytes!)) entry = withContent(e, result);
     }
-    if (name !== e.name || e.rawName.includes(0x5c)) {
+    if (name !== e.name || 'normalized' in e) {
       entry = {
         ...entry,
         name,

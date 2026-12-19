@@ -330,6 +330,14 @@ describe('register tokens that are not names', () => {
 });
 
 describe('model spans on ticket keys', () => {
+  it('keeps a ticket reference and applies the registered suffix inside a marked signature', async () => {
+    const model = namesModel(['GrüßeFlorian', 'MAX-77']);
+    const { job, out } = await run([file('tickets.csv', 'Issue key,Comment\nMAX-77,"25/Jan/26 11:09 AM;ab;Viele GrüßeFlorian"\n')], {}, model);
+    expect(job.files.get('tickets.csv')).toMatchObject({ status: 'written' });
+    expect(out.get('tickets.csv')).toMatch(/^Issue key,Comment\nMAX-77,"25\/Jan\/26 11:09 AM;\[\[id\]\];Viele Grüße\[\[/);
+    expect(out.get('tickets.csv')).not.toContain('Florian');
+  });
+
   it('keeps a Jira key the model calls an account number', async () => {
     const job = new MaskJob(testLexicon(), registry());
     const text = 'PLM-748 wurde von Kunde 4711-883 gemeldet.';
@@ -763,4 +771,154 @@ describe('the review decides about a person, not about the words they share', ()
     expect(out[1]).not.toMatch(/Peter|Schmidt/);
     expect(job.entries().find((e) => e.text === 'Peter Schmidt')).toMatchObject({ decision: 'mask' });
   });
+});
+
+describe('mixed folder exports', () => {
+  it('keeps short, plus-tagged, role and numeric mailboxes distinct, inert and stable with companies off', async () => {
+    const input = "a@northwind.de 47@northwind.de anne+team@northwind.de anne+sales@northwind.de o'neill@northwind.de info@northwind.de";
+    const { out, job } = await run([file('mail.txt', input)], { groups: { person: true, org: false, address: true, ids: true, amount: false } });
+    const masked = out.get('mail.txt')!;
+    expect(masked, JSON.stringify([...job.files.values()])).toBeDefined();
+    for (const v of input.split(' ')) expect(masked).not.toContain(v);
+    expect(new Set(masked.split(' ')).size).toBe(6);
+    expect(masked.match(/\.example/g)).toHaveLength(6);
+    expect(new Restorer(job.restoreData().entries).restore(masked).text).toBe(input);
+  });
+
+  it('distinguishes people who share a surname and restores each placeholder', async () => {
+    const text = 'Anna Schmidt and Peter Schmidt.';
+    const { job, out } = await run([file('names.txt', text)], { style: 'placeholder' }, namesModel(['Anna Schmidt', 'Peter Schmidt']));
+    const value = out.get('names.txt')!;
+    expect(new Set(value.match(/Person_\d+/g)).size).toBe(2);
+    expect(new Restorer(job.restoreData().entries).restore(value).text).toBe(text);
+  });
+
+  it('masks dotted folder names and replaces the full sharing target including encoded paths and tokens', async () => {
+    const url = 'https://acme.sharepoint.com/:x:/r/Staff/Anna%20Schmidt.xlsx?e=secretcode';
+    const { job, out } = await run([file('Anna.Schmidt/a.txt', url + ' https://1drv.ms/u/s!private')], {}, namesModel(['Anna Schmidt']));
+    expect([...out.keys()][0]).not.toMatch(/Anna|Schmidt/);
+    expect([...out.values()][0]).toMatch(/^https:\/\/link\.example\/[a-z]+ https:\/\/link\.example\/[a-z]+$/);
+    expect(job.overview()).toContainEqual({ kind: 'links', count: 2 });
+  });
+
+  it('handles Graph fields, grouped IBANs, international contacts and tabular HTML exports', async () => {
+    const { out } = await run([
+      file('users.json', JSON.stringify({ businessPhones: ['4255550123'], employeeId: 'E12876', clientSecret: 'donttell', userPrincipalName: 'u@contoso.com' })),
+      file('invoice.txt', 'de89\u202f3704 0044 0532 0130 00\n(415) 555-0199'),
+      file('contacts.xls', '<html><table><tr><td>jd@contoso.com</td></tr></table></html>'),
+    ]);
+    expect(out.size).toBe(3);
+    expect(JSON.parse(out.get('users.json')!)).toMatchObject({ businessPhones: ['[[phone]]'], employeeId: '[[id]]', clientSecret: '[[secret]]' });
+    expect(out.get('invoice.txt')).toBe('[[iban]]\n[[phone]]');
+    expect(out.get('contacts.xls')).toContain('<td>');
+    expect([...out.values()].join('')).not.toContain('contoso.com');
+  });
+
+  it('rewrites RTF escapes and metadata and rejects damaged or opaque inputs', async () => {
+    const { out, job } = await run([
+      file('memo.rtf', String.raw`{\rtf1\ansi\ansicpg1252{\info{\author Anna Schmidt}}Hallo Max M\'fcller.}`),
+      file('private.antasar', 'a private key'), file('damaged.docx', 'unpacked?'), file('broken.json', '{"employeeId":'),
+      file('binary.csv', 'name,foo\x00bar'), file('object.rtf', String.raw`{\rtf1{\object hidden}}`),
+    ], {}, namesModel(['Anna Schmidt', 'Max Müller']));
+    expect([...out.keys()], JSON.stringify([...job.files.values()])).toEqual(['memo.rtf']);
+    expect(out.get('memo.rtf')).not.toMatch(/Schmidt|Anna|Max|fcller/);
+  });
+
+  it('keeps file and directory names distinct across case and Unicode normalization', async () => {
+    const paths = ['A.txt', 'a.txt/list.txt', 'NUL.txt', 'Å.txt', 'A\u030a.txt', 'x'.repeat(240) + '.txt', 'notes. /aux'];
+    const { out } = await run(paths.map((s) => file(s, 'note')));
+    expect([...out.keys()]).toEqual(['A.txt', 'a.txt (2)/list.txt', '_NUL.txt', 'Å.txt', 'A\u030a (2).txt', 'File.txt', 'notes/_aux']);
+  });
+});
+
+it('uses known surnames after titles and in person fields without masking the same ordinary word everywhere', async () => {
+  const { out } = await run([
+    file('directory.csv', 'First Name,Last Name,Region\nAnna,Koch,West\n'),
+    file('owners.csv', 'Tags,Number\nReview; Koch; Finance,42\n'),
+    file('Koch.txt', 'Herr Koch. Der Koch kocht.\n@Koch: ok. Koch ist ein Beruf.\n'),
+  ], {}, namesModel([]));
+  expect(out.get('directory.csv')).not.toMatch(/Anna|Koch/);
+  expect(out.get('owners.csv')).toContain('Review; Koch; Finance');
+  expect(out.get('Koch.txt')).toContain('Der Koch kocht.');
+  expect(out.get('Koch.txt')).toContain('Koch ist ein Beruf.');
+  expect(out.get('Koch.txt')).not.toMatch(/Herr Koch|@Koch/);
+});
+
+it('uses tentative model evidence only for a name confirmed in a different file', async () => {
+  const model: NerModel = { id: 'uncertain', detect: async (texts) => texts.map((t) =>
+    Array.from(t.matchAll(/Koch|Zorblat/g), (m) => ({
+      start: m.index, end: m.index + m[0].length, label: 'person', score: 0.45, soft: true,
+    }))) };
+  const { out } = await run([file('memo.txt', 'Koch und Zorblat'), file('staff.csv', 'First Name,Last Name\nAnna,Koch\n')], {}, model);
+  expect(out.get('memo.txt')).toContain('und Zorblat');
+  expect(out.get('memo.txt')).not.toContain('Koch');
+});
+
+it('parses number-first addresses only where the model identified an address', async () => {
+  const ordinary = 'There were 30 minutes of drive time. We have 2 full court hearings this week.';
+  const address = '221B Baker Street, London';
+  const { out } = await run([file('memo.txt', ordinary + '\n\n' + address)], {}, {
+    id: 'address',
+    detect: async (texts) => texts.map((t) => {
+      const start = t.indexOf(address);
+      return start < 0 ? [] : [{ start, end: start + address.length, label: 'address', score: 0.99 }];
+    }),
+  });
+  expect(out.get('memo.txt')).toContain(ordinary);
+  expect(out.get('memo.txt')).not.toContain('Baker Street');
+});
+
+it('does not mistake the end of a date and a later title for a US street address', async () => {
+  const text = 'Ab 12.03.2027 die Verwaltung. Laut Herrn Prof. Dr. Weber ist sie bereit.';
+  const { out } = await run([file('memo.txt', text)]);
+  expect(out.get('memo.txt')).toContain('12.03.2027 die Verwaltung. Laut Herrn Prof. Dr.');
+});
+
+it('coalesces repeated labelled cells and keeps their counts and replacements', async () => {
+  const f = file('export.csv', 'Owner,Area\n' + 'Anna Schmidt,North\n'.repeat(1000));
+  const { job, out } = await run([f], {}, namesModel(['Anna Schmidt']));
+  expect(job.scanner.texts.length).toBeLessThan(10);
+  expect(job.reg.pairs.get('anna|schmidt')?.mentions).toBe(1000);
+  expect(out.get('export.csv')).not.toMatch(/Anna|Schmidt/);
+});
+
+it('uses the column role when the model recognizes the same word as both a first and family name', async () => {
+  const { out, job } = await run([file('staff.csv', 'First Name,Last Name\nTaylor,Smith\nSam,Taylor\n')], {}, namesModel(['Taylor', 'Smith', 'Sam']));
+  const m = job.getMasker();
+  expect(m.firstMap.get('taylor')).toBeDefined();
+  expect(m.lastMap.get('taylor')).toBeDefined();
+  expect(out.get('staff.csv')).toContain('[[' + m.firstMap.get('taylor') + ']],');
+  expect(out.get('staff.csv')).toContain(',[[' + m.lastMap.get('taylor') + ']]');
+});
+
+it('asks the same model about a local line and keeps its decision specific to that occurrence', async () => {
+  const reread: string[] = [];
+  const model: NerModel = {
+    id: 'context',
+    detect: async (texts) => texts.map((t) => {
+      if (t.includes('\n')) return [];
+      reread.push(t);
+      if (t !== 'Koch reviewed the plan.') return [];
+      return [{ start: 0, end: 4, label: 'person', score: 0.98 }];
+    }),
+  };
+  const { out } = await run([
+    file('staff.csv', 'First Name,Last Name\nAnna,Koch\n'),
+    file('memo.txt', 'Koch reviewed the plan.\nKoch ist ein Beruf.'),
+  ], {}, model);
+  expect(reread).toContain('Koch reviewed the plan.');
+  expect(out.get('memo.txt')).toContain('Koch ist ein Beruf.');
+  expect(out.get('memo.txt')).not.toContain('Koch reviewed');
+});
+
+it('lets the model distinguish a deadline from the same word in a full name nearby', async () => {
+  const model: NerModel = {
+    id: 'calendar',
+    detect: async (texts) => texts.map((t) => t.includes('John May') ? [...t.matchAll(/John May|May/g)].map((m) => ({
+      start: m.index, end: m.index + m[0].length, label: 'person', score: 0.95,
+    })) : []),
+  };
+  const { out } = await run([file('report.txt', 'Due by May. Another note.\n\nAsk John May for details.')], {}, model);
+  expect(out.get('report.txt')).toContain('Due by May.');
+  expect(out.get('report.txt')).not.toContain('John May');
 });

@@ -3,6 +3,12 @@
 import { TITLES } from './detect/words.ts';
 import { foldUmlauts, nameKey, stripDiacritics } from './text/normalize.ts';
 
+// A month can double as a name. Use the same languages as the word lists.
+const months = new Set(['en', 'de'].flatMap((locale) => {
+  const fmt = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
+  return Array.from({ length: 12 }, (_, i) => fmt.format(Date.UTC(2020, i, 1)).toLowerCase());
+}));
+
 export type Gender = 'm' | 'f' | 'u';
 
 export interface SubstitutePools {
@@ -151,8 +157,19 @@ export class Lexicon {
     return this.common.size ? this.common.has(l) || this.common.has(foldUmlauts(l)) : this.isWord(token);
   }
 
+  isMonth(token: string): boolean {
+    return months.has(token.toLowerCase());
+  }
+
   isHonorific(token: string): boolean {
     return HONORIFICS.has(token.toLowerCase().replace(/\.$/, ''));
+  }
+
+  /** Match the visible suffix the register uses when an export joined a label and a name. */
+  gluedSuffix(token: string): string | undefined {
+    const parts = /^(\p{Lu}\p{Ll}{3,})(\p{Lu}\p{Ll}+)$/u.exec(token);
+    if (parts && this.isOrdinary(parts[1]!) && !this.isLexiconName(token)) return parts[2];
+    return undefined;
   }
 
   isOrdinary(token: string): boolean {

@@ -8,9 +8,9 @@ import type { Context, LiteralType, Register, Source } from '../register.ts';
 import { SOURCE_CONFIDENCE } from '../register.ts';
 import { own } from '../text/normalize.ts';
 import type { Segment, SegmentKind } from '../types.ts';
-import { cueValue, type CueType, readField, trackerIdField } from './fields.ts';
+import { cueValue, type CueType, jiraParts, readField, trackerIdField } from './fields.ts';
 import { parsePersonName, parseUsername, splitCamel } from './names.ts';
-import { findPatterns, JIRA_MENTION_RE, RESERVED_DOMAIN, splitEmail } from './patterns.ts';
+import { findPatterns, JIRA_MENTION_RE, RESERVED_DOMAIN, SHARE_LINK, splitEmail } from './patterns.ts';
 import { anyOf, capitalise, FEMALE_TITLES, MALE_TITLES, STREET_ALONE, STREET_PREPOSITIONS, STREET_WORDS } from './words.ts';
 
 const CAP = String.raw`\p{Lu}[\p{L}\p{M}'’]*[\p{L}\p{M}]`;
@@ -73,14 +73,31 @@ export function modelText(text: string, kind: SegmentKind, field?: string): { te
   return { text: label + t, at: label.length };
 }
 
-/** The key of a segment's text in the model's spans: the same text under another label may read otherwise. */
-export const spanKey = (text: string, kind: SegmentKind, field?: string) => `${kind}\u0001${LABELLED.has(kind) ? (field ?? '') : ''}\u0001${text}`;
+// The marks live until the folder is written. Keep long paragraphs out of
+// the lookup keys. Hash both ways and include length to distinguish large
+// segments. Marks with a shared key are unioned, never overwritten.
+function compactKey(text: string) {
+  if (text.length <= 128) return '=' + text;
+  let a = 2166136261;
+  let b = 5381;
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 16777619);
+    b = Math.imul(b, 33) ^ text.charCodeAt(text.length - 1 - i);
+  }
+  return `#${text.length}:${a}:${b}`;
+}
+
+/** The same text under another label may read otherwise. */
+export const spanKey = (text: string, kind: SegmentKind, field?: string) =>
+  `${kind}\u0001${LABELLED.has(kind) ? compactKey(field ?? '') : ''}\u0001${compactKey(text)}`;
 
 /** A person or company the model marked in a segment, in the segment's own text. */
 export interface ModelMark {
   start: number;
   end: number;
   label: 'person' | 'org';
+  /** A secondary person prediction, useful only for a name confirmed independently. */
+  tentative?: boolean;
 }
 
 /**
@@ -98,14 +115,11 @@ export interface ModelText {
   kind: SegmentKind;
   key: string;
   at: number;
+  repeats?: number;
 }
 
-/**
- * The model reads all text up to this many characters of distinct text, however long that takes: about 5.5 hours
- * on the processor, 30 minutes on the graphics card. The scan shows the time left. It is a ceiling for the worker's
- * memory (the text is held twice, about 80 MB), not for time.
- */
-export const FULL_TEXT_BUDGET = 20_000_000;
+/** Only explicit diagnostic runs should limit text coverage. The app batches instead. */
+export const FULL_TEXT_BUDGET = Infinity;
 
 /** What the scanner writes to: the register, or a recorder on another thread. It never reads the register back. */
 export interface RegisterSink {
@@ -163,7 +177,7 @@ export function recordingScanner(lex: Lexicon, keepText: boolean): { scanner: Sc
     scanner,
     record: () => ({
       ops: rec.ops,
-      texts: scanner.texts.map(({ path: _p, ...t }) => t),
+      texts: scanner.texts,
       textLeft: scanner.partial,
     }),
   };
@@ -186,7 +200,24 @@ export class Scanner<R extends RegisterSink = Register> {
   get textFull(): boolean {
     return this.textChars >= this.textBudget;
   }
+  // A repeated value with the same field in the same file receives the same
+  // model result. Store its multiplicity instead of retaining a million cells.
+  private readonly repeated = new Map<string, ModelText>();
   private seenTexts = new Map<string, string>();
+
+  /** Flush between files on either large documents or many small cells. */
+  get batchReady(): boolean {
+    return this.textChars >= 250_000 || this.texts.length >= 16_000;
+  }
+
+  /** Only the optional review count is partial. The register and the model's marks survive each batch. */
+  releaseTexts() {
+    if (this.texts.length) this.partial = true;
+    this.texts.length = 0;
+    this.seenTexts.clear();
+    this.repeated.clear();
+    this.textChars = 0;
+  }
 
   constructor(reg: R, textBudget = FULL_TEXT_BUDGET) {
     this.reg = reg;
@@ -195,21 +226,25 @@ export class Scanner<R extends RegisterSink = Register> {
   }
 
   segment(seg: Segment, path: string) {
+    const parts = jiraParts(seg);
+    if (parts) {
+      for (const { segment } of parts) this.segment(segment, path);
+      return;
+    }
     const text = seg.text;
     if (!text) return;
     const { kind, field } = seg.ctx;
     const cue = kind === 'cell' || kind === 'json-value' || kind === 'attribute' ? readField(field).cue : undefined;
     if (this.cued(seg, path, cue)) return;
-    if (!/\p{L}/u.test(text)) return;
     const ctxAt = (at: number): Context => windowContext(text, at, path, kind, field);
 
+    if (text.includes('://')) for (const m of text.matchAll(SHARE_LINK)) this.reg.addLiteral('link', m[0], path);
     for (const h of findPatterns(text)) {
       if (h.type === 'email') this.email(h.text, ctxAt(h.start));
-      // a value found by its shape is found again wherever it stands; one found by its cue word is replaced
-      // everywhere, also where no cue precedes it. IBANs carry a checksum, so the raw sweep searches for them.
-      else if (h.cued || h.type === 'iban') this.reg.addLiteral(h.type, h.text, path);
+      // Count fixed shapes even in entirely numeric cells and verify the copy against them.
+      else this.reg.addLiteral(h.type, h.text, path);
     }
-    if (kind === 'json-key') return;
+    if (kind === 'json-key' || !/\p{L}/u.test(text)) return;
     this.handles(text, ctxAt);
     this.streets(text, path);
     if (GENDER_HINT.test(text)) for (const m of text.matchAll(GENDER_RE)) this.reg.hintGender(m[2]!, MALE_TITLES.includes(m[1]!) ? 'm' : 'f');
@@ -230,6 +265,12 @@ export class Scanner<R extends RegisterSink = Register> {
       this.partial = true;
       return;
     }
+    if (this.texts.at(-1)?.path !== path) this.repeated.clear();
+    const prior = this.repeated.get(t.key);
+    if (prior && prior.text === t.text) {
+      prior.repeats = (prior.repeats ?? 1) + (t.repeats ?? 1);
+      return;
+    }
     // one copy per distinct text, so the file's whole string is not kept alive by a slice, and a repeated text is
     // not copied again; a repeated text is read once (classify.ts), so only the first counts
     let text = this.seenTexts.get(t.text);
@@ -238,7 +279,9 @@ export class Scanner<R extends RegisterSink = Register> {
       this.seenTexts.set(text, text); // the copy as the key too: a slice as key would keep its file alive
       this.textChars += text.length;
     }
-    this.texts.push({ ...t, text, key: own(t.key), path });
+    const kept = { ...t, text, key: own(t.key), path };
+    this.repeated.set(kept.key, kept);
+    this.texts.push(kept);
     this.onKeep?.(text, path);
   }
 
@@ -284,8 +327,8 @@ export class Scanner<R extends RegisterSink = Register> {
   }
 
   /** File and folder names: split at _ - . and glued words, read by the model like any text. */
-  fileName(name: string, path: string) {
-    this.segment({ text: fileNameText(name, this.lex), loc: 'file-name', ctx: { kind: 'file-name' } }, path);
+  fileName(name: string, path: string, folder = false) {
+    this.segment({ text: fileNameText(name, this.lex, folder), loc: 'file-name', ctx: { kind: 'file-name' } }, path);
   }
 
   private email(email: string, ctx: Context) {
@@ -294,7 +337,7 @@ export class Scanner<R extends RegisterSink = Register> {
     if (RESERVED_DOMAIN.test(domain)) return;
     if (!this.lex.isFreemail(domain)) this.domain(domain, ctx);
     if (this.lex.isRoleMailbox(local)) return;
-    const p = parseUsername(local, this.lex);
+    const p = parseUsername(local.split('+')[0]!, this.lex);
     if (p) this.reg.addName(p.first, p.last, 'email', SOURCE_CONFIDENCE.email, ctx);
   }
 
@@ -348,9 +391,9 @@ export class Scanner<R extends RegisterSink = Register> {
  * A file or folder name as the model reads it and the masker writes it: "Protokoll_MuellerNeu.docx" is "Protokoll
  * Mueller Neu". Only spaces are put in, so an offset in it maps back to the name (Masker.fileName).
  */
-export function fileNameText(name: string, lex: Lexicon): string {
-  const dot = name.lastIndexOf('.');
-  return splitCamel((dot > 0 ? name.slice(0, dot) : name).replace(/_/g, ' '), lex);
+export function fileNameText(name: string, lex: Lexicon, folder = false): string {
+  const dot = folder ? -1 : name.lastIndexOf('.');
+  return splitCamel((dot > 0 ? name.slice(0, dot) : name).replace(/[_.]/g, ' '), lex);
 }
 
 /** About 64 tokens each side, cut at whitespace; cells are rendered as "Field: value". */

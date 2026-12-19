@@ -13,7 +13,10 @@ export interface PatternHit {
   cued?: boolean;
 }
 
-export const EMAIL_RE = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}-]+\.)+[A-Za-z]{2,24}(?![\p{L}\p{N}-])/gu;
+/** An original link can carry a sharing token, email or encoded path. */
+export const SHARE_LINK = /https?:\/\/(?:[\w.-]+\.sharepoint\.(?:com|de|us|cn)|1drv\.ms|onedrive\.live\.com)\/[^\s<>"\]]+/gi;
+
+export const EMAIL_RE = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]+(?:['’][\p{L}\p{M}\p{N}._%+-]+)*@(?:[\p{L}\p{N}-]+\.)+[A-Za-z]{2,24}(?![\p{L}\p{N}-])/gu;
 
 // +49 89 123456-78, 0049 (0)89 1234567, 089/1234567, 0171 2345678, +41 44 123 45 67, (089) 12 34 56
 const PHONE_RE = /(?<![\p{L}\p{N}+])(?:(?:\+|00)\d{1,3}[\s.\-/]*(?:\(0\)[\s.\-/]*)?|\(?0)\d{1,5}\)?(?:[\s.\-/]*\d{1,8}){1,5}(?![\p{L}\p{N}])/gu;
@@ -21,7 +24,7 @@ const PHONE_RE = /(?<![\p{L}\p{N}+])(?:(?:\+|00)\d{1,3}[\s.\-/]*(?:\(0\)[\s.\-/]
 const CUE = { sep: String.raw`[-\s]*`, dot: String.raw`\.?` };
 const PHONE_CUE = new RegExp(String.raw`${anyOf(PHONE_TEXT_WORDS, CUE)}\.?\s*[:.]?\s*$`, 'i');
 
-const IBAN_RE = /(?<![A-Z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?(?![A-Z0-9])/g;
+const IBAN_RE = /(?<![A-Z0-9])[A-Z]{2}\d{2}(?:[ \u00a0\u202f\t]?[A-Z0-9]{4}){2,7}(?:[ \u00a0\u202f\t]?[A-Z0-9]{1,3})?(?![A-Z0-9])/gi;
 
 const ID_RULES: { re: RegExp; cue?: RegExp }[] = [
   // VAT IDs
@@ -94,13 +97,31 @@ export function findPatterns(text: string): PatternHit[] {
 
 function findNumbers(text: string, hits: PatternHit[]) {
   for (const m of text.matchAll(IBAN_RE)) {
-    if (validIban(m[0])) hits.push({ type: 'iban', start: m.index, end: m.index + m[0].length, text: m[0] });
+    // A following word can look like one more alphanumeric group. Test complete
+    // groups from the right, accepting only a valid checksum.
+    let candidate = m[0];
+    while (candidate.length >= 15) {
+      if (validIban(candidate)) {
+        hits.push({ type: 'iban', start: m.index, end: m.index + candidate.length, text: candidate });
+        break;
+      }
+      const shorter = candidate.replace(/\s+\S+$/, '');
+      if (candidate === shorter) break;
+      candidate = shorter;
+    }
+  }
+  // North American area codes, including a number with no country prefix. Three space-separated numbers
+  // (Stückzahlen 300 400 5000) are a phone only with a country code, brackets, matching - or . separators, or a cue.
+  for (const m of text.matchAll(/(?<![\p{L}\p{N}+])(\+?1[ .-]?)?(?:\([2-9]\d{2}\)[ .-]?|[2-9]\d{2}([ .-]))[2-9]\d{2}([ .-])\d{4}(?![\p{L}\p{N}])/gu)) {
+    const shaped = m[1] || !m[2] || (m[2] === m[3] && m[2] !== ' ');
+    if (!shaped && !PHONE_CUE.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
+    hits.push({ type: 'phone', start: m.index, end: m.index + m[0].length, text: m[0] });
   }
   // a run of 18 digits or more is never part of a phone (15 at most, after 00); hidden from the pattern, whose
   // nested groups would otherwise try every split of the run before giving up
-  const phoneText = /\d{18}/.test(text) ? text.replace(/\d{18,}/g, (run) => 'x'.repeat(run.length)) : text;
+  const phoneText = text.replace(/\d{18,}/g, (run) => 'x'.repeat(run.length)).replace(/[\r\n]/g, '|');
   for (const m of phoneText.matchAll(PHONE_RE)) {
-    const s = m[0].trim();
+    const s = text.slice(m.index, m.index + m[0].length).trim();
     const start = m.index + m[0].indexOf(s);
     const before = text.slice(Math.max(0, start - 24), start);
     if (isPhone(s, before)) hits.push({ type: 'phone', start, end: start + s.length, text: s, cued: PHONE_CUE.test(before) || undefined });

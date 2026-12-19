@@ -120,7 +120,7 @@ export function FileTree({ files, unpicked, ruled = NONE, onChange }: { files: I
             <FileIcon path={f.path} />
             <span className="clip">{f.path.slice(f.path.lastIndexOf('/') + 1)}</span>
           </span>
-          <span className="meta">{leftOut(f) ? 'Unsupported' : rule ? 'Excluded' : ''}</span>
+          <span className="meta">{f.unreadable ? 'Unavailable' : leftOut(f) ? 'Unsupported' : rule ? 'Excluded' : ''}</span>
         </label>,
       );
     }

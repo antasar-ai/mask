@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import * as mu from 'mupdf';
-import { HandlerRegistry, MaskJob, SkipFileError, applyEdits, encode1252 } from '@antasar/mask-core';
+import { emlHandler, HandlerRegistry, MaskJob, SkipFileError, applyEdits, encode1252 } from '@antasar/mask-core';
 import { collectSegments, namesModel, rewriteWith, testLexicon, writeBothWays } from '@antasar/mask-core/testing';
 import type { FormatHandler, Segment } from '@antasar/mask-core';
 import { PdfEngineError, pdfHandler } from './index.ts';
@@ -552,6 +552,37 @@ describe('write workers', () => {
     expect(parallel).toEqual(single);
     expect(helper.restoreData().entries).toEqual(one.restoreData().entries);
   });
+});
+
+it('reopens a masked PDF in a forwarded EML after removing a scanned sibling', async () => {
+  const pdf = onePage('BT /F1 12 Tf 72 720 Td (Owner Max Mustermann) Tj ET');
+  const scan = onePage('q 595 0 0 842 0 0 cm /Im Do Q', (doc) => {
+    const pix = new mu.Pixmap(mu.ColorSpace.DeviceRGB, [0, 0, 32, 32], false);
+    pix.clear(200);
+    return { XObject: { Im: doc.addImage(new mu.Image(pix)) } };
+  });
+  const part = (name: string, bytes: Uint8Array) =>
+    '--x\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename="' + name +
+    '"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + Buffer.from(bytes).toString('base64').match(/.{1,76}/g)!.join('\r\n') + '\r\n';
+  const inner = 'Subject: Minutes\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nSee report\r\n' +
+    part('scan.pdf', scan) + part('Max Mustermann.pdf', pdf) + '--x--\r\n';
+  const raw = 'Subject: Forward\r\nContent-Type: multipart/mixed; boundary=y\r\n\r\n--y\r\nContent-Type: message/rfc822\r\n\r\n' + inner + '\r\n--y--\r\n';
+  const file = { path: 'mail.eml', size: raw.length, read: async () => new TextEncoder().encode(raw) };
+  const job = new MaskJob(testLexicon(), new HandlerRegistry([pdfHandler, emlHandler]), { seed: 'mail', blankImages: true });
+  const result = await job.scanFile(file);
+  expect(result.issues).toEqual([expect.objectContaining({ code: 'attachment-removed', part: 'scan.pdf' })]);
+  await job.classify(namesModel(['Max Mustermann']));
+  const written = await job.writeFile(file);
+  expect(job.files.get(file.path)).toMatchObject({ status: 'written' });
+  const output = new TextDecoder().decode(written!.bytes);
+  expect(output).not.toMatch(/Mustermann|scan\.pdf/);
+  expect(output).toContain('See report\r\n--x\r\nContent-Type: application/pdf');
+  const encoded = /base64\r\n\r\n([\s\S]+?)\r\n--x--/.exec(output)![1]!;
+  const copy = Buffer.from(encoded, 'base64');
+  expect(muText(copy)).toContain('Owner');
+  expect(muText(copy)).not.toMatch(/Max|Mustermann/);
+  expect(rawText(copy)).not.toContain('Mustermann');
+  expect(pageCount(copy)).toBe(1);
 });
 
 describe('distribute', () => {

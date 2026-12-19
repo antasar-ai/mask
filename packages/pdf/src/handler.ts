@@ -279,6 +279,7 @@ async function run(p: Pdfium, input: Uint8Array, ctx: HandlerContext): Promise<{
         }
       });
     }
+    if (images > 0) ctx.issue({ level: 'info', code: 'image-not-checked', message: 'Images in the PDF were not checked' });
     if (chars === 0 && images > 0) throw new SkipFileError('scanned', 'The PDF has no text layer (scanned document)');
     if (chars === 0) ctx.issue({ level: 'warn', code: 'pdf-no-text', message: 'The pages contain no text; drawings and outlined text are not checked' });
     // a scanned page (a signed contract page, a scanned annex) can show any name; nothing here can read it

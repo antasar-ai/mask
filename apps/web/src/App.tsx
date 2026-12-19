@@ -8,7 +8,6 @@ import { How } from './how.tsx';
 import { next, TRANSITIONS, type Flow, type FlowEvent } from './flow.ts';
 import { warmOffline } from './offline.ts';
 import { canPickFolder, Confirm, distinctFiles, download, IN_PARTS, isSystemFile, Mark, mb, Modal, Problem, today, useFreeSpace, useOnline, useToast, Wordmark, zipFits, type Key } from './parts.tsx';
-import { picked } from './tree.tsx';
 import { NO_AI, type Added, type Device, type FromWorker, type InputFile, type Overview, type Phase, type Probe, type Reply, type Summary, type ToWorker } from './protocol.ts';
 import { Restore } from './restore.tsx';
 import { copySize, Review, type CopyChoice } from './review.tsx';
@@ -31,7 +30,7 @@ const transition = (change: () => void) => {
   start.call(document, () => flushSync(change));
 };
 /** Events that change the screen: they run as a view transition. */
-const MOVES = new Set<FlowEvent['type']>(['files', 'configure', 'scan', 'scanned', 'write', 'written', 'restore', 'how', 'back', 'cancel', 'reset', 'undo']);
+const MOVES = new Set<FlowEvent['type']>(['files', 'configure', 'scan', 'scanned', 'auto-save', 'write', 'written', 'restore', 'how', 'back', 'cancel', 'reset', 'undo']);
 
 export type Progress = Partial<Record<Phase, { done: number; total: number; detail?: string }>>;
 /** Sends a request to the worker; the promise holds its answer, or fails with the worker's error, or with 'Stopped'. */
@@ -52,9 +51,9 @@ export interface Scan {
   skipped: FileResult[];
   pictures: Set<string>;
   usedModel: boolean;
-  /** Where the model ran, and why not on the graphics card when the processor took over. */
   device?: Device;
-  gpuError?: string;
+  warnings: FileResult[];
+  blanked: number;
   overview: Overview;
   /** Every name found, once the check asks for them. */
   entries: Entry[] | null;
@@ -89,7 +88,7 @@ export function App() {
   /** Files the user unticked in the set up: they stay out of the scan and the copy. */
   const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());
   // ?ai=off masks without the AI model: for the end-to-end tests, which must pass where models/ is missing
-  const [settings, setSettings] = useState<Settings>(() => (new URLSearchParams(location.search).get('ai') === 'off' ? { ...DEFAULTS, ai: false } : DEFAULTS));
+  const [settings, setSettings] = useState<Settings>(() => (import.meta.env.MODE === 'e2e' && new URLSearchParams(location.search).get('ai') === 'off' ? { ...DEFAULTS, ai: false } : DEFAULTS));
   // files the user's own rules leave out: not scanned, not in the copy
   const ruled = useMemo(() => {
     const rules = settings.skipOn ? words(settings.skip) : [];
@@ -112,7 +111,7 @@ export function App() {
   const [copyBox, setCopyBox] = useState('');
   const [toast, showToast] = useToast();
   /** The folder the copy is saved to: made when the write starts, removed when it does not finish. */
-  const dest = useRef<{ parent: FileSystemDirectoryHandle; name: string }>(undefined);
+  const dest = useRef<FileSystemDirectoryHandle>(undefined);
   /** Files the user chose to keep out of the copy: those with pictures nobody checked. */
   const leaveOut = useRef<string[]>([]);
   /** The masked ZIP in the private storage: it stays until new files, a new save or Start over, so a slow download can finish.
@@ -125,15 +124,18 @@ export function App() {
   const worker = useRef<Worker | null>(null);
   const pending = useRef(new Map<number, [(m: FromWorker) => void, (e: Error) => void]>());
   const seq = useRef(0);
+  const [run, setRun] = useState<{ id: number; state: 'running' | 'pausing' | 'paused' }>();
   const probed = useRef(false);
   const call: Call = (m) =>
     new Promise((resolve, reject) => {
       const id = ++seq.current;
+      if (m.type === 'scan' || m.type === 'write') setRun({ id, state: 'running' });
       pending.current.set(id, [resolve as (m: FromWorker) => void, reject]);
       worker.current!.postMessage({ ...m, id });
     });
   const boot = () => {
     worker.current?.terminate();
+    setRun(undefined);
     for (const [, reject] of pending.current.values()) reject(new Error(STOPPED));
     // a model fetched ahead is gone with its worker; what it downloaded stays in the browser
     setModel({ state: 'idle' });
@@ -145,7 +147,9 @@ export function App() {
       started = true;
       const m = e.data;
       const p = m.id !== undefined && pending.current.get(m.id);
+      if (m.type === 'paused') setRun((r) => r?.id === m.run && r.state === 'pausing' ? { ...r, state: 'paused' } : r);
       if (p) {
+        setRun((r) => r?.id === m.id ? undefined : r);
         pending.current.delete(m.id!);
         return m.type === 'error' ? p[1](new Error(m.message)) : p[0](m);
       }
@@ -297,24 +301,38 @@ export function App() {
   };
   const storedModel = probe ? (probe.cpu.cached ? probe.cpu.bytes : 0) + (probe.gpu.cached ? probe.gpu.bytes : 0) : 0;
 
-  const startScan = async () => {
+  const startScan = async (output?: FileSystemDirectoryHandle) => {
+    dest.current = output;
     showToast('');
     setScan(null);
     setProgress({});
     try {
+      if (settings.ai && !device) throw new Error(NO_AI + 'No model is available on this device.');
       const r = await call({ type: 'scan', files, options: jobOptions(settings), device, previous: previous && { bytes: previous.bytes } });
-      setScan({ ...r, pictures: new Set(r.pictures), entries: null, answers: {}, added: 0, version: 0 });
-      setChoice({ folder: canPickFolder, dropPics: settings.dropPictures });
+      const completed: Scan = { ...r, pictures: new Set(r.pictures), entries: null, answers: {}, added: 0, version: 0 };
+      setScan(completed);
+      setChoice({ folder: canPickFolder, parent: output, dropPics: settings.dropPictures });
       // the system check runs once: a model that ran is in the browser now
       if (r.device) setProbe((p) => p && { ...p, [r.device!]: { ...p[r.device!], cached: true } });
-      dispatch({ type: 'scanned' });
+      const leave = settings.dropPictures ? r.pictures : [];
+      if (output && files.length > r.skipped.length + leave.length) {
+        leaveOut.current = leave;
+        dispatch({ type: 'auto-save' });
+        void write(completed);
+      } else dispatch({ type: 'scanned' });
     } catch (e) {
       fail(e);
     }
   };
+  const togglePause = () => {
+    if (!run || run.state === 'pausing') return;
+    const pause = run.state === 'running';
+    setRun({ ...run, state: pause ? 'pausing' : 'running' });
+    void call({ type: pause ? 'pause' : 'resume', run: run.id }).catch(fail);
+  };
   const retryScan = () => {
     boot();
-    void startScan();
+    void startScan(dest.current);
     dispatch({ type: 'retry' });
   };
   const cancel = () => {
@@ -351,48 +369,68 @@ export function App() {
     z.release();
     call({ type: 'forget', name: z.name }).catch(() => undefined);
   };
-  const write = async () => {
+  const write = async (completed = scan) => {
     const run = ++saveRun.current;
     dropZip();
     setProgress((p) => ({ ...p, write: undefined }));
-    const d = dest.current;
+    const parent = dest.current;
+    let d: FileSystemDirectoryHandle | undefined;
     // ?writers=N sets the number of write workers (0: one thread), for timing and tests
-    const writers = new URLSearchParams(location.search).get('writers');
-    const zipFile = d ? undefined : `masked-${Date.now()}.zip`;
+    const writers = import.meta.env.MODE === 'e2e' && new URLSearchParams(location.search).get('writers');
+    const zipFile = parent ? undefined : `masked-${crypto.randomUUID()}.zip`;
     try {
       if (zipFile) {
         const held = hold(zipFile);
         zip.current = { name: zipFile, release: () => void held.then((release) => release()) };
         await held;
       }
-      const out = d && (await d.parent.getDirectoryHandle(d.name, { create: true }));
-      const r = await call({ type: 'write', out, zip: zipFile, restore: keep, writers: writers ? Number(writers) : undefined, leaveOut: leaveOut.current });
+      if (parent) {
+        // Reserve a fresh directory for every attempt, including retries. Serialize
+        // name selection across tabs so two long jobs never share an output.
+        const release = await hold('masked-folder-create');
+        try {
+          const name = await freeFolderName(parent, `masked-${today()}`);
+          if (run !== saveRun.current) return;
+          d = await parent.getDirectoryHandle(name, { create: true });
+        } finally {
+          release();
+        }
+      }
+      if (run !== saveRun.current) {
+        if (d) await parent!.removeEntry(d.name).catch(() => undefined);
+        return;
+      }
+      const r = await call({ type: 'write', out: d, zip: zipFile, restore: keep, writers: writers ? Number(writers) : undefined, leaveOut: leaveOut.current });
       const name = `masked-${today()}.zip`;
       if (run !== saveRun.current) {
         // cancelled while the last steps ran: nothing is saved after all
         dropZip(zipFile);
-        if (d) await d.parent.removeEntry(d.name, { recursive: true }).catch(() => undefined);
+        if (d) await parent!.removeEntry(d.name, { recursive: true }).catch(() => undefined);
         return;
       }
-      if (r.zipFile) {
+      if (!r.summary.written) {
+        // subfolders can exist without files when a destination rejected every name
+        if (d) await parent!.removeEntry(d.name, { recursive: true }).catch(() => undefined);
+        if (zipFile) dropZip(zipFile);
+      } else if (r.zipFile) {
         const root = await navigator.storage.getDirectory();
         download(await (await root.getFileHandle(r.zipFile)).getFile(), name);
       } else if (r.zip) download(r.zip, name);
-      const a = Object.values(scan?.answers ?? {});
+      const a = Object.values(completed?.answers ?? {});
       setSaved({
         summary: r.summary,
         files: r.files,
-        where: d ? `${d.parent.name} / ${d.name}` : `${name}, in your downloads`,
+        where: !r.summary.written ? 'No files saved' : d ? `${parent!.name} / ${d.name}` : `${name}, in your downloads`,
         zip: !d,
-        restore: r.restore,
+        restore: r.summary.written ? r.restore : undefined,
         keySaved: false,
-        planned: files.length - (scan?.skipped.length ?? 0) - leaveOut.current.length,
-        run: { settings, model: !!scan?.usedModel, device: scan?.device, answers: { mask: a.filter((x) => x === 'mask').length, keep: a.filter((x) => x === 'keep').length, added: scan?.added ?? 0 } },
+        planned: files.length - (completed?.skipped.length ?? 0) - leaveOut.current.length,
+        run: { settings, model: !!completed?.usedModel, device: completed?.device, answers: { mask: a.filter((x) => x === 'mask').length, keep: a.filter((x) => x === 'keep').length, added: completed?.added ?? 0 } },
       });
       dispatch({ type: 'written' });
     } catch (e) {
       if (zipFile) dropZip(zipFile);
-      if (d) await d.parent.removeEntry(d.name, { recursive: true }).catch(() => undefined);
+      if (d) await parent!.removeEntry(d.name, { recursive: true }).catch(() => undefined);
       // a save that was cancelled or replaced has nothing left to say
       if (run === saveRun.current) fail(e);
     }
@@ -405,7 +443,7 @@ export function App() {
         // the folder chosen on the page, else one chosen now
         const parent = chosen ?? (await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite', id: 'masked' }));
         // always a new folder inside the chosen one: picking the source folder can never overwrite an original
-        dest.current = { parent, name: await freeFolderName(parent, `masked-${today()}`) };
+        dest.current = parent;
       } catch (e) {
         if ((e as DOMException).name !== 'AbortError') fail(e);
         return;
@@ -457,13 +495,13 @@ export function App() {
   // ---- screens -------------------------------------------------------------------------------------------------
   const error = flow.error ? <Problem message={flow.error} onClose={() => dispatch({ type: 'dismiss' })} /> : null;
   let screen: ReactNode = null;
-  const setup = (home: boolean, error: ReactNode) => <Setup ui={ui} home={home} files={all} unpicked={unpicked} ruled={ruled} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} model={model} progress={progress} previous={previous} setPrevious={setPrevious} error={error} onFiles={choose} onClear={clear} onModel={fetchModel} onRemoveModel={() => void removeModel()} onScan={() => (dispatch({ type: 'scan' }), void startScan())} />;
+  const setup = (home: boolean, error: ReactNode) => <Setup ui={ui} home={home} files={all} unpicked={unpicked} ruled={ruled} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} model={model} progress={progress} previous={previous} setPrevious={setPrevious} error={error} onFiles={choose} onClear={clear} onModel={fetchModel} onRemoveModel={() => void removeModel()} onScan={(output) => (dispatch({ type: 'scan' }), void startScan(output))} />;
   if (step === 'home' || step === 'setup') screen = setup(step === 'home', error);
   // the set up the scan started from stays behind the message
   else if (step === 'scan' && flow.error?.startsWith(NO_AI)) screen = <NoAi error={flow.error.slice(NO_AI.length)} behind={setup(false, null)} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
-  else if (step === 'scan') screen = <Scanning files={picked(all, unpicked, ruled).length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} awake={awake} onAwake={setAwake} onCancel={cancel} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
+  else if (step === 'scan') screen = <Scanning autoSave={!!dest.current} files={files.length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} awake={awake} onAwake={setAwake} pause={run?.state} onPause={togglePause} onCancel={cancel} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
   else if (step === 'review' && scan) screen = <Review ui={ui} files={files} scan={scan} settings={settings} keep={keep} setKeep={setKeep} choice={choice} setChoice={setChoice} error={error} onDecide={decide} onAdd={addNames} onNames={showNames} onSave={save} />;
-  else if (step === 'saving') screen = <Saving files={files.length} progress={progress} error={flow.error} folder={!!dest.current} zipOk={!scan || zipFits(copySize(files, scan.skipped), free)} awake={awake} onAwake={setAwake} onCancel={cancel} onRetry={() => (dispatch({ type: 'retry' }), void write())} onBack={() => dispatch({ type: 'back' })} onZip={zipInstead} />;
+  else if (step === 'saving') screen = <Saving files={files.length} progress={progress} error={flow.error} folder={!!dest.current} zipOk={!scan || zipFits(copySize(files, scan.skipped), free)} awake={awake} onAwake={setAwake} pause={run?.state} onPause={togglePause} onCancel={cancel} onRetry={() => (dispatch({ type: 'retry' }), void write())} onBack={() => dispatch({ type: 'back' })} onZip={zipInstead} />;
   else if (step === 'done' && saved) screen = <Done ui={ui} saved={saved} pictures={scan?.pictures ?? new Set()} error={error} storedModel={storedModel} onRemoveModel={() => void removeModel(false)} onKeySaved={() => setSaved({ ...saved, keySaved: true })} onAgain={() => startOver()} />;
   else if (step === 'restore') screen = <Restore ui={ui} session={!!scan || !!saved} error={error} />;
   else if (step === 'how') screen = <How ui={ui} />;
@@ -521,7 +559,7 @@ export function App() {
           <ul className="plain">
             <li>Files over 512 MB, password-protected files, and macro-enabled Office files are excluded.</li>
             <li>Scanned PDFs (page images without selectable text), standalone images, audio, and video are excluded.</li>
-            <li>Text inside embedded images (such as screenshots inside a Word document) is not scanned, though photo metadata is stripped.</li>
+            <li>There is no OCR. By default common embedded images are blanked and files with remaining detected pictures are excluded.</li>
             <li>Saving directly to a folder requires Chrome or Edge. Firefox and Safari download a ZIP instead.</li>
           </ul>
           <strong>Source code</strong>
@@ -573,8 +611,10 @@ async function freeFolderName(parent: FileSystemDirectoryHandle, base: string): 
     const name = n === 1 ? base : `${base} (${n})`;
     try {
       await parent.getDirectoryHandle(name);
-    } catch {
-      return name;
+    } catch (e) {
+      if ((e as DOMException).name === 'NotFoundError') return name;
+      // A file can occupy this name too. A permission failure does not mean it is free.
+      if ((e as DOMException).name !== 'TypeMismatchError') throw e;
     }
   }
 }

@@ -98,6 +98,34 @@ afterEach(() => {
 });
 
 describe('job worker', () => {
+  it('pauses a scan and save at checkpoints, and releases a paused save on cancel', async () => {
+    await boot();
+    const files = [slow('a.txt', 'Contact contact@firm.de'), slow('b.txt', 'Second')];
+    const scan = send({ type: 'scan', files, options: {} });
+    const run = seq;
+    const pause = async (run: number) => {
+      await send({ type: 'pause', run });
+      await vi.waitFor(() => expect(posts).toContainEqual({ type: 'paused', run }));
+      expect(posts.some((p) => p.id === run)).toBe(false);
+    };
+    await pause(run);
+    await send({ type: 'resume', run });
+    expect((await scan).type).toBe('scanned');
+    const { root, seen } = folder();
+    const save = () => send({ type: 'write', out: root, writers: 0, restore: true });
+    const first = save();
+    await pause(seq);
+    expect(seen.written.size).toBe(0);
+    await send({ type: 'stop' });
+    expect((await first).type).toBe('error');
+    const retry = save();
+    const writing = seq;
+    await pause(writing);
+    await send({ type: 'resume', run: writing });
+    expect(await retry).toMatchObject({ type: 'written', summary: { written: 2 } });
+    expect(seen.written.size).toBe(2);
+  });
+
   it('two scans sent at once each answer for their own files', async () => {
     await boot();
     await send({ type: 'scan', files: [file('warm.txt', 'x')], options: {} });
@@ -136,7 +164,10 @@ describe('job worker', () => {
     await boot();
     model.load = async (o) => {
       for (let i = 1; i <= 500; i++) o.onLoad?.({ status: 'progress', file: 'model.onnx', loaded: i, total: 500 });
-      return { dispose: async () => undefined, detect: async (t: string[]) => t.map(() => []) };
+      return { dispose: async () => undefined, detect: async (t: string[]) => t.map((s) => {
+        const start = s.indexOf('Jürgen');
+        return start < 0 ? [] : [{ start, end: start + 6, label: 'person', score: 1 }];
+      }) };
     };
     await send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: {}, device: 'cpu' });
     const shown = posts.filter((m) => m.type === 'progress' && m.phase === 'model');
@@ -144,11 +175,90 @@ describe('job worker', () => {
     expect(shown.at(-1)).toMatchObject({ done: 500, total: 500 });
   });
 
-  it('when the graphics card fails and the processor cannot start either, both reasons show', async () => {
+  it('a GPU startup failure never silently selects the lower precision build', async () => {
     await boot();
-    model.load = async (o) => Promise.reject(new Error(o.device === 'webgpu' ? 'The card has no memory left.' : 'model_quantized.onnx: 404'));
+    const devices: string[] = [];
+    model.load = async (o) => {
+      devices.push(o.device);
+      throw new Error('The card has no memory left.');
+    };
     const r = await send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: {}, device: 'gpu' });
-    expect(r.type === 'error' && r.message).toMatch(/^Local AI could not run\. [\s\S]*no memory left[\s\S]*404/);
+    expect(r.type === 'error' && r.message).toMatch(/^Local AI could not run\. .*no memory left/);
+    expect(devices).toEqual(['webgpu']);
+  });
+
+  it('restarts on the same device and retries the failed batch', async () => {
+    await boot();
+    const devices: string[] = [];
+    model.load = async (o) => {
+      devices.push(o.device);
+      return { dispose: async () => {}, detect: async (texts: string[]) => texts.map((s) => {
+        const name = s.includes('Jürgen') ? 'Jürgen' : 'Okonkwo';
+        if (name !== 'Jürgen' && devices.length === 1) throw new Error('device lost');
+        const start = s.indexOf(name);
+        return start < 0 ? [] : [{ start, end: start + name.length, label: 'person', score: 1 }];
+      }) };
+    };
+    const r = await send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: {}, device: 'gpu' });
+    expect(r).toMatchObject({ type: 'scanned', usedModel: true, device: 'gpu' });
+    expect(devices).toEqual(['webgpu', 'webgpu']);
+    const { root, seen } = folder();
+    await send({ type: 'write', out: root, restore: false });
+    expect(new TextDecoder().decode(seen.written.get('one.txt') as Uint8Array)).toMatch(/Herr \[\[/);
+  });
+
+  it('refuses silent empty predictions halfway through a folder, even after restarting', async () => {
+    await boot();
+    let calls = 0;
+    model.load = async () => ({ dispose: async () => {}, detect: async (texts: string[]) => {
+      calls++;
+      return texts.map((s) => {
+        const start = s.indexOf('Jürgen');
+        return calls === 1 && start >= 0 ? [{ start, end: start + 6, label: 'person', score: 1 }] : [];
+      });
+    } });
+    const files = [file('early.txt', 'word '.repeat(51000)), file('late.txt', 'Late note')];
+    const r = await send({ type: 'scan', files, device: 'cpu', options: {} });
+    expect(r.type === 'error' && r.message).toContain('failed its test sentence');
+    expect(calls).toBe(3);
+  });
+
+  it('stops on missing inference results', async () => {
+    await boot();
+    model.load = async () => ({ dispose: async () => {}, detect: async () => [] });
+    const r = await send({ type: 'scan', files: [file('x.txt', 'Someone here')], device: 'cpu', options: {} });
+    expect(r.type === 'error' && r.message).toMatch(/result for every document/);
+  });
+
+  it('keeps early local marks and runs the same AI on the last file past a text budget', async () => {
+    await boot();
+    const read: string[] = [];
+    model.load = async () => ({ dispose: async () => {}, detect: async (texts: string[]) => texts.map((s) => {
+      if (s.includes('Jürgen')) return [{ start: s.indexOf('Jürgen'), end: s.indexOf('Jürgen') + 6, label: 'person', score: 1 }];
+      read.push(s);
+      return [...s.matchAll(/Koch|Okonkwo/g)].map((m) => ({ start: m.index, end: m.index + m[0].length, label: 'person', score: 1 }));
+    }) });
+    const files = [file('early.txt', 'Herr Koch. ' + 'word '.repeat(51000)), file('late.txt', 'Frau Okonkwo.')];
+    const r = await send({ type: 'scan', files, device: 'cpu', options: { fullTextBudget: 1 } });
+    expect(r).toMatchObject({ type: 'scanned', usedModel: true, skipped: [] });
+    expect(read.join(' ')).toContain('Frau Okonkwo');
+    expect(read.every((s) => s.length <= 100_000)).toBe(true);
+    const { root, seen } = folder();
+    expect(await send({ type: 'write', out: root, restore: false })).toMatchObject({ type: 'written', summary: { written: 2 } });
+    for (const f of files) expect(new TextDecoder().decode(seen.written.get(f.path) as Uint8Array)).not.toMatch(/Koch|Okonkwo/);
+  });
+
+  it('isolates cloud errors, retries the same snapshot and allows a fresh save after exclusions', async () => {
+    await boot();
+    const f = file('ok.txt', 'OK');
+    const read = f.file.arrayBuffer.bind(f.file);
+    vi.spyOn(f.file, 'arrayBuffer').mockRejectedValueOnce(new DOMException('sync', 'NotReadableError')).mockImplementation(read);
+    const files = [{ ...file('missing', ''), unreadable: 'folder' as const }, f];
+    expect(await send({ type: 'scan', files, options: {} })).toMatchObject({ type: 'scanned', skipped: [{ path: 'missing', reason: 'unavailable-folder' }] });
+    const { root, seen } = folder();
+    expect(await send({ type: 'write', out: root, restore: false, leaveOut: [f.path] })).toMatchObject({ summary: { written: 0, skipped: 2 } });
+    expect(await send({ type: 'write', out: root, restore: false })).toMatchObject({ summary: { written: 1, skipped: 1 } });
+    expect([...seen.written.keys()]).toEqual(['ok.txt']);
   });
 
   it('a model that fails while it reads ends the scan too', async () => {
@@ -165,6 +275,18 @@ describe('job worker', () => {
     expect(first).toMatchObject({ type: 'error', message: 'The PDF reader did not load.' });
     const again = await send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: {} });
     expect(again).toMatchObject({ type: 'scanned', summary: { skipped: 0 } });
+  });
+
+  it('isolates a rejected output path without dropping other files', async () => {
+    await boot();
+    const files = ['one.txt', 'blocked.txt', 'three.txt'].map((path) => file(path, 'info'));
+    await send({ type: 'scan', files, options: {} });
+    const { root, seen } = folder();
+    const open = root.getFileHandle.bind(root);
+    root.getFileHandle = (n, opts) => n === 'blocked.txt' ? Promise.reject(new TypeError('Invalid name')) : open(n, opts);
+    const r = await send({ type: 'write', out: root, restore: false });
+    expect(r).toMatchObject({ type: 'written', summary: { written: 2, skipped: 1, reasons: { 'output-name': 1 } } });
+    expect([...seen.written.keys()]).toEqual(['one.txt', 'three.txt']);
   });
 
   it('a file that fails to save is cancelled, not left half written', async () => {

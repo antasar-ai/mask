@@ -30,6 +30,7 @@ export class FileTally {
 }
 
 export type Source =
+  | 'field' // explicit first or last name field
   | 'model' // the model marked it, with its score
   | 'email' // an address's local part: anna.berg@
   | 'mention' // @anna.berg, [~anna.berg], a user ID
@@ -37,7 +38,7 @@ export type Source =
   | 'custom'; // typed or added by the user
 
 /** How strongly each source alone proves a name; the model brings its own score. */
-export const SOURCE_CONFIDENCE: Record<Source, number> = { model: 0, email: 0.85, mention: 0.85, domain: 0.9, custom: 1 };
+export const SOURCE_CONFIDENCE: Record<Source, number> = { model: 0, field: 1, email: 0.85, mention: 0.85, domain: 0.9, custom: 1 };
 
 export interface Context {
   text: string;
@@ -60,6 +61,8 @@ export interface NameToken {
    * words of "Karl Theodor von und zu Guttenberg"): replaced only where the model marked it, like an ambiguous word.
    */
   local: boolean;
+  /** Observed with the other half of a full name or in a directory column. */
+  confirmed?: boolean;
   confidence: number;
   sources: Set<Source>;
   mentions: number;
@@ -88,7 +91,7 @@ export interface OrgEntry {
   answered?: boolean;
 }
 
-export type LiteralType = 'email' | 'phone' | 'iban' | 'id' | 'secret' | 'date' | 'address' | 'custom';
+export type LiteralType = 'link' | 'email' | 'phone' | 'iban' | 'id' | 'secret' | 'date' | 'address' | 'custom';
 
 /** Literals the masker replaces by a placeholder wherever they occur, and the group that switches them on. */
 export const PLACEHOLDER_GROUP: Partial<Record<LiteralType, MaskGroup>> = { phone: 'person', date: 'person', iban: 'ids', id: 'ids', secret: 'ids' };
@@ -169,6 +172,7 @@ export class Register {
       }
     }
     if (f && l) {
+      f.confirmed = l.confirmed = true;
       const key = `${f.key}|${l.key}`;
       let p = this.pairs.get(key);
       if (!p) this.pairs.set(key, (p = { first: f.text, last: l.text, lastFull: (last ?? l.text).trim().replace(/\s+/g, ' '), mentions: 0, files: new FileTally(), decision: 'mask' }));
@@ -185,12 +189,12 @@ export class Register {
     // AW, WR, KIM: initials and abbreviations; MjNjZDhkM: Base64 and IDs (a name has at most one capital inside,
     // McDonald, unless all capitals). No name of their own: only where the model marked them as one
     if ((t.length <= 3 && /^\p{Lu}+$/u.test(t)) || (/\p{Ll}/u.test(t) && !/[-\s]/.test(t) && (t.slice(1).match(/\p{Lu}/gu)?.length ?? 0) > 1)) {
-      if (source !== 'model') return undefined;
+      if (source !== 'model' && source !== 'field') return undefined;
       local = true;
     }
     // ProtokollGlasmeier, from a glued file name: the name is the part after the word
-    const glued = /^(\p{Lu}\p{Ll}{3,})(\p{Lu}\p{Ll}+)$/u.exec(t);
-    if (glued && this.lex.isOrdinary(glued[1]!) && !this.lex.isLexiconName(t)) return this.addToken(glued[2]!, role, source, confidence, ctx, local);
+    const glued = this.lex.gluedSuffix(t);
+    if (glued) return this.addToken(glued, role, source, confidence, ctx, local);
     const key = nameKey(t);
     if (this.kept.has(key) || this.lex.isNeverMask(t) || this.lex.isHonorific(t) || this.lex.isLegalForm(t)) return undefined;
     // von, de, van are parts of a surname, never a name of their own (a first name like "Al" stays possible)
@@ -206,7 +210,7 @@ export class Register {
         gender: role === 'first' ? (this.lex.firstGender(t) ?? 'u') : undefined,
         // also a word or a place (Koch, Wild, Essen): replaced only where the model marked it; a name that means
         // nothing else (Okonkwo, Beerbaum) wherever it stands. No guessing at compounds: Beer+baum is a surname.
-        ambiguous: this.lex.isWord(t) || this.lex.isCity(t),
+        ambiguous: this.lex.isWord(t) || this.lex.isCity(t) || this.lex.isMonth(t),
         local,
         confidence: 0,
         sources: new Set(),
@@ -219,6 +223,7 @@ export class Register {
       map.set(key, tok);
     }
     tok.local &&= local;
+    if (source === 'field') tok.confirmed = true;
     if (!tok.variants.has(t)) tok.variants.add(own(t));
     // show the richest spelling: Gülsoy rather than guelsoy, Müller rather than MÜLLER
     if (richer(t, tok.text)) tok.text = own(t);
@@ -267,7 +272,7 @@ export class Register {
   }
 
   addLiteral(type: LiteralType, text: string, path: string, street?: string): LiteralEntry {
-    const key = `${type}:${type === 'phone' || type === 'iban' ? text.replace(/\D/g, '') : nameKey(text)}`;
+    const key = `${type}:${type === 'email' ? text.toLowerCase() : type === 'phone' || type === 'iban' ? text.replace(/\s/g, '') : nameKey(text)}`;
     let e = this.literals.get(key);
     if (!e) {
       e = { key: own(key), type, text: own(text), street: street && own(street), mentions: 0, files: new FileTally(), decision: 'mask' };

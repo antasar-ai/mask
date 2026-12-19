@@ -346,9 +346,11 @@ export function rewriteHtml(html: string, opts: HtmlRewriteOptions): string | un
     for (const a of attrs) {
       const rawVal = raw.slice(a.valueStart, a.valueEnd);
       const isMeta = a.name === 'content' && !!meta && /\S/.test(rawVal);
-      if (!isMeta && !attrKind(a.name, rawVal)) continue;
+      const account = a.name === 'data-account-id' || a.name === 'data-username' ||
+        (a.name === 'rel' && attrs.some((item) => item.name === 'class' && item.value.split(/\s+/).includes('user-hover')));
+      if (!isMeta && !account && !attrKind(a.name, rawVal)) continue;
       const dec = decodeHtml(rawVal);
-      const edits = opts.rewrite({ text: dec.text, loc: `${opts.loc}#a${nAttr++}`, ctx: isMeta ? ctx('metadata', meta) : ctx('attribute', a.name) });
+      const edits = opts.rewrite({ text: dec.text, loc: `${opts.loc}#a${nAttr++}`, ctx: isMeta ? ctx('metadata', meta) : ctx('attribute', account ? 'User ID' : a.name) });
       if (!edits?.length) continue;
       let list = tagEdits.get(idx);
       if (!list) tagEdits.set(idx, (list = []));
@@ -465,6 +467,7 @@ function charsetFromHtmlHead(bytes: Uint8Array): TextEncodingName | undefined {
 async function processHtml(input: Uint8Array, ctx: HandlerContext): Promise<Uint8Array> {
   checkSize(input);
   const dec = decodeBytes(input, charsetFromHtmlHead(input));
+  if (/data:image\//i.test(dec.text)) ctx.issue({ level: 'info', code: 'image-not-checked', message: 'Inline images in the HTML were not checked.' });
   const out = rewriteHtml(dec.text, { loc: '', rewrite: withLimits(ctx.rewrite, dec), canEncode: (ch) => representable(ch, dec.encoding) });
   return ctx.mode === 'scan' || out === undefined ? input : encodeString(out, dec.encoding, dec.bom);
 }
@@ -476,8 +479,8 @@ export const htmlHandler: FormatHandler = {
   accepts: (name, head) => {
     const ext = extOf(name);
     if (HTML_EXTS.has(ext)) return true;
-    if (ext !== '') return false;
-    return /^\s*(<!doctype html|<html[\s>])/i.test(asciiHead(head, 512).replace(/^﻿|^\xef\xbb\xbf/, ''));
+    if (ext !== '' && ext !== 'xls' && ext !== 'doc') return false;
+    return /^\s*(?:<!doctype html|<html[\s>]|<table[\s>])/i.test(decodeBytes(head).text);
   },
   process: processHtml,
   verify: async (output): Promise<VerifyResult> => {

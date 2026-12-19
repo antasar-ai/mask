@@ -428,3 +428,30 @@ describe('file and folder names', () => {
     expect(names.sort()).toEqual([`${sub}.txt`, 'docs/a.txt', `${sub.charAt(0).toUpperCase()}${sub.slice(1)} (2).txt`].sort());
   });
 });
+
+it('keeps Jira structure and separates ADF mentions and user history from issue and media IDs', async () => {
+  const jira = {
+    issues: [{
+      key: 'OPS-42',
+      fields: { description: { type: 'doc', content: [
+        { attrs: { text: '@Anna Müller', id: 'aa' }, type: 'mention' },
+        { type: 'media', attrs: { id: 'asset-42' } },
+      ] } },
+      changelog: { histories: [{ items: [
+        { from: 'ab', to: 'cd', field: 'assignee', toString: 'Anna Müller' },
+        { field: 'status', from: '10', to: '20', toString: 'Review' },
+      ] }] },
+      renderedFields: { description: '<p>Review <a class="user-hover" rel="ef" data-account-id="gh">Anna <b>M&uuml;ller</b></a>.</p>' },
+    }],
+  };
+  const { job, text } = await run([file('issues.json', JSON.stringify(jira))], {}, namesModel(['Anna Müller']));
+  expect(job.files.get('issues.json')).toMatchObject({ status: 'written' });
+  const issue = JSON.parse(text('issues.json')).issues[0];
+  expect(issue.key).toBe('OPS-42');
+  expect(issue.fields.description.content[0].attrs.id).toBe('[[id]]');
+  expect(issue.fields.description.content[1]).toEqual(jira.issues[0]!.fields.description.content[1]);
+  expect(issue.changelog.histories[0].items[0]).toMatchObject({ from: '[[id]]', to: '[[id]]' });
+  expect(issue.changelog.histories[0].items[1]).toEqual(jira.issues[0]!.changelog.histories[0]!.items[1]);
+  expect(issue.renderedFields.description).toContain('<p>Review <a class="user-hover" rel="[id]" data-account-id="[id]">');
+  expect(text('issues.json')).not.toMatch(/Anna|Müller|M&uuml;ller/);
+});

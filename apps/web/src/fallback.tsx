@@ -128,7 +128,7 @@ export function NoAi({ error, behind, onRetry, onBack }: { error: string; behind
         <p className="lead">Antasar Mask needs its AI model to find names and companies, so it doesn’t mask without it. Your files are untouched and nothing was saved.</p>
         {known && <p>{why}</p>}
         <ul className="lone-list">
-          <li>Close other tabs and programs, then try again.</li>
+          <li>Close other programs and try again. If the GPU fails, choose CPU under AI model details in setup.</li>
           <li>Use a current Chrome or Edge on a computer with at least 4 GB of memory.</li>
           <li>The model downloads once, then runs offline. Check your connection for the first time.</li>
         </ul>

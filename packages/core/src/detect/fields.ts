@@ -3,17 +3,20 @@
 // leading zero of a phone number) or a short code. Whether a value is a person or a company, the model decides: it
 // reads the value with its header ("Verantwortlich: Anna Schmidt").
 
+import type { Segment } from '../types.ts';
 import { UUID } from './patterns.ts';
 import { anyOf, ID_HEADER_WORDS, PHONE_HEADER_WORDS } from './words.ts';
 
-export type CueType = 'id' | 'phone' | 'date' | 'iban';
+export type CueType = 'secret' | 'id' | 'phone' | 'date' | 'iban';
 // Headers are lowercased with punctuation turned into spaces (normalize): a space in a word is optional,
 // a dot too, and umlauts match their two-letter spelling.
 const HEADER = { sep: ' ?', dot: String.raw`\.?`, fold: true };
 const whole = (words: readonly string[]) => new RegExp(`^${anyOf(words, HEADER)}$`);
 
 const CUES: [RegExp, CueType][] = [
+  [whole(['password', 'passwort', 'kennwort', 'pwd', 'api key', 'client secret', 'access token', 'refresh token', 'secret']), 'secret'],
   [whole(ID_HEADER_WORDS), 'id'],
+  [whole(['assignee id', 'reporter id', 'creator id', 'watcher id', 'project lead id', 'author id', 'updated by id', 'assignee account id', 'reporter account id', 'creator account id', 'watcher account id', 'bearbeiter id', 'autor id', 'ersteller id', 'beobachter id']), 'id'],
   [whole(PHONE_HEADER_WORDS), 'phone'],
   [whole(['geburtsdatum', 'geburtstag', 'geb. datum', 'date of birth', 'birth date', 'birthday', 'dob']), 'date'],
   [whole(['iban', 'konto', 'kontonummer']), 'iban'],
@@ -46,11 +49,19 @@ export function readField(field: string | undefined): { cue?: CueType } {
   return { cue: first(CUES, header) ?? first(CUES, last === undefined ? '' : normalize(last)) };
 }
 
+/** Only explicit component labels determine a token's role. "Name" could be anything. */
+export function nameFieldRole(field?: string): 'first' | 'last' | undefined {
+  if (!field) return;
+  const key = field.split('.').pop()!.replace(/[_\s[\]-]/g, '').toLowerCase();
+  if (/^(?:firstname|givenname|vorname)$/.test(key)) return 'first';
+  if (/^(?:lastname|surname|familyname|nachname|familienname)$/.test(key)) return 'last';
+}
+
 /** A Jira or Azure DevOps user identifier by its JSON key: accountId, descriptor, a user's key or name. */
 export function trackerIdField(field: string | undefined, value: string): boolean {
   if (!field || (!field.includes('.') && !/^(?:accountId|descriptor|uniqueName)$/i.test(field))) return false;
   const v = value.trim();
-  if (!v || /\s/.test(v) || v.includes('@') || /^\[\w+\]$/.test(v)) return false;
+  if (!v || /\s/.test(v) || v.includes('@') || /^(?:\[\w+\]|\[\[\w+\]\])$/.test(v)) return false;
   const keys = field.replace(/\[\]/g, '').split('.').filter(Boolean);
   const key = keys[keys.length - 1] ?? '';
   // "System.AssignedTo" is one ADO field name split by the path: take the last part
@@ -64,10 +75,29 @@ export function trackerIdField(field: string | undefined, value: string): boolea
 /** The value has the shape the cue promises; a placeholder or a note ("intern", "–") stays. */
 export function cueValue(type: CueType, value: string): boolean {
   const v = value.trim();
-  if (!v || /^\[\w+\]$/.test(v)) return false;
+  if (!v || /^(?:\[\w+\]|\[\[\w+\]\])$/.test(v)) return false;
+  if (type === 'secret') return v.length >= 4 && !/^\[\[?secret\]\]?$/.test(v);
   if (type === 'id') return /[\p{L}\p{N}]/u.test(v) && v.length <= 60;
   const digits = v.replace(/\D/g, '').length;
   if (type === 'phone') return digits >= 5 && v.length <= 40;
   if (type === 'date') return digits >= 4 && v.length <= 30;
   return digits >= 5 && v.length <= 40;
+}
+
+/** Jira's compound CSV cells use their own separators inside a CSV value. Keep the timestamp
+ * intact and let the model read the comment separately from the user ID or author. */
+export function jiraParts(seg: Segment): { offset: number; segment: Segment }[] | undefined {
+  if (seg.ctx.kind !== 'cell' || !seg.ctx.field || !/^(comment|attachment|log work|kommentar|anhang|arbeitsprotokoll)$/i.test(seg.ctx.field)) return;
+  const { text, ctx, loc } = seg;
+  const stamp = /^\s*(?:\d{1,2}[./-][\p{L}\d.]{1,12}[./-]\d{2,4}|\d{4}-\d{2}-\d{2})[ T]+\d{1,2}:\d{2}(?::\d{2})?(?: [AP]M)?\s*;/iu.exec(text);
+  if (!stamp) return;
+  const offset = stamp[0].length;
+  const end = text.indexOf(';', offset);
+  if (end < 0) return;
+  const author = text.slice(offset, end);
+  const field = /[\s@]/.test(author.trim()) ? 'Author' : 'User ID';
+  return [
+    { offset, segment: { text: author, loc: loc + '#author', ctx: { ...ctx, field } } },
+    { offset: end + 1, segment: { text: text.slice(end + 1), loc: loc + '#body', ctx: { ...ctx, field: 'Content' } } },
+  ];
 }

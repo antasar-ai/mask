@@ -93,3 +93,14 @@ describe('editPieces', () => {
     expect(out).toEqual(['Person A', '\n', '!']);
   });
 });
+
+it('labels aligned text columns without splitting ordinary paragraphs', async () => {
+  const table = 'Product   Owner\r\nServer    Anna Schmidt\r\nClient    Eva Meyer';
+  const paragraph = 'Notes  from yesterday\r\nA longer sentence here.\r\nEnd.';
+  const bytes = utf8(table + '\r\n\r\n' + paragraph);
+  const segments = await collectSegments(textHandler, bytes, 'report.txt');
+  expect(segments.filter((s) => s.ctx.field === 'Owner').map((s) => s.text)).toEqual(['Anna Schmidt', 'Eva Meyer']);
+  expect(segments.at(-1)?.ctx.kind).toBe('paragraph');
+  const { output } = await rewriteWith(textHandler, bytes, { Schmidt: 'Meyer' }, 'report.txt');
+  expect(fromUtf8(output)).toEqual(fromUtf8(bytes).replace('Schmidt', 'Meyer'));
+});

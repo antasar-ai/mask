@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distinctFiles } from './parts.tsx';
+import { distinctFiles, filesFromHandle } from './parts.tsx';
 
 describe('distinctFiles', () => {
   const f = (path: string) => ({ path, file: new File([path], path.split('/').pop()!) });
@@ -17,4 +17,17 @@ describe('distinctFiles', () => {
   it('sorts by path, however the files were picked', () => {
     expect(distinctFiles([f('b/2.txt'), f('a.txt'), f('b/1.txt')]).map((x) => x.path)).toEqual(['a.txt', 'b/1.txt', 'b/2.txt']);
   });
+});
+
+it('lists available files around an offline cloud file and a denied subfolder', async () => {
+  const folder = { name: 'Shared', async *values() {
+    yield { name: 'missing.docx', kind: 'file', getFile: async () => { throw new Error('offline'); } };
+    yield { name: 'private', kind: 'directory', values: () => { throw new Error('denied'); } };
+    yield { name: 'ok.txt', kind: 'file', getFile: async () => new File(['ok'], 'ok.txt') };
+  } };
+  expect(await filesFromHandle(folder as unknown as FileSystemDirectoryHandle)).toMatchObject([
+    { path: 'Shared/missing.docx', unreadable: 'file' },
+    { path: 'Shared/private', unreadable: 'folder' },
+    { path: 'Shared/ok.txt', file: { size: 2 } },
+  ]);
 });

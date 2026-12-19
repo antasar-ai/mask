@@ -3,6 +3,7 @@ import { writeEml } from '../../../../tools/fixtures/src/writers/eml.ts';
 import type { MailSpec } from '../../../../tools/fixtures/src/writers/types.ts';
 import type { FileIssue, FormatHandler, Segment } from '../types.ts';
 import { SkipFileError } from '../types.ts';
+import { csvHandler } from './csv.ts';
 import { emlHandler } from './eml.ts';
 import { legacyHandler } from './legacy.ts';
 import { HandlerRegistry } from './registry.ts';
@@ -260,12 +261,13 @@ describe('eml: rewrite', () => {
       '--xyz\r\nContent-Type: text/csv; name="=?utf-8?Q?Liste_Weber=2Ecsv?="\r\nContent-Disposition: attachment;\r\n filename*0*=utf-8\'\'Liste%20;\r\n filename*1=Weber.csv\r\n\r\n' +
       'Name;Telefon\r\nHans Weber;0171 2345678\r\n' +
       '--xyz--\r\n';
-    const segs = await collectSegments(emlHandler, enc(raw));
+    const registry = new HandlerRegistry([emlHandler, csvHandler]);
+    const segs = await collectSegments(emlHandler, enc(raw), 'a.eml', registry);
     expect(find(segs, (s) => s.loc.includes('From') && s.loc.endsWith('.c0')).text).toBe('Hans Weber');
     expect(find(segs, (s) => s.ctx.field === 'To' && s.loc.endsWith('#0.name')).text).toBe('Weber, Hans');
     expect(find(segs, (s) => s.ctx.kind === 'file-name').text).toBe('Liste Weber.csv');
-    expect(segs.map((s) => s.text)).toContain('Hans Weber;0171 2345678');
-    const { output } = await rewriteWith(emlHandler, enc(raw), { Weber: 'Kurz', 'hans.weber@example.com': 'h.k@example.org' });
+    expect(find(segs, (s) => s.text === '0171 2345678').ctx).toMatchObject({ kind: 'cell', field: 'Telefon' });
+    const { output } = await rewriteWith(emlHandler, enc(raw), { Weber: 'Kurz', 'hans.weber@example.com': 'h.k@example.org' }, 'a.eml', registry);
     const out = latin1(output);
     expect(out).toContain('From: h.k@example.org (Hans Kurz)\r\n');
     expect(out).toContain('To: "Kurz, Hans" <h.k@example.org>, undisclosed-recipients:;\r\n');
@@ -312,7 +314,7 @@ describe('eml: policies', () => {
     expect(await issues(unknown)).toEqual([expect.objectContaining({ level: 'warn', code: 'attachment-removed', message: 'An attachment was removed: it cannot be checked' })]);
     const removed = await rewriteWith(emlHandler, unknown, {}, 'a.eml', new HandlerRegistry([emlHandler]));
     expect(latin1(removed.output)).not.toContain('data.bin');
-    expect(latin1(removed.output)).toContain('Hallo\r\n--q\r\n\r\n--q--');
+    expect(latin1(removed.output)).toContain('Hallo\r\n--q--');
     expect(await emlHandler.verify(removed.output, null as never)).toEqual({ ok: true, problems: [] });
     // an attachment its handler refuses (an older Word file) goes the same way
     const legacy = mk('Content-Type: application/msword; name="alt.doc"\r\nContent-Transfer-Encoding: base64\r\n\r\n0M8R4KGxGuE=');
@@ -388,3 +390,22 @@ describe('eml: policies', () => {
   });
 });
 
+
+it('uses the declared CSV type and code page for an extensionless attachment', async () => {
+  const input = 'Name;Notes\r\nŁukasz;"One\nTwo"\r\n';
+  const bytes = Buffer.from(input.replace('Ł', '\xa3'), 'latin1').toString('base64');
+  const raw = 'Subject: Test\r\nContent-Type: multipart/mixed; boundary=csv\r\n\r\n--csv\r\nContent-Type: text/csv; charset=iso-8859-2\r\nContent-Disposition: attachment; filename="export"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + bytes + '\r\n--csv--\r\n';
+  const { output } = await rewriteWith(emlHandler, enc(raw), { Łukasz: 'Anna; Ł' }, 'mail.eml', new HandlerRegistry([emlHandler, csvHandler]));
+  const saved = latin1(output);
+  expect(saved).toContain('charset=iso-8859-2');
+  const body = /base64\r\n\r\n([\s\S]+?)\r\n--csv--/.exec(saved)![1]!;
+  expect(new TextDecoder('iso-8859-2').decode(Buffer.from(body, 'base64'))).toBe(input.replace('Łukasz', '"Anna; Ł"'));
+});
+
+it('removes an unchecked fallback filename and stale content length after masking', async () => {
+  const raw = 'Subject: Notes\r\nContent-Type: multipart/mixed; boundary=b\r\nContent-Length: 900\r\n\r\n' +
+    '--b\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename="private-name.txt"; filename*=UTF-8\'\'notes.txt\r\n\r\nWeber\r\n--b--\r\n';
+  const { output } = await rewriteWith(emlHandler, enc(raw), { Weber: 'Kurz' }, 'notes.eml');
+  expect(latin1(output)).not.toMatch(/private-name|Content-Length|Weber/);
+  expect(latin1(output)).toContain('notes.txt');
+});

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { FileResult } from '@antasar/mask-core';
 import type { Ui } from './App.tsx';
 import { Pictures } from './review.tsx';
-import { download, en, explain, Icon, LeftOut, mb, Note, Pict, plural, REASON, today } from './parts.tsx';
+import { download, en, explain, formatNotes, Icon, LeftOut, mb, Note, Paths, Pict, plural, REASON, today } from './parts.tsx';
 import type { Device, Summary } from './protocol.ts';
 import { GROUPS, marks, prompt, words, type Settings } from './settings.ts';
 
@@ -33,16 +33,18 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
   const written = saved.files.filter((f) => f.status === 'written');
   const skipped = saved.files.filter((f) => f.status === 'skipped');
   const refused = saved.planned - written.length;
+  const blanked = written.filter((f) => f.issues.some((i) => i.code === 'image-blanked')).length;
   const noted = written.filter((f) => f.issues.some((i) => i.level === 'warn'));
+  const removed = noted.reduce((n, f) => n + f.issues.filter((i) => i.code === 'attachment-removed').length, 0);
   const pics = written.filter((f) => pictures.has(f.path)).map((f) => f.outPath ?? f.path);
   const saveKey = () => {
     download(new Blob([saved.restore!], { type: 'application/octet-stream' }), keyName());
     onKeySaved();
   };
   const saveHeld = (path: string) => ui.call({ type: 'held', path }).then((r) => (download(new Blob([r.bytes]), r.name), ui.toast(`${r.name} downloaded`)), ui.fail);
-  const leftOut = <LeftOut list={skipped} title={refused > 0 ? 'Details' : `${plural(skipped.length, 'file', 'files')} left out`} onSave={saveHeld} />;
+  const leftOut = <LeftOut list={skipped} title={refused > 0 ? 'Reasons by file' : `${plural(skipped.length, 'file', 'files')} left out`} onSave={saveHeld} />;
   const stats: [number, string][] = [
-    [written.length, written.length === 1 ? 'file masked' : 'files masked'],
+    [written.length, written.length === 1 ? 'file saved' : 'files saved'],
     [saved.summary.replacements, saved.summary.replacements === 1 ? 'replacement' : 'replacements'],
     ...(skipped.length ? ([[skipped.length, 'left out']] as [number, string][]) : []),
   ];
@@ -50,12 +52,12 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
     <div className="page done">
       <section className="done-hero" aria-labelledby="done-title">
         <span className="done-check" aria-hidden="true">
-          <Icon name="check" size={24} />
+          <Icon name={written.length ? 'check' : 'warn'} size={24} />
         </span>
         <h1 id="done-title" tabIndex={-1}>
-          Masked copy saved
+          {written.length ? 'Masked copy saved' : 'No files passed the checks'}
         </h1>
-        <p className="lead">Every file in the copy was reopened and checked.</p>
+        <p className="lead">{written.length ? 'Files passed the automatic checks. Review the copy for missed details before sharing.' : 'No files were saved. Review the reasons below before trying again.'}</p>
         <dl className="done-stats">
           {stats.map(([n, label]) => (
             <div key={label}>
@@ -64,41 +66,36 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
             </div>
           ))}
         </dl>
-        <div className="done-where">
+        {written.length > 0 && <div className="done-where">
           <Pict name={saved.zip ? 'zip' : 'folder'} tint={5} />
           <div className="grow">
             <strong>{saved.where}</strong>
             <span className="meta block">{saved.zip ? 'Unzip it before you share it.' : 'Your originals are untouched.'}</span>
           </div>
-        </div>
+        </div>}
       </section>
       {error}
       {/* failing the final check is news since the review: the one warning. Files left out before stay one line */}
       {refused > 0 ? (
         <Note tone="watch">
-          {plural(refused, 'file', 'files')} failed the final check and {refused === 1 ? 'was' : 'were'} left out.
+          {plural(skipped.length, 'file', 'files')} left out{refused < skipped.length ? `, including ${en(refused)} during verification or saving` : ' during verification or saving'}.
           {leftOut}
         </Note>
       ) : (
         leftOut
       )}
+      {blanked > 0 && <p className="meta">Embedded images were blanked in {plural(blanked, 'file', 'files')}.</p>}
       {noted.length > 0 && (
         <details className="fold">
           <summary>
             <Icon name="info" size={14} />
-            <span>{plural(noted.length, 'file', 'files')} with a note</span>
+            <span>{removed ? `${plural(removed, 'attachment', 'attachments')} removed · ` : ''}Format notes for {plural(noted.length, 'file', 'files')}</span>
             <Icon name="chevron" size={14} className="caret" />
           </summary>
-          <ul className="paths">
-            {noted.slice(0, 100).map((f) => (
-              <li key={f.path}>
-                {f.outPath ?? f.path}: {f.issues.filter((i) => i.level === 'warn').map((i) => i.message).join('; ').slice(0, 200)}
-              </li>
-            ))}
-          </ul>
+          <Paths list={noted.map(formatNotes)} />
         </details>
       )}
-      {saved.restore && (
+      {written.length > 0 && saved.restore && (
         <div className="card">
           <Pict name={saved.keySaved ? 'ready' : 'key'} tint={saved.keySaved ? 2 : 4} />
           <div className="grow">
@@ -111,13 +108,13 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
           </button>
         </div>
       )}
-      <section className="sect">
+      {written.length > 0 && <section className="sect">
         <h2>What’s next</h2>
         <ol className="steps">
           <li>
             <div className="grow">
               <strong>Spot-check a few files</strong>
-              <span className="meta block">Word may ask to enable editing. That’s normal.</span>
+              <span className="meta block">Check names, file paths and any screenshots or scans inside documents.</span>
               {pics.length > 0 && <Pictures list={pics}>Pictures in {plural(pics.length, 'file', 'files')} weren’t checked</Pictures>}
             </div>
           </li>
@@ -141,7 +138,7 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
             </button>
           </li>
         </ol>
-      </section>
+      </section>}
       {storedModel > 0 && (
         <section className="sect">
           <h2>Cleanup</h2>
@@ -190,16 +187,16 @@ function saveReport(saved: Saved) {
     row('Custom words masked', `${st.hideOn ? words(st.hide).length : 0} words`),
     row('Words kept unchanged', `${st.keepOn ? words(st.keep).length : 0} words`),
     row('Review decisions', `${a.mask} masked, ${a.keep} kept, ${a.added} added`),
-    row('Files', `${saved.files.length} read, ${saved.summary.written} masked and verified, ${skipped} excluded`),
+    row('Files', `${saved.files.length} selected, ${saved.summary.written} masked and verified, ${skipped} excluded`),
     row('Replacements', saved.summary.replacements),
-    row('Not scanned', 'Text inside embedded images (photo metadata is stripped); scanned PDFs are excluded'),
+    row('Not scanned', 'Text inside images. Scanned PDFs are excluded.'),
     '',
-    // masked file names only: an original name can hold a person's name
-    row('File (masked name)', 'Status', 'Reason or note', 'Replacements'),
+    // Even a masked path can contain undetected names. Use input order for this report.
+    row('Input number', 'Status', 'Reason or note', 'Replacements'),
   ];
-  for (const f of [...saved.files].sort((a, b) => (a.outPath ?? a.path).localeCompare(b.outPath ?? b.path))) {
-    const note = f.status === 'skipped' ? (REASON[f.reason ?? 'error']?.[1] ?? explain(f.reason ?? 'error').text) : f.issues.filter((i) => i.level === 'warn').map((i) => i.message).join('; ');
-    rows.push(row(f.outPath, f.status === 'written' ? 'masked and verified' : 'excluded', note, f.replacements));
+  for (const [i, f] of saved.files.entries()) {
+    const note = f.status === 'skipped' ? (REASON[f.reason ?? 'error']?.[1] ?? explain(f.reason ?? 'error').text) : f.issues.filter((i) => i.level === 'warn' || i.code === 'image-blanked' || i.code === 'image-not-checked' || i.code === 'not-checked').map((i) => i.code).join(', ');
+    rows.push(row(i + 1, f.status === 'written' ? 'saved' : 'excluded', note, f.replacements));
   }
   download(new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv' }), `audit-report-${today()}.csv`);
 }

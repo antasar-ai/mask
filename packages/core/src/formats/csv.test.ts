@@ -56,3 +56,23 @@ describe('csv handler', () => {
     expect(detectDelimiter('a,b\n"x;y",2\n', 0, ',')).toBe(',');
   });
 });
+
+it('keeps the Excel preamble, spacing, repeated columns, leading zeroes and embedded quotes', async () => {
+  const src = '"sep=;"\r\nKey;Comment;Comment;Code;\r\nABC-1;"Hallo Max"  ;"Max\nTest";003;\r\n';
+  const { output } = await rewriteWith(csvHandler, utf8(src), { Max: 'A; "B"' }, 'jira.csv');
+  expect(fromUtf8(output)).toBe(src.replaceAll('Max', 'A; ""B""'));
+  expect((await csvHandler.verify(output, {} as never)).ok).toBe(true);
+  // A missing delimiter may still be perfectly decodable text.
+  output[output.length - 3] = 0x20;
+  expect((await csvHandler.verify(output, {} as never)).ok).toBe(false);
+});
+
+it('refuses malformed quotes and reads explicit tab exports with commas in every field', async () => {
+  for (const src of ['A,B\r\n1,"unfinished\r\n2,hidden', 'A,B\n"closed"oops,2']) {
+    await expect(collectSegments(csvHandler, utf8(src), 'test.csv')).rejects.toMatchObject({ reason: 'invalid-csv' });
+    expect((await csvHandler.verify(utf8(src), {} as never)).ok).toBe(false);
+  }
+  const src = 'Name, role\tCity, country\nAnna, PM\tBerlin, DE\n';
+  const { output } = await rewriteWith(csvHandler, utf8(src), { Anna: 'A\tB' }, 'a.tab');
+  expect(fromUtf8(output)).toBe('Name, role\tCity, country\n"A\tB, PM"\tBerlin, DE\n');
+});

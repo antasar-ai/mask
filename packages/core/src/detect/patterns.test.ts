@@ -5,6 +5,12 @@ import { findPatterns, RESERVED_DOMAIN, splitEmail, validIban } from './patterns
 const found = (text: string) => findPatterns(text).map((h) => `${h.type}${h.cued ? '*' : ''} ${h.text}`);
 
 describe('phone numbers', () => {
+  it('finds North American numbers by their shape, but not three space-separated counts', () => {
+    expect(found('Call (212) 555-0147 or 212-555-0148, +1 212 555 0149')).toEqual(['phone (212) 555-0147', 'phone 212-555-0148', 'phone +1 212 555 0149']);
+    expect(found('Stückzahlen 300 400 5000')).toEqual([]);
+    expect(found('Phone: 212 555 0147').map((h) => h.replace('*', ''))).toEqual(['phone 212 555 0147']);
+  });
+
   it('pass over long digit runs quickly, and still find a phone next to them', () => {
     const ids = ('0' + '1'.repeat(40) + 'x ').repeat(1000);
     const t = performance.now();

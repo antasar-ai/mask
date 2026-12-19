@@ -4,13 +4,12 @@
 // reported too, never passed over.
 
 import * as CFB from 'cfb';
-import { unzipSync } from 'fflate';
 import { decodeBytes, extOf, utf8 } from './formats/encoding.ts';
 import { decodeBase64 } from './formats/msg/charset.ts';
 import { decompressRtf } from './formats/msg/lzfu.ts';
 import { BINARY_EXT, VECTOR_EXT } from './formats/media.ts';
 import { decodeEntities } from './formats/xml.ts';
-import { ZIP_LIMITS } from './formats/zipio.ts';
+import { entryBytes, readZip } from './formats/zipio.ts';
 import type { Register } from './register.ts';
 import { Matcher } from './text/matcher.ts';
 import { nameKey, spellings } from './text/normalize.ts';
@@ -93,26 +92,25 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
     if (BINARY_EXT.has(extOf(part))) return;
     if (depth > MAX_DEPTH) return unchecked(part, 'nested too deeply');
     if (data[0] === 0x50 && data[1] === 0x4b && data[2] === 0x03 && data[3] === 0x04) {
-      let entries: Record<string, Uint8Array>;
-      const names: string[] = [];
       try {
-        // media and fonts are never inflated; their names are still searched
-        entries = unzipSync(data, {
-          filter: (f) => {
-            names.push(f.name);
-            if (BINARY_EXT.has(extOf(f.name)) && !VECTOR_EXT.has(extOf(f.name))) return false;
-            if (f.originalSize <= ZIP_LIMITS.maxTotal) return true;
-            unchecked(`${part}/${f.name}`, 'too large');
-            return false;
-          },
-        });
+        // Inflate one part at a time, including duplicate names. Never retain a
+        // second, fully expanded copy of the archive during verification.
+        const { entries } = readZip(data, true);
+        const pkg = entries.some(({ name }) => name === '[Content_Types].xml' || name === 'mimetype' || name === 'META-INF/manifest.xml');
+        for (const e of entries) {
+          const sub = `${part}/${e.name}`;
+          if (!pkg) check(sub, `${e.name}\n${nameWords(e.name)}`);
+          if (BINARY_EXT.has(extOf(e.name)) && !VECTOR_EXT.has(extOf(e.name))) continue;
+          try {
+            if (e.flags & 1) throw new Error('encrypted entry');
+            scan(sub, entryBytes(e), depth + 1);
+          } catch {
+            unchecked(sub, 'could not read ZIP entry');
+          }
+        }
       } catch {
         return unchecked(part, 'does not open as a ZIP');
       }
-      // a document package's part names are structure (word/footer1.xml); a plain ZIP's are the user's file names
-      if (!names.some((n) => n === '[Content_Types].xml' || n === 'mimetype' || n === 'META-INF/manifest.xml'))
-        for (const n of names) check(`${part}/${n}`, `${n}\n${nameWords(n)}`);
-      for (const [name, d] of Object.entries(entries)) scan(`${part}/${name}`, d, depth + 1);
       return;
     }
     if (data[0] === 0xd0 && data[1] === 0xcf && data[2] === 0x11 && data[3] === 0xe0) {
@@ -148,6 +146,10 @@ export function rawSweep(bytes: Uint8Array, { leaks: m, protector }: SweepMatche
       // PDF: page text is compressed and font-encoded, so the handler's re-scan checks it. What is plain here
       // is searched: document info, bookmarks, form fields and annotations written as plain strings.
       check(part, latin1(data).replace(PDF_STREAM, ' ').replace(PDF_FONT_FAMILY, ' ').replace(PDF_NAME, ' '));
+      return;
+    }
+    if (data[0] === 123 && data[1] === 92 && data[2] === 114 && data[3] === 116 && data[4] === 102) {
+      check(part, withoutFonts(rtfPlain(latin1(data))));
       return;
     }
     if (data.length > PIECE) return pieces(part, data);

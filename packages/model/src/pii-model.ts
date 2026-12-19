@@ -103,7 +103,7 @@ export class PiiModel implements NerModel {
     return new PiiModel(tok, model, config.id2label, { maxTokens: o.maxTokens ?? 4096, minSoft: o.minSoft ?? 0.05, id: `${MODEL_ID}@${o.dtype ?? 'q8'}` });
   }
 
-  async detect(texts: string[], onProgress?: (done: number, total: number) => void): Promise<NerSpan[][]> {
+  async detect(texts: string[], onProgress?: (done: number, total: number) => void, checkpoint?: () => Promise<void>): Promise<NerSpan[][]> {
     const T = this.types.length + 1;
     const toks = texts.map((t) => (t.trim() ? (this.tok.tokenize(t) as string[]) : []));
     const ids = toks.map((t) => (t.length ? (this.tok.convert_tokens_to_ids(t) as number[]) : []));
@@ -128,6 +128,7 @@ export class PiiModel implements NerModel {
     let worked = 0;
     const exps = new Float64Array(this.typeOf.length);
     for (let w = 0; w < order.length; ) {
+      await checkpoint?.();
       const L = windows[order[w]!]!.e - windows[order[w]!]!.s + 2;
       const batch: (typeof windows)[number][] = [];
       while (w < order.length && (batch.length + 1) * L <= Math.max(this.opts.maxTokens, L)) batch.push(windows[order[w++]!]!);
@@ -145,6 +146,7 @@ export class PiiModel implements NerModel {
           // softmax over the classes, each exponent taken once
           let max = -Infinity;
           for (let j = 0; j < C; j++) max = Math.max(max, logits[row + j]!);
+          if (!Number.isFinite(max)) throw new Error('The AI model returned invalid scores.');
           let sum = 0;
           for (let j = 0; j < C; j++) sum += exps[j] = Math.exp(logits[row + j]! - max);
           for (let j = 0; j < C; j++) {

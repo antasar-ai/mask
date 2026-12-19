@@ -6,17 +6,19 @@ import {
   LEXICON_FILES,
   Lexicon,
   MaskJob,
+  ZipOutput,
   parseLexiconFiles,
   readRestoreFile,
   Restorer,
   writeRestoreFile,
   type FileOutcome,
+  type FileResult,
   type JobFile,
   type JobOptions,
+  type NerModel,
   type LexiconFiles,
   type RestoreData,
 } from '@antasar/mask-core';
-import { Zip, ZipPassThrough } from 'fflate';
 import { loadHandlers } from './handlers.ts';
 import { modelFiles, type ModelDtype } from '@antasar/mask-model/files';
 import type { PiiModel } from '@antasar/mask-model';
@@ -34,8 +36,9 @@ let lexiconFiles: LexiconFiles | undefined;
 let registry: HandlerRegistry | undefined;
 let job: MaskJob | undefined;
 let inputs = new Map<string, InputFile>();
+let scanned = new Map<string, FileResult>();
 /** The write in progress. 'stop' marks it: it ends after the file it is on, and a later write waits for it. */
-let writing: { stopped: boolean; done: Promise<unknown> } = { stopped: false, done: Promise.resolve() };
+let writing: { run?: Run; stopped: boolean; done: Promise<unknown> } = { stopped: false, done: Promise.resolve() };
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -142,7 +145,7 @@ async function freeSpace(): Promise<number | undefined> {
   }
 }
 
-/** A model that has gone this long without a sign of progress will not start: the scan goes on with word lists. */
+/** A model that has gone this long without a sign of progress will not start: the scan stops. */
 const STALL_MS = 90_000;
 
 /** One runtime for both ways: the WebAssembly build with WebGPU, as fast on the processor as the plain one
@@ -165,6 +168,19 @@ function runtime(): Promise<ArrayBuffer> {
 
 /** A sentence with two names: a graphics card that computes wrongly in 16 bit finds neither. */
 const SELF_TEST = 'Hallo Frau Okonkwo, bitte mit Jürgen Weiß die Freigabe abstimmen.';
+
+// A driver can return plausible arrays of empty predictions after a reset.
+// Include a separate known sentence with every inference call. It never enters
+// the user's register, report or recovery key.
+async function checkedDetection(ner: PiiModel, texts: string[], progress?: (done: number, total: number) => void, checkpoint?: Checkpoint) {
+  const result = await ner.detect([...texts, SELF_TEST], progress, checkpoint);
+  if (result.length !== texts.length + 1) throw new Error('The model did not return a result for every document.');
+  const at = SELF_TEST.indexOf('Jürgen');
+  if (!result[texts.length]?.some((s) => s.label === 'person' && !s.soft && Number.isFinite(s.score) && s.start <= at && s.end > at)) {
+    throw new Error('The AI model failed its test sentence. No files were saved.');
+  }
+  return result.slice(0, -1);
+}
 
 /** Starts the model on one device: fp16 on the graphics card, int8 on four threads of the processor. */
 function start(device: Device): Promise<PiiModel> {
@@ -203,11 +219,13 @@ function start(device: Device): Promise<PiiModel> {
       )
       .then(async (m) => {
         if (device !== 'gpu') return m;
-        const [spans] = await m.detect([SELF_TEST]);
-        const at = SELF_TEST.indexOf('Jürgen');
-        if (spans!.some((s) => s.label === 'person' && !s.soft && s.start <= at && s.end > at)) return m;
-        await m.dispose();
-        throw new Error('The graphics card gave wrong results on a test sentence.');
+        try {
+          await checkedDetection(m, []);
+          return m;
+        } catch (e) {
+          await m.dispose().catch(() => undefined);
+          throw e;
+        }
       })
       .then(
         (m) => {
@@ -222,32 +240,36 @@ function start(device: Device): Promise<PiiModel> {
   });
 }
 
-/** The model as loaded: where it runs, and why not on the graphics card when that was asked for and failed. */
-type Loaded = { ner: PiiModel; device: Device; gpuError?: string };
+/** Keep one precision for the entire job, including retries. */
+type Loaded = { ner: PiiModel; device: Device };
 let model: { want: Device; ready: Promise<Loaded> } | undefined;
 
-/** Loads the model once per choice. When the graphics card fails to start or computes wrongly, the processor takes over. */
-function loadModel(want: Device): Promise<Loaded> {
-  if (model?.want === want) return model.ready;
+function loadModel(want: Device, restart = false): Promise<Loaded> {
+  if (!restart && model?.want === want) return model.ready;
   const before = model?.ready;
   const ready = (async (): Promise<Loaded> => {
-    // one model at a time: the other one's memory goes first
-    await before?.then((m) => m.ner.dispose(), () => undefined);
-    if (want === 'cpu') return { ner: await start('cpu'), device: 'cpu' };
-    try {
-      return { ner: await start('gpu'), device: 'gpu' };
-    } catch (e) {
-      // the processor failing too would hide why the card failed: both are told
-      const ner = await start('cpu').catch((c: unknown) => Promise.reject(new Error(`On the graphics card: ${message(e)} On the processor: ${message(c)}`)));
-      return { ner, device: 'cpu', gpuError: message(e) };
-    }
+    await before?.then((m) => m.ner.dispose(), () => undefined).catch(() => undefined);
+    return { ner: await start(want), device: want };
   })();
   model = { want, ready };
   ready.catch(() => model?.ready === ready && (model = undefined));
   return ready;
 }
 
-const jobFile = (f: InputFile): JobFile => ({ path: f.path, size: f.file.size, read: async () => new Uint8Array(await f.file.arrayBuffer()) });
+// Retry a transient sync error against the same File snapshot. Opening a new
+// handle could silently switch to a different version between scan and write.
+async function readFile(file: File) {
+  for (let i = 0; ; i++) {
+    try {
+      return new Uint8Array(await file.arrayBuffer());
+    } catch (e) {
+      if (i >= 2 || (e as DOMException).name !== 'NotReadableError') throw e;
+      await new Promise((resolve) => setTimeout(resolve, 150 * (i + 1)));
+    }
+  }
+}
+
+const jobFile = (f: InputFile): JobFile => ({ path: f.path, size: f.file.size, read: () => readFile(f.file) });
 
 /** Opens a key file. Anything that is not one throws 'Not a restore file', the words explain() knows. */
 const readKey = (k: KeyInput): RestoreData => readRestoreFile(new Uint8Array(k.bytes));
@@ -280,16 +302,51 @@ function hasPictures(path: string, bytes: Uint8Array, codes: string[]): boolean 
 }
 
 type Scanned = ModelUse & { pictures: string[]; job: MaskJob };
-/** The scan in progress: a later one waits for it, so two scans never fill the same job. */
+// A pause belongs to a single request. A late click cannot block a retry or the automatic save.
+type Checkpoint = () => Promise<void>;
+class Run {
+  private gate?: { wait: Promise<void>; release: () => void; announced: boolean };
+  private lastYield = Date.now();
+  readonly id: number;
+  constructor(id: number) { this.id = id; }
+
+  pause() {
+    if (this.gate) return;
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => (release = resolve));
+    this.gate = { wait, release, announced: false };
+  }
+
+  resume() {
+    this.gate?.release();
+    this.gate = undefined;
+  }
+
+  checkpoint = async () => {
+    // Synchronous WASM passes can otherwise starve the worker's message queue.
+    if (Date.now() - this.lastYield >= 200) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      this.lastYield = Date.now();
+    }
+    if (!this.gate) return;
+    if (!this.gate.announced) post({ type: 'paused', run: this.id });
+    this.gate.announced = true;
+    await this.gate.wait;
+  };
+}
+const runs = new Map<number, Run>();
+
+/** A later scan waits for the one in progress, so two scans never fill the same job. */
 let scanning: Promise<unknown> = Promise.resolve();
 
-function scan(files: InputFile[], options: Partial<JobOptions>, device: Device | undefined, previous?: KeyInput): Promise<Scanned> {
-  const run = scanning.catch(() => undefined).then(() => scanOnce(files, options, device, previous));
-  scanning = run;
+function scan(checkpoint: Checkpoint, files: InputFile[], options: Partial<JobOptions>, device: Device | undefined, previous?: KeyInput): Promise<Scanned> {
+  const run = scanning.catch(() => undefined).then(() => scanOnce(checkpoint, files, options, device, previous));
+  // Do not pin a completed job via the fulfilled promise during the next scan.
+  scanning = run.then(() => undefined, () => undefined);
   return run;
 }
 
-async function scanOnce(files: InputFile[], options: Partial<JobOptions>, device: Device | undefined, previous?: KeyInput): Promise<Scanned> {
+async function scanOnce(checkpoint: Checkpoint, files: InputFile[], options: Partial<JobOptions>, device: Device | undefined, previous?: KeyInput): Promise<Scanned> {
   await setup();
   // the model loads while the files are read. It decides every name and company: when it cannot download, start or
   // run, the scan ends there (NO_AI), as soon as that is known
@@ -297,31 +354,79 @@ async function scanOnce(files: InputFile[], options: Partial<JobOptions>, device
   const starting = device && loadModel(device);
   let failed: { e: unknown } | undefined;
   starting?.catch((e: unknown) => (failed = { e }));
-  const j = new MaskJob(lexicon!, registry!, { ...options, ...previousJob(previous) });
+  // A budget here is a batch size, never a cutoff. Wait between files for inference to
+  // catch up, then discard the input text. Only the register and per-file marks are needed to write.
+  // A rescan replaces the previous job. Release its matcher, marks and any
+  // held outputs before retaining another folder's contents.
+  job = undefined;
+  inputs.clear();
+  scanned.clear();
+  const j = new MaskJob(lexicon!, registry!, { ...options, ...previousJob(previous), ...(device && { fullTextBudget: Infinity }) });
+  let loaded: Loaded | undefined;
+  let through = 0;
+  const flush = async (end: number) => {
+    if (!starting) return;
+    try {
+      await checkpoint();
+      loaded ??= await starting;
+      const ner: NerModel = {
+        id: loaded.ner.id,
+        async detect(texts, progress) {
+          await checkpoint();
+          try {
+            return await checkedDetection(loaded!.ner, texts, progress, checkpoint);
+          } catch {
+            // A device can reset hours into a run. Retry this call once from
+            // scratch on the selected build. A second failure stops the scan.
+            loaded = await loadModel(loaded!.device, true);
+            return checkedDetection(loaded.ner, texts, progress, checkpoint);
+          }
+        },
+      };
+      await j.classify(ner, (done, total) => {
+        const fraction = total ? done / total : 1;
+        post({ type: 'progress', phase: 'detect', done: through + (end - through) * fraction, total: files.length });
+      });
+      through = end;
+      post({ type: 'progress', phase: 'detect', done: end, total: files.length });
+      if (end < files.length || j.scanner.batchReady) j.scanner.releaseTexts();
+    } catch (e) {
+      throw noAi(e);
+    }
+  };
   const pictures: string[] = [];
   let last = 0;
   for (let i = 0; i < files.length; i++) {
+    await checkpoint();
     const f = files[i]!;
     if (failed) throw noAi(failed.e);
     if (Date.now() - last > 100) (last = Date.now()), post({ type: 'progress', phase: 'read', done: i, total: files.length, detail: f.path });
+    if (f.unreadable) {
+      j.files.set(f.path, { path: f.path, status: 'skipped', reason: f.unreadable === 'folder' ? 'unavailable-folder' : 'unavailable', issues: [] });
+      continue;
+    }
     let bytes: Uint8Array | undefined;
     try {
-      const r = await j.scanFile({ path: f.path, size: f.file.size, read: async () => (bytes = new Uint8Array(await f.file.arrayBuffer())) });
+      const r = await j.scanFile({ path: f.path, size: f.file.size, read: async () => (bytes = await readFile(f.file)) });
       if (bytes && r.status === 'scanned' && hasPictures(f.path, bytes, r.issues.map((x) => x.code))) pictures.push(f.path);
     } catch (e) {
       // a file that vanished or cannot be read is left out; the others go on
       j.files.set(f.path, { path: f.path, status: 'skipped', reason: 'error', detail: message(e), issues: [] });
     }
+    bytes = undefined;
+    if (i + 1 < files.length && j.scanner.batchReady) {
+      if (starting) await flush(i + 1);
+      else j.scanner.releaseTexts();
+    }
   }
   post({ type: 'progress', phase: 'read', done: files.length, total: files.length });
-  const loaded = await starting?.catch((e: unknown) => Promise.reject(noAi(e)));
-  const ner = loaded?.ner;
-  const detect = (done: number, total: number) => post({ type: 'progress', phase: 'detect', done, total });
-  await j.classify(ner, detect).catch((e: unknown) => Promise.reject(ner ? noAi(e) : e));
+  await flush(files.length);
+  await checkpoint();
   // the check and the save work on the scan that finished last
   job = j;
+  scanned = new Map(j.files);
   inputs = new Map(files.map((f) => [f.path, f]));
-  return { usedModel: !!ner, device: loaded?.device, gpuError: loaded?.gpuError, pictures, job: j };
+  return { usedModel: !!loaded, device: loaded?.device, pictures, job: j };
 }
 
 /**
@@ -334,12 +439,19 @@ async function zipSink(name = `masked-${Date.now()}.zip`): Promise<{ push(chunk:
     await forget(root);
     const handle = await (await root.getFileHandle(name, { create: true })).createSyncAccessHandle();
     let at = 0;
-    // each file gives three chunks (header, data, descriptor): small ones are joined into blocks of
+    // Small chunks are joined into blocks of
     // 1 MB, as thousands of small writes take longer than masking on several workers
     const BLOCK = 1 << 20;
     let small: Uint8Array[] = [];
     let size = 0;
-    const write = (b: Uint8Array) => void (at += handle.write(b, { at }));
+    const write = (b: Uint8Array) => {
+      for (let i = 0; i < b.length;) {
+        const n = handle.write(b.subarray(i), { at });
+        if (!n) throw new Error('The browser ran out of space writing the ZIP.');
+        at += n;
+        i += n;
+      }
+    };
     const flush = () => {
       if (!size) return;
       const block = new Uint8Array(size);
@@ -360,8 +472,12 @@ async function zipSink(name = `masked-${Date.now()}.zip`): Promise<{ push(chunk:
     };
   } catch {
     const chunks: Uint8Array[] = [];
+    let bytes = 0;
     // the Blob goes to the page as it is: reading it into one buffer would copy the whole ZIP again
-    return { push: (c) => void chunks.push(c), close: async () => ({ zip: new Blob(chunks as BlobPart[], { type: 'application/zip' }) }), abort: async () => undefined };
+    return { push: (c) => {
+      if ((bytes += c.length) > 512 * 1024 * 1024) throw new Error('Temporary disk storage is unavailable. Save directly into a folder in Chrome or Edge.');
+      chunks.push(c);
+    }, close: async () => ({ zip: new Blob(chunks as BlobPart[], { type: 'application/zip' }) }), abort: async () => undefined };
   }
 }
 
@@ -406,60 +522,71 @@ class Stopped extends Error {
     super('Stopped');
   }
 }
-async function write(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers?: number, leaveOut = new Set<string>()): Promise<FromWorker> {
+async function write(run: Run, out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers?: number, leaveOut = new Set<string>()): Promise<FromWorker> {
   // one write at a time: Cancel then Save again waits for the stopped write to end
   const before = writing.done;
-  const me: typeof writing = { stopped: false, done: before };
+  const me: typeof writing = { stopped: false, done: before, run };
   writing = me;
-  const check = () => {
+  const check = async () => {
+    await run.checkpoint();
     if (me.stopped) throw new Stopped();
   };
   me.done = before.catch(() => undefined).then(() => writeOnce(out, zipName, restore, writers, leaveOut, check));
   return me.done as Promise<FromWorker>;
 }
 
-async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers: number | undefined, leaveOut: Set<string>, check: () => void): Promise<FromWorker> {
+async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers: number | undefined, leaveOut: Set<string>, check: Checkpoint): Promise<FromWorker> {
   const j = job!;
-  check();
+  await check();
+  // A cancelled or failed save must not leak earlier totals, held bytes or skipped
+  // statuses into a retry with different review decisions or exclusions.
+  j.resetWrite(scanned);
+  for (const path of leaveOut) {
+    const file = scanned.get(path);
+    if (file?.status === 'scanned') j.files.set(path, { ...file, status: 'skipped', reason: 'excluded-pictures' });
+  }
   const sink = out ? undefined : await zipSink(zipName);
   const dirs = new Map<string, Promise<FileSystemDirectoryHandle>>();
-  let zipError: unknown;
-  const zip = sink && new Zip((err, data) => (err ? (zipError = err) : sink.push(data)));
-  const save = async (r: { path: string; bytes: Uint8Array }) => {
-    if (out) return saveTo(out, dirs, r.path, r.bytes);
-    const entry = new ZipPassThrough(r.path);
-    zip!.add(entry);
-    entry.push(r.bytes, true);
+  const zip = sink && new ZipOutput(sink.push);
+  const save = async (r: { path: string; bytes: Uint8Array }, source: string) => {
+    if (!out) {
+      zip!.add(r.path, r.bytes);
+      return;
+    }
+    if (!(await saveTo(out, dirs, r.path, r.bytes))) {
+      j.files.set(source, { path: source, status: 'skipped', reason: 'output-name', issues: [] });
+    }
   };
   // files the scan left out are not written, nor those the user kept out: the count is what goes into the copy
   const list = [...inputs.values()].filter((f) => j.files.get(f.path)?.status !== 'skipped' && !leaveOut.has(f.path));
   let last = 0;
   const progress = (i: number) => {
-    check();
     if (Date.now() - last > 100) (last = Date.now()), post({ type: 'progress', phase: 'write', done: i, total: list.length, detail: list[i]!.path });
   };
-  const k = writerCount(list, writers);
+  const entries = j.reg.first.size + j.reg.last.size + j.reg.pairs.size + j.reg.orgs.size + j.reg.literals.size;
+  // Each writer builds a full copy of the matching automata. Keep one copy for large registers.
+  const k = entries > 25_000 && writers === undefined ? 0 : writerCount(list, writers);
   const stats: WriterStats = { started: k, wrote: 0, retried: 0 };
   try {
     if (k > 0) await writeParallel(j, list, k, save, progress, stats, check);
     else {
       for (let i = 0; i < list.length; i++) {
+        await check();
         progress(i);
         const r = await j.writeFile(jobFile(list[i]!));
-        if (r) await save(r);
+        if (r) await save(r, list[i]!.path);
       }
     }
     post({ type: 'progress', phase: 'write', done: list.length, total: list.length });
     let result: { zipFile?: string; zip?: Blob } = {};
     const restoreBytes = restore ? writeRestoreFile(j.restoreData()).slice().buffer : undefined;
     // a stop that came while the last file was saved still means nothing is saved
-    check();
+    await check();
     if (zip && sink) {
       zip.end();
-      if (zipError) throw zipError;
       result = await sink.close();
     }
-    return { type: 'written', summary: j.summary(), files: [...j.files.values()].map((f) => ({ ...f, outPath: f.outPath ?? j.savedPath(f.path) })), ...result, restore: restoreBytes, writers: stats };
+    return { type: 'written', summary: j.summary(), files: [...j.files.values()], ...result, restore: restoreBytes, writers: stats };
   } catch (e) {
     await sink?.abort();
     throw e;
@@ -499,8 +626,11 @@ interface Writer {
  * folder come out exactly as on one thread. A file whose writer is lost, or that failed with an
  * unexpected error (a writer can run out of memory where this worker would not), is written here.
  */
-async function writeParallel(j: MaskJob, list: InputFile[], k: number, save: (r: { path: string; bytes: Uint8Array }) => Promise<void>, progress: (i: number) => void, stats: WriterStats, check: () => void) {
+async function writeParallel(j: MaskJob, list: InputFile[], k: number, save: (r: { path: string; bytes: Uint8Array }, source: string) => Promise<void>, progress: (i: number) => void, stats: WriterStats, check: Checkpoint) {
+  // A writer only needs the marks for the file it has in hand, plus the shared path marks.
   const snapshot = j.writeSnapshot();
+  const marks = snapshot.marks;
+  snapshot.marks = new Map([['', marks.get('') ?? new Map()]]);
   /** Index → what a writer returned, or 'here': write it on this worker ('retry': after a writer failed on it). */
   const results = new Map<number, FileOutcome | 'here' | 'retry'>();
   let waitingBytes = 0;
@@ -559,7 +689,7 @@ async function writeParallel(j: MaskJob, list: InputFile[], k: number, save: (r:
         if (sentBytes > 0 && sentBytes + f.file.size > MAX_SENT_BYTES) return;
         w.busy.add(next);
         sentBytes += f.file.size;
-        w.worker.postMessage({ type: 'file', id: next, path: f.path, file: f.file } satisfies ToWriter);
+        w.worker.postMessage({ type: 'file', id: next, path: f.path, file: f.file, marks: marks.get(f.path) } satisfies ToWriter);
         next++;
       }
     }
@@ -569,7 +699,7 @@ async function writeParallel(j: MaskJob, list: InputFile[], k: number, save: (r:
 
   try {
     while (done < list.length) {
-      check();
+      await check();
       dispatch();
       const r = results.get(done);
       if (r === undefined) {
@@ -587,7 +717,7 @@ async function writeParallel(j: MaskJob, list: InputFile[], k: number, save: (r:
         w = j.record(r);
         if (w) stats.wrote++;
       }
-      if (w) await save(w);
+      if (w) await save(w, list[done]!.path);
       done++;
     }
   } finally {
@@ -607,10 +737,20 @@ async function saveTo(root: FileSystemDirectoryHandle, dirs: Map<string, Promise
     if (!next) dirs.set(at, (next = parent.then((d) => d.getDirectoryHandle(p, { create: true }))));
     dir = next;
   }
-  const w = await (await (await dir).getFileHandle(parts[parts.length - 1]!, { create: true })).createWritable();
+  // Some destinations reject individual names or paths even after sanitization.
+  // Access errors and actual write failures still stop the entire save.
+  let file: FileSystemFileHandle;
+  try {
+    file = await (await dir).getFileHandle(parts[parts.length - 1]!, { create: true });
+  } catch (e) {
+    if (e instanceof TypeError || (e instanceof DOMException && ['TypeMismatchError', 'InvalidModificationError'].includes(e.name))) return false;
+    throw e;
+  }
+  const w = await file.createWritable();
   try {
     await w.write(bytes as unknown as BufferSource);
     await w.close();
+    return true;
   } catch (e) {
     // a write that is not closed leaves its temporary file behind: abort removes it
     await w.abort().catch(() => undefined);
@@ -637,7 +777,7 @@ function add(text: string): Added {
   if (one && (lexicon!.isWord(t) || lexicon!.isCompound(t)) && !lexicon!.isLexiconName(t)) return { text: t, count: 0, refused: 'word' };
   const re = new RegExp(`(?<![\\p{L}\\p{N}])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'giu');
   let count = 0;
-  for (const s of job!.scanner.texts) count += s.text.match(re)?.length ?? 0;
+  for (const s of job!.scanner.texts) count += (s.text.match(re)?.length ?? 0) * (s.repeats ?? 1);
   for (const p of inputs.keys()) count += p.match(re)?.length ?? 0;
   job!.addName(t);
   return { text: t, count, partial: job!.scanner.partial };
@@ -651,25 +791,27 @@ self.addEventListener('securitypolicyviolation', (ev) => {
 self.addEventListener('unhandledrejection', (e) => post({ type: 'error', message: message((e as PromiseRejectionEvent).reason) }));
 
 async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Transferable[] }> {
-  const entries = (): FromWorker => ({ type: 'entries', entries: job!.entries(), overview: job!.overview() });
+  const entries = (): FromWorker => ({ type: 'entries', entries: job!.entries(Infinity), overview: job!.overview() });
   switch (m.type) {
     case 'probe':
       return { reply: await probe() };
     case 'model': {
       const l = await loadModel(m.device);
-      return { reply: { type: 'model', device: l.device, gpuError: l.gpuError } };
+      return { reply: { type: 'model', device: l.device } };
     }
     case 'scan': {
-      const { job: j, ...r } = await scan(m.files, m.options, m.device, m.previous);
+      const { job: j, ...r } = await scan(runs.get(m.id!)!.checkpoint, m.files, m.options, m.device, m.previous);
       const files = [...j.files.values()];
-      return { reply: { type: 'scanned', summary: j.summary(), skipped: files.filter((f) => f.status === 'skipped'), overview: j.overview(), ...r } };
+      return { reply: { type: 'scanned', summary: j.summary(), skipped: files.filter((f) => f.status === 'skipped'),
+        blanked: files.filter((f) => f.status === 'scanned' && f.issues.some((i) => i.code === 'image-blanked')).length,
+        warnings: files.filter((f) => f.status === 'scanned' && f.issues.some((i) => i.level === 'warn')), overview: j.overview(), ...r } };
     }
     case 'decide':
       job!.answer(m.key, m.decision);
       return { reply: entries() };
     case 'add':
       // added first: entries and overview then include the new names
-      return { reply: { type: 'added', added: m.texts.map(add), entries: job!.entries(), overview: job!.overview() } };
+      return { reply: { type: 'added', added: m.texts.map(add), entries: job!.entries(Infinity), overview: job!.overview() } };
     case 'entries':
       return { reply: entries() };
     case 'preview': {
@@ -678,11 +820,16 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
       return { reply: { type: 'preview', path: m.path, ...(await job.preview(jobFile(f))) } };
     }
     case 'write': {
-      const reply = await write(m.out, m.zip, m.restore, m.writers, new Set(m.leaveOut));
+      const reply = await write(runs.get(m.id!)!, m.out, m.zip, m.restore, m.writers, new Set(m.leaveOut));
       return { reply, transfer: reply.type === 'written' && reply.restore ? [reply.restore] : [] };
     }
+    case 'pause':
+    case 'resume':
+      runs.get(m.run)?.[m.type]();
+      return { reply: { type: 'done' } };
     case 'stop':
       writing.stopped = true;
+      writing.run?.resume();
       return { reply: { type: 'done' } };
     case 'forget':
       await forget(undefined, m.name);
@@ -719,10 +866,14 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
 
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const m = e.data;
+  const working = m.type === 'scan' || m.type === 'write';
+  if (working) runs.set(m.id!, new Run(m.id!));
   try {
     const { reply, transfer } = await handle(m);
     post({ ...reply, id: m.id }, transfer);
   } catch (err) {
     post({ type: 'error', id: m.id, message: message(err) });
+  } finally {
+    if (working) runs.delete(m.id!);
   }
 };

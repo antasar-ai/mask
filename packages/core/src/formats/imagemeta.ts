@@ -2,10 +2,24 @@
 // IPTC and comments. The pixels stay as they are; only metadata blocks go. A file that does not parse is
 // returned unchanged.
 
+import { decodeBase64 } from './msg/charset.ts';
 import { concatBytes, sameBytes } from './encoding.ts';
 
 /** The pictures stripImageMetadata strips. */
 export const PHOTO_EXT: ReadonlySet<string> = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png']);
+
+// One white pixel of the declared type. Preserve the Office frame, mail CID
+// and attachment references without carrying any of the original image bytes.
+const blanks = {
+  png: decodeBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQAAAAA3bvkkAAAACklEQVQI12NoAAAAggCB3UNq9AAAAABJRU5ErkJggg=="),
+  jpg: decodeBase64("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q=="),
+  gif: decodeBase64("R0lGODlhAQABAPAAAP///wAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw=="),
+};
+
+export function blankRaster(ext: string): Uint8Array | undefined {
+  if (ext === 'gif' || ext === 'png') return blanks[ext];
+  return PHOTO_EXT.has(ext) ? blanks.jpg : undefined;
+}
 
 /** JPEG and PNG without their metadata; the same array when there was none. */
 export function stripImageMetadata(bytes: Uint8Array, ext: string): Uint8Array {

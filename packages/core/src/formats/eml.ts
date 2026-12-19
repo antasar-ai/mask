@@ -222,6 +222,8 @@ const MIME_EXT: Record<string, string> = {
   'application/xml': 'xml',
   'text/xml': 'xml',
   'text/csv': 'csv',
+  'application/csv': 'csv',
+  'text/tab-separated-values': 'tsv',
   'text/plain': 'txt',
   'text/html': 'html',
   'text/calendar': 'ics',
@@ -236,7 +238,7 @@ const MIME_EXT: Record<string, string> = {
 
 const LINE_TYPES = new Set(['text/calendar', 'text/x-vcalendar', 'text/vcard', 'text/x-vcard', 'text/directory', 'application/ics']);
 const LINE_EXT = new Set(['ics', 'vcs', 'vcf']);
-const CSV_EXT = new Set(['csv', 'tsv']);
+const CSV_EXT = new Set(['csv', 'tsv', 'tab']);
 const TEXT_EXT = new Set(['txt', 'text', 'log', 'md', 'csv', 'tsv', 'ics', 'vcs', 'vcf', 'json', 'xml', 'html', 'htm', 'eml']);
 
 /**
@@ -270,7 +272,7 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
   if (info.typeName) names.push([info.typeName, 'typename', 'content-type']);
   for (const [text, at, only] of names) {
     const edits = ctx.rewrite({ text, loc: `${loc}${at}`, ctx: { kind: 'file-name', record: loc || 'message' } });
-    if (edits?.length && write) {
+    if (write) {
       const newName = applyEdits(text, edits);
       fields = fields.map((f) => {
         const l = f.name.toLowerCase();
@@ -280,9 +282,13 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
         const pname = l === 'content-type' ? 'name' : 'filename';
         const style = paramStyle(ps, pname);
         if (!style) return f;
+        // Older readers may prefer a second fallback filename. Never leave a
+        // different, unchecked spelling beside the encoded name we inspected.
+        const params = ps.params.filter((p) => p.name === pname);
+        if (!edits?.length && !params.some((p) => p.section === undefined && params.length > 1)) return f;
+        headersChanged = true;
         return rebuildStructured(f, ps, new Map([[pname, encodeParam(pname, newName, style)]]), ent.eol);
       });
-      headersChanged = true;
     }
   }
 
@@ -290,6 +296,16 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
   const name = info.fileName ?? '';
   const ext = extOf(name);
   const partLabel = name || loc || 'body';
+  const isAttachment = info.disposition === 'attachment' || !!info.fileName;
+  const remove = () => {
+    issue(w, 'warn', 'attachment-removed', 'An attachment was removed: it cannot be checked', partLabel);
+    return write ? '' : null;
+  };
+  if (!['', '7bit', '8bit', 'binary', 'base64', 'quoted-printable'].includes(info.cte) ||
+      (info.cte === 'base64' && !isCleanBase64(ent.body))) {
+    if (removable && isAttachment) return remove();
+    throw new SkipFileError('corrupt', 'Unsupported or damaged mail transfer encoding');
+  }
 
   let newBody: string | null = null;
   const setCte = (cte: string) => {
@@ -314,15 +330,19 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
     headersChanged = true;
   };
 
+  if (ext === 'antasar') {
+    if (removable) return remove();
+    throw new SkipFileError('unsupported', 'A recovery key cannot be included in a masked copy');
+  }
   if (type === 'multipart/encrypted' || /^application\/(x-)?pkcs7-mime$/.test(type) || type === 'application/pgp-encrypted') {
     throw new SkipFileError('encrypted', 'The mail is encrypted or opaque-signed');
   }
 
   if (type.startsWith('multipart/')) {
     const mp = info.boundary ? splitMultipart(ent.body, info.boundary) : null;
-    if (!mp) {
-      // a multipart without boundary or parts: treat the body as text
-      newBody = rewriteTextBody(ent.body, info, `${loc}body`, w, 'text/plain', (cs) => setCharset(cs), (c) => setCte(c));
+    if (!mp || !mp.closed) {
+      // Never pass undecoded MIME through the plain text handler.
+      throw new SkipFileError('corrupt', 'Missing or incomplete mail boundary');
     } else if (type === 'multipart/signed') {
       return unwrapSigned(ent, fields, mp, loc, w, depth);
     } else {
@@ -334,6 +354,7 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
         mp.preamble = pre;
         any = true;
       }
+      const kept: Multipart['parts'] = [];
       for (let k = 0; k < mp.parts.length; k++) {
         const p = mp.parts[k]!;
         const r = await processEntity(p.content, `${loc}${k + 1}/`, w, depth + 1, childDefault, true);
@@ -341,6 +362,14 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
           p.content = r;
           any = true;
         }
+        if (r !== '') kept.push(p);
+      }
+      if (kept.length !== mp.parts.length) {
+        // Drop the entire MIME part, including its delimiter, without leaving a phantom attachment.
+        const first = mp.parts[0]!.delim;
+        if (!kept.length) kept.push({ delim: first, content: 'Content-Type: text/plain' + ent.eol + ent.eol });
+        kept[0]!.delim = first;
+        mp.parts = kept;
       }
       if (mp.closed) {
         const delimEnd = mp.tail.indexOf('\n', mp.tail.indexOf('--')) + 1; // the tail starts with the line break before the close delimiter
@@ -377,7 +406,6 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
       return '';
     }
   } else {
-    const isAttachment = info.disposition === 'attachment' || !!info.fileName;
     const isBodyText = (type === 'text/plain' || type === 'text/html' || type === 'text/enriched') && !isAttachment;
     if (isBodyText) {
       newBody = rewriteTextBody(ent.body, info, `${loc}${type === 'text/html' ? 'html' : 'body'}`, w, type, setCharset, setCte);
@@ -387,41 +415,62 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
       issue(w, 'fail', 'unsupported-part', `Unsupported mail part ${type}`, partLabel);
     } else if (type === 'message/delivery-status' || type === 'message/disposition-notification') {
       newBody = rewriteTextBody(ent.body, info, `${loc}text`, w, 'text/plain', setCharset, setCte);
-    } else if ((type === 'text/plain' || type === 'text/html') && info.charset && isKnownCharset(info.charset) && !/^(?:utf-8|us-ascii|windows-1252|iso-8859-1)$/.test(info.charset)) {
+    } else if (!CSV_EXT.has(ext) && (type === 'text/plain' || type === 'text/html') && info.charset && isKnownCharset(info.charset) && !/^(?:utf-8|us-ascii|windows-1252|iso-8859-1)$/.test(info.charset)) {
       // a text attachment in another code page (iso-8859-2): the file handlers would read it as windows-1252
       newBody = rewriteTextBody(ent.body, info, `${loc}text`, w, type, setCharset, setCte);
     } else {
-      // attachment or inline object
+      // An export may have a generic or missing filename. Keep its display name in
+      // both MIME headers, but use the declared type to choose a structured reader.
+      const suffix = MIME_EXT[type];
+      const table = CSV_EXT.has(ext) || (suffix && CSV_EXT.has(suffix));
+      const generic = !ext || ext === 'bin' || ext === 'dat' || ext === 'txt';
+      const recName = name && (!generic || !suffix) ? name : `${name || 'attachment'}.${suffix ?? 'bin'}`;
       const bytes = decodeCte(ent.body, info.cte);
-      const recName = name || `attachment.${MIME_EXT[type] ?? 'bin'}`;
       let result: Uint8Array | null;
-      let refused = false;
       try {
-        result = await ctx.recurse(recName, bytes);
+        // The CSV reader expects UTF-8, Windows-1252 or UTF-16. Transcode a declared
+        // legacy charset before parsing and restore it after quoting the changed cells.
+        const cs = table && info.charset && !/^utf-(8|16(le|be)?)$/.test(info.charset) ? info.charset : undefined;
+        if (cs && !isKnownCharset(cs)) throw new SkipFileError('unsupported', 'Unknown attachment charset');
+        let input = bytes;
+        if (cs) {
+          try {
+            input = new TextEncoder().encode(new TextDecoder(cs, { fatal: true }).decode(bytes));
+          } catch {
+            throw new SkipFileError('unsupported', 'Attachment text does not match its charset');
+          }
+        }
+        result = await ctx.recurse(recName, input, removable);
+        if (result && cs) {
+          if (result === input) result = bytes;
+          else {
+            const encoded = encodeCharset(new TextDecoder().decode(result), cs);
+            if (encoded) result = encoded;
+            else setCharset('utf-8');
+          }
+        }
       } catch (e) {
-        // an attachment its handler refuses (encrypted, scanned, an older format) cannot be checked
         if (!removable || !(e instanceof SkipFileError || e instanceof UnsupportedPartError)) throw e;
-        result = null;
-        refused = true;
+        return remove();
       }
-      if (refused) {
-        // no file name in the message: it goes into the report
-        issue(w, 'warn', 'attachment-removed', 'An attachment was removed: it cannot be checked', recName);
-        if (write) return '';
-      } else if (result) {
+      if (result) {
         if (write && !sameBytes(result, bytes)) {
-          const enc = encodeCte(result, info.cte, ent.eol, type.startsWith('text/'), ent.body);
+          // Treat attachments as binary even under text/*: quoted-printable must
+          // preserve embedded CR/LF bytes and not normalise them to the mail's EOL.
+          const enc = encodeCte(result, info.cte, ent.eol, false, ent.body);
           setCte(enc.cte);
           newBody = enc.body;
         }
+      } else if (table || (ctx.blankImages && type.startsWith('image/'))) {
+        if (removable) return remove();
+        throw new SkipFileError('unsupported', 'Cannot safely read this mail part');
       } else if (type.startsWith('image/')) {
         issue(w, 'info', IMAGE_NOT_CHECKED, 'Image attachment copied, not checked', recName);
       } else if (type.startsWith('text/') || TEXT_EXT.has(ext) || type === 'application/json' || type === 'application/xml' || LINE_TYPES.has(type)) {
-        const t = ext === 'html' || ext === 'htm' ? 'text/html' : LINE_EXT.has(ext) || LINE_TYPES.has(type) ? 'text/calendar' : CSV_EXT.has(ext) || type === 'text/csv' ? 'text/csv' : type === 'text/html' ? 'text/html' : 'text/plain';
+        const t = ext === 'html' || ext === 'htm' ? 'text/html' : LINE_EXT.has(ext) || LINE_TYPES.has(type) ? 'text/calendar' : type === 'text/html' ? 'text/html' : 'text/plain';
         newBody = rewriteTextBody(ent.body, info, `${loc}text`, w, t, setCharset, setCte);
       } else if (removable) {
-        issue(w, 'warn', 'attachment-removed', 'An attachment was removed: it cannot be checked', recName);
-        if (write) return '';
+        return remove();
       } else {
         issue(w, 'fail', 'unsupported-attachment', `No handler for attachment ${recName} (${type})`, recName);
       }
@@ -430,6 +479,10 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
 
   if (!write) return null;
   if (!headersChanged && newBody === null) return null;
+  if (newBody !== null && fields.some((f) => /^content-(length|md5)$/i.test(f.name))) {
+    fields = fields.filter((f) => !/^content-(length|md5)$/i.test(f.name));
+    headersChanged = true;
+  }
   const headerText = headersChanged ? fieldsText(fields, ent.eol) : ent.headerText;
   return headerText + (ent.sep || (newBody !== null && newBody !== '' ? ent.eol : '')) + (newBody ?? ent.body);
 }
@@ -484,6 +537,7 @@ function rewriteTextBody(
 
   let newText: string | undefined;
   if (type === 'text/html') {
+    if (/data:image\//i.test(text)) issue(w, 'info', IMAGE_NOT_CHECKED, 'Inline images in the email were not checked', loc);
     const cs = charset ?? (bom ? bom.enc : 'utf-8');
     newText = rewriteHtml(text, {
       loc,
@@ -491,7 +545,7 @@ function rewriteTextBody(
       canEncode: (ch) => encodeCharset(ch, cs) !== null,
     });
   } else {
-    const blocks = type === 'text/calendar' ? unfoldedLines(text) : type === 'text/csv' ? unfoldedLines(text, 0, false) : plainTextBlocks(text);
+    const blocks = type === 'text/calendar' ? unfoldedLines(text) : plainTextBlocks(text);
     const all: Edit[] = [];
     blocks.forEach((b, k) => {
       const ctx: SegmentContext = { kind: 'paragraph' };
@@ -540,7 +594,7 @@ function verifyEntity(raw: string, path: string, problems: string[], depth: numb
       return;
     }
     const mp = splitMultipart(ent.body, info.boundary);
-    if (!mp || mp.parts.length === 0) {
+    if (!mp || !mp.closed || mp.parts.length === 0) {
       problems.push(`${path || 'message'}: boundary not found`);
       return;
     }
