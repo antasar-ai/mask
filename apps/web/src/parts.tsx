@@ -983,15 +983,19 @@ export async function filesFromHandle(dir: FileSystemDirectoryHandle, count?: Co
   const out: InputFile[] = [];
   const tell = counter(out, count);
   const walk = async (d: FileSystemDirectoryHandle, path: string): Promise<void> => {
-    for await (const h of (d as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
-      const name = path + h.name;
-      try {
-        if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, name + '/');
-        else out.push({ path: name, file: await (h as FileSystemFileHandle).getFile() });
-      } catch {
-        out.push({ path: name, file: new File([], h.name), unreadable: h.kind === 'file' ? 'file' : 'folder' });
+    // the files of one folder are asked for together: one at a time, the answers are most of the wait. Folders
+    // still go one after the other, and the order here does not matter, as distinctFiles sorts by path
+    const files: Promise<void>[] = [];
+    try {
+      for await (const h of (d as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
+        const name = path + h.name;
+        const unreadable = () => void out.push({ path: name, file: new File([], h.name), unreadable: h.kind === 'file' ? 'file' : 'folder' });
+        if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, name + '/').catch(unreadable);
+        else files.push((h as FileSystemFileHandle).getFile().then((file) => void out.push({ path: name, file }), unreadable).then(tell));
+        tell();
       }
-      tell();
+    } finally {
+      await Promise.all(files);
     }
   };
   await walk(dir, `${dir.name}/`);

@@ -231,7 +231,6 @@ function start(device: Device): Promise<PiiModel> {
         (m) => {
           if (settled) return void m.dispose().catch(() => undefined);
           settled = true;
-          post({ type: 'progress', phase: 'prepare', done: 1, total: 1 });
           resolve(m);
         },
         (e) => ((settled = true), reject(e)),
@@ -353,7 +352,8 @@ async function scanOnce(checkpoint: Checkpoint, files: InputFile[], options: Par
   const noAi = (e: unknown) => new Error(NO_AI + message(e));
   const starting = device && loadModel(device);
   let failed: { e: unknown } | undefined;
-  starting?.catch((e: unknown) => (failed = { e }));
+  // said for every scan: a model started ahead (the set up does) is running already, and the list of steps shows it
+  starting?.then(() => post({ type: 'progress', phase: 'prepare', done: 1, total: 1 }), (e: unknown) => (failed = { e }));
   // A budget here is a batch size, never a cutoff. Wait between files for inference to
   // catch up, then discard the input text. Only the register and per-file marks are needed to write.
   // A rescan replaces the previous job. Release its matcher, marks and any

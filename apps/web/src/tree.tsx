@@ -1,7 +1,7 @@
 // The chosen folder as a tree to browse: folders open and close, a tick per folder and file says what goes into the
 // scan and the copy. Pictures, videos and files over 512 MB are shown but cannot be picked.
 
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { en, FileIcon, Icon, isMedia, MAX_SIZE } from './parts.tsx';
 import type { InputFile } from './protocol.ts';
 
@@ -14,13 +14,17 @@ interface Dir {
   all: InputFile[];
 }
 
-/** Files the app leaves out whatever is ticked. */
-export const leftOut = (f: InputFile) => isMedia(f.path) || f.file.size > MAX_SIZE;
+const out = new WeakMap<InputFile, boolean>();
+
+/** Files the app leaves out whatever is ticked. Decided once a file: every tick asks about all of them again, and
+ * reading the ending off 100,000 paths was most of that wait. */
+export const leftOut = (f: InputFile) => {
+  let is = out.get(f);
+  if (is === undefined) out.set(f, (is = isMedia(f.path) || f.file.size > MAX_SIZE));
+  return is;
+};
 
 const NONE = new Set<string>();
-
-/** The files a scan reads: ticked, not left out, and not left out by the user's own rules (ruled). */
-export const picked = (files: InputFile[], unpicked: Set<string>, ruled = NONE) => files.filter((f) => !unpicked.has(f.path) && !ruled.has(f.path) && !leftOut(f));
 
 /** Folders as the paths name them; a folder chosen whole is the root, loose files get one of their own. */
 function build(files: InputFile[]): Dir {
@@ -46,9 +50,11 @@ function build(files: InputFile[]): Dir {
     }
     dir.files.push(f);
   }
+  // one collator for the whole sort: localeCompare with options sets one up per comparison (1.6 s for 100,000 files)
+  const byName = new Intl.Collator(undefined, { numeric: true }).compare;
   const sort = (d: Dir) => {
-    d.dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    d.files.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
+    d.dirs.sort((a, b) => byName(a.name, b.name));
+    d.files.sort((a, b) => byName(a.path, b.path));
     d.dirs.forEach(sort);
   };
   sort(root);
@@ -57,17 +63,57 @@ function build(files: InputFile[]): Dir {
 
 const SHOWN = 200;
 
-/** How many files the scan reads, how many are unticked, and how many it cannot mask whatever is ticked. */
+/** How many files the scan reads (ticked, not left out, not left out by the user's own rules) and their size, how
+ * many are unticked, and how many it cannot mask whatever is ticked. One pass: a large folder has 100,000 files. */
 export function counts(files: InputFile[], unpicked: Set<string>, ruled = NONE) {
-  const read = picked(files, unpicked, ruled).length;
-  const cannot = files.filter(leftOut).length;
-  const rule = files.filter((f) => ruled.has(f.path) && !leftOut(f)).length;
-  return { read, cannot, rule, unticked: files.length - read - cannot - rule };
+  let read = 0;
+  let bytes = 0;
+  let cannot = 0;
+  let rule = 0;
+  for (const f of files) {
+    if (leftOut(f)) cannot++;
+    else if (ruled.has(f.path)) rule++;
+    else if (!unpicked.has(f.path)) (read++, (bytes += f.file.size));
+  }
+  return { read, bytes, cannot, rule, unticked: files.length - read - cannot - rule };
 }
 
-export function FileTree({ files, unpicked, ruled = NONE, onChange }: { files: InputFile[]; unpicked: Set<string>; ruled?: Set<string>; onChange: (next: Set<string>) => void }) {
+interface Sum {
+  /** Files under the folder that can be ticked, and how many of them are. */
+  can: number;
+  on: number;
+  /** A rule of the user's leaves a file under it out. */
+  ruled: boolean;
+}
+
+/** Every folder's tick and count, in one pass over the files. */
+function tally(root: Dir, unpicked: Set<string>, ruled: Set<string>): Map<Dir, Sum> {
+  const sums = new Map<Dir, Sum>();
+  const walk = (d: Dir): Sum => {
+    const s: Sum = { can: 0, on: 0, ruled: false };
+    for (const c of d.dirs) {
+      const t = walk(c);
+      s.can += t.can;
+      s.on += t.on;
+      s.ruled ||= t.ruled;
+    }
+    for (const f of d.files) {
+      if (ruled.has(f.path)) s.ruled = true;
+      else if (!leftOut(f)) (s.can++, unpicked.has(f.path) || s.on++);
+    }
+    sums.set(d, s);
+    return s;
+  };
+  walk(root);
+  return sums;
+}
+
+/** Drawn again only for its own files, ticks and rules: any other setting leaves it as it is. */
+export const FileTree = memo(function FileTree({ files, unpicked, ruled = NONE, onChange }: { files: InputFile[]; unpicked: Set<string>; ruled?: Set<string>; onChange: (next: Set<string>) => void }) {
   const [all, setAll] = useState(false);
   const root = useMemo(() => build(files), [files]);
+  // counted when a tick or a rule changes, not when a folder opens
+  const sums = useMemo(() => tally(root, unpicked, ruled), [root, unpicked, ruled]);
   // a folder with a few subfolders opens on its first level; one folder alone opens too
   const [open, setOpen] = useState<Set<string>>(() => new Set([root.path, ...(root.dirs.length === 1 && root.files.length === 0 ? [root.dirs[0]!.path] : [])]));
   const toggleOpen = (path: string) => {
@@ -83,28 +129,27 @@ export function FileTree({ files, unpicked, ruled = NONE, onChange }: { files: I
 
   const rows: ReactNode[] = [];
   const dirRow = (d: Dir, depth: number) => {
-    const can = d.all.filter((f) => !leftOut(f) && !ruled.has(f.path));
-    const on = can.filter((f) => !unpicked.has(f.path)).length;
+    const { can, on, ruled: rule } = sums.get(d)!;
     const isOpen = open.has(d.path);
     rows.push(
-      <div key={d.path || '/'} className={`node ${can.length ? '' : 'off'} ${depth === 0 ? 'root' : ''}`} style={{ '--d': depth } as CSSProperties}>
+      <div key={d.path || '/'} className={`node ${can ? '' : 'off'} ${depth === 0 ? 'root' : ''}`} style={{ '--d': depth } as CSSProperties}>
         <button type="button" className="caret-btn" aria-label={isOpen ? `Close ${d.name}` : `Open ${d.name}`} aria-expanded={isOpen} onClick={() => toggleOpen(d.path)}>
           <Icon name="chevron" size={14} className="caret" />
         </button>
         <input
           type="checkbox"
           aria-label={`Include ${d.name}`}
-          checked={can.length > 0 && on === can.length}
-          disabled={!can.length}
-          ref={(el) => void (el && (el.indeterminate = on > 0 && on < can.length))}
-          onChange={() => pick(can, on < can.length)}
+          checked={can > 0 && on === can}
+          disabled={!can}
+          ref={(el) => void (el && (el.indeterminate = on > 0 && on < can))}
+          onChange={() => pick(d.all, on < can)}
         />
         <button type="button" className="node-name" tabIndex={-1} onClick={() => toggleOpen(d.path)}>
           <Icon name="folder" />
           <span className="clip">{d.name}</span>
         </button>
         {/* the top folder's count is the heading's: shown here only while some files are unticked */}
-        <span className="meta num">{!can.length ? (d.all.some((f) => ruled.has(f.path)) ? 'Excluded' : 'Unsupported') : on < can.length ? `${en(on)} of ${en(can.length)}` : depth ? en(on) : ''}</span>
+        <span className="meta num">{!can ? (rule ? 'Excluded' : 'Unsupported') : on < can ? `${en(on)} of ${en(can)}` : depth ? en(on) : ''}</span>
       </div>,
     );
     if (!isOpen) return;
@@ -145,4 +190,4 @@ export function FileTree({ files, unpicked, ruled = NONE, onChange }: { files: I
       )}
     </div>
   );
-}
+});

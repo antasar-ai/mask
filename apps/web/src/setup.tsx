@@ -1,7 +1,7 @@
 // Home and set up, one page: the files on top (a drop zone, then the chosen files), what the app does below it until
 // there is something to set up, then the AI model, the choices and a summary to start from.
 
-import { useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { Progress, Ui } from './App.tsx';
 import { about, Bar, canPickFolder, Choice, Cycle, en, Example, explain, filesFromDrop, Icon, mb, Modal, Note, PickButton, Pict, plural, Ready, Recap, Reveal, Spinner, Switch, Tags, useCycle, useFreeSpace, useOnline, WordChips, zipFits, type IconName, type Key } from './parts.tsx';
 import type { MaskGroup } from '@antasar/mask-core';
@@ -10,7 +10,7 @@ import { KeySlot } from './restore.tsx';
 import { tooBig } from './review.tsx';
 import { runOn, shown, words, type Settings } from './settings.ts';
 import { Benefits, Explain, Maker } from './start.tsx';
-import { counts, FileTree, picked } from './tree.tsx';
+import { counts, FileTree } from './tree.tsx';
 
 /**
  * How long a scan takes, measured in headless Chromium on a laptop (fixtures-out/e2e-s7: 1.6 MB in 119 files).
@@ -116,6 +116,7 @@ function FilesBox({ files, unpicked, ruled, setUnpicked, onFiles, onClear }: Set
     onFiles(f);
   };
   const count = (n: number) => setListing(n);
+  const c = useMemo(() => counts(files, unpicked, ruled), [files, unpicked, ruled]);
   const drop = {
     onDragOver: (e: DragEvent) => (e.preventDefault(), setOver(true)),
     onDragLeave: () => setOver(false),
@@ -144,7 +145,6 @@ function FilesBox({ files, unpicked, ruled, setUnpicked, onFiles, onClear }: Set
         </div>
       </div>
     );
-  const c = counts(files, unpicked, ruled);
   const out = [c.cannot && `${en(c.cannot)} unsupported`, c.rule && `${en(c.rule)} excluded by rules`].filter(Boolean).join(', ');
   return (
     <section id="files" className={`files ${over ? 'over' : ''}`} aria-label="Files" {...drop}>
@@ -380,9 +380,9 @@ function removes(s: Settings): string[] {
 }
 
 function Summary({ files, unpicked, ruled, settings, probe, previous, onScan, output }: SetupProps & { output?: FileSystemDirectoryHandle }) {
-  const read = picked(files, unpicked, ruled);
-  const c = counts(files, unpicked, ruled);
-  const bytes = read.reduce((n, f) => n + f.file.size, 0);
+  // counted when the files, a tick or a rule change, not on every other setting
+  const c = useMemo(() => counts(files, unpicked, ruled), [files, unpicked, ruled]);
+  const bytes = c.bytes;
   const on = runOn(settings, probe);
   // ?ai=off turns the model off for tests; otherwise no model means no masking
   const noModel = settings.ai && !!probe && !on;
@@ -391,9 +391,9 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan, ou
   const gone = removes(settings);
   // Firefox and Safari save only a ZIP: say before a scan of hours that this copy can't be saved here
   const free = useFreeSpace();
-  const stuck = read.length > 0 && !canPickFolder && !zipFits(bytes, free);
+  const stuck = c.read > 0 && !canPickFolder && !zipFits(bytes, free);
   const secs = estimate(bytes, on);
-  const disabled = !probe || noModel || !read.length || stuck || (!!previous && previous.state !== 'ok');
+  const disabled = !probe || noModel || !c.read || stuck || (!!previous && previous.state !== 'ok');
   return (
     <section className="summary" aria-label="Summary">
       <h2>Summary</h2>
@@ -422,7 +422,7 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan, ou
           ],
           ['Local AI', <>{ai}{on && <span className="meta block">{on === 'gpu' ? 'GPU · FP16' : 'CPU · INT8'} for the whole folder</span>}</>],
           ...(output ? ([['Save to', <><bdi>{output.name}</bdi><span className="meta">New subfolder, without review</span></>]] as [string, ReactNode][]) : []),
-          ...(read.length ? ([['Est. time', `${about(secs).replace(/^a/, 'A')}${fresh ? ', after the download' : ''}`]] as [string, string][]) : []),
+          ...(c.read ? ([['Est. time', `${about(secs).replace(/^a/, 'A')}${fresh ? ', after the download' : ''}`]] as [string, string][]) : []),
         ]}
       />
       {bytes >= 1e9 && !stuck && <Note tone="watch">Make cloud files available offline before starting. Large text exports can take hours or days. Keep this tab open and save to a new local folder with enough free space.</Note>}
