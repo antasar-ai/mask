@@ -175,6 +175,20 @@ describe('job worker', () => {
     expect(shown.at(-1)).toMatchObject({ done: 500, total: 500 });
   });
 
+  it('a model started ahead of the scan loads once, and the scan shows it running', async () => {
+    await boot();
+    let loads = 0;
+    model.load = async () => (loads++, { dispose: async () => undefined, detect: async (t: string[]) => t.map((s) => {
+      const start = s.indexOf('Jürgen');
+      return start < 0 ? [] : [{ start, end: start + 6, label: 'person', score: 1 }];
+    }) });
+    expect((await send({ type: 'model', device: 'cpu' })).type).toBe('model');
+    posts = [];
+    await send({ type: 'scan', files: [file('one.txt', 'Herr Okonkwo schreibt.')], options: {}, device: 'cpu' });
+    expect(loads).toBe(1);
+    expect(posts.filter((m) => m.type === 'progress' && m.phase === 'prepare')).toHaveLength(1);
+  });
+
   it('a GPU startup failure never silently selects the lower precision build', async () => {
     await boot();
     const devices: string[] = [];

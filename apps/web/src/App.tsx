@@ -289,6 +289,13 @@ export function App() {
     );
   };
 
+  // A model the browser has stored starts while the user looks over the set up, so Start finds it running (reading
+  // 343 to 454 MB and starting it takes seconds). Nothing downloads here, and a start that fails is the scan's to report
+  const stored = step === 'setup' && !!device && !!probe?.[device].cached;
+  useEffect(() => {
+    if (stored) call({ type: 'model', device: device! }).catch(() => undefined);
+  }, [stored, device]);
+
   /** Deletes the stored AI model to free space; the worker that held it starts fresh and the check runs again.
    * After a save the worker stays: it holds the names for Restore while the tab is open, and the model goes with the tab. */
   const removeModel = async (restart = true) => {
