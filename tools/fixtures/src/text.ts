@@ -5,7 +5,7 @@ import { asciiSlug, formatPhone, hasUmlaut, ibanGrouped, personForm, type Cast, 
 import type { Rng } from './rng.ts';
 import type { PersonForm, Planted, PlantedType, PlantedWhere, TruthAddress, TruthFile, TruthOrg } from './truth.ts';
 
-export type EvalLabel = 'person' | 'email' | 'phone' | 'address' | 'org' | 'iban';
+export type EvalLabel = 'person' | 'email' | 'phone' | 'address' | 'org' | 'iban' | 'id';
 
 export interface Mark {
   type: PlantedType;
@@ -202,7 +202,7 @@ export class Ctx {
     let d = this.rng.digits(6);
     if (this.cast.shiftNumbers) d = d.replace(/\d/g, (x) => String((Number(x) + 3) % 10));
     const v = this.de ? `PN-${d}` : `EMP-${d}`;
-    return this.mark({ type: 'id', entity: v, value: v, label: null });
+    return this.mark({ type: 'id', entity: v, value: v, label: 'id' });
   }
 
   /** Random digits and hex letters of an ID; a perfect-mask corpus gets other ones in every place. */
@@ -214,7 +214,7 @@ export class Ctx {
   /** An identifier planted as type id; its random part goes through scramble(). */
   id(prefix: string, random: string, suffix = ''): string {
     const v = `${prefix}${this.scramble(random)}${suffix}`;
-    return this.mark({ type: 'id', entity: v, value: v, label: null });
+    return this.mark({ type: 'id', entity: v, value: v, label: 'id' });
   }
 
   keep(s: string): string {

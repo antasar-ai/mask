@@ -316,6 +316,20 @@ export class Register {
     return [...this.orgs.values()].filter((o) => o.decision !== 'keep');
   }
 
+  /** A lone company word with less than half the probability mass is weak
+   * evidence for changing unrelated files. A longer name, domain, stronger
+   * prediction or explicit review decision can confirm it anywhere in the job. */
+  localOrgWords(): Set<string> {
+    const local = new Set<string>();
+    const confirmed = new Set<string>();
+    for (const org of this.activeOrgs()) {
+      const weak = !org.answered && org.confidence < 0.5 && org.distinctive.length === 1 && org.name === org.distinctive[0];
+      for (const word of org.distinctive) (weak ? local : confirmed).add(nameKey(word));
+    }
+    for (const key of confirmed) local.delete(key);
+    return local;
+  }
+
   /** Approximate number of people: observed pairs plus surnames never seen in a pair. */
   peopleCount(): number {
     // every part of a pair's surname: Okonkwo-Brandtner is one person, not three

@@ -394,7 +394,15 @@ export class Masker {
       }
     }
     if (g.org) {
+      const local = this.reg.localOrgWords();
       for (const org of this.reg.activeOrgs()) {
+        if (local.has(org.key)) {
+          // Different spellings can each have a model mark. Check the mark
+          // at rewrite time even when the spelling differs from the first.
+          const to = this.orgMap.get(org.key);
+          if (to) for (const text of spellings(org.name)) out.push({ text, caseSensitive: false, value: { kind: 'org', to, ambiguous: true } });
+          continue;
+        }
         // a person's name inside a company name is replaced too: Petersens Hof GmbH → Velondra Hof GmbH, not Petersens
         const person = (w: string) => {
           const k = nameKey(w);

@@ -2,7 +2,7 @@
 // What it marks goes into the register (for stand-ins, and for names that mean nothing else, replaced wherever they
 // stand) and into the marks (for words that are also ordinary words, replaced only where the model marked them).
 
-import { nameFieldRole, readField } from './fields.ts';
+import { cueValue, nameFieldRole, readField } from './fields.ts';
 import { inList, isParticle, parsePersonName } from './names.ts';
 import type { Lexicon } from '../lexicon.ts';
 import { ABBREVIATIONS } from '../mask-shapes.ts';
@@ -228,7 +228,10 @@ export function trimPersonSpan(surface: string, lex: Lexicon): { name: string; s
   }
   // Trim lowercase prose, but keep a capitalized surname even if it can be a particle (Priya Das).
   const lastCapital = out.findLastIndex(({ w }) => /^\p{Lu}/u.test(w));
-  if (lastCapital >= 0) out.length = lastCapital + 1;
+  // The model can recognize a lowercase surname after a given name (Ewa krajewska).
+  // The mixed-case fallback registers it locally, without propagating a guess to other files.
+  const mixedPair = lastCapital === 0 && out.length === 2 && lex.firstGender(out[0]!.w) && !lex.isOrdinary(out[1]!.w) && !isParticle(out[1]!.w);
+  if (lastCapital >= 0 && !mixedPair) out.length = lastCapital + 1;
   return out.length ? { name: out.map((x) => x.w).join(' '), start: out[0]!.start, end: out.at(-1)!.end } : undefined;
 }
 
@@ -327,10 +330,14 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
       } else if (s.label === 'address') {
         addModelAddress(scanner, surface, path);
       } else if (s.label === 'date') {
-        // A recent project date can look like a birth date. An explicit DOB label resolves it at any age.
+        // The model distinguishes birth dates from generic dates. A two-digit
+        // year gives no reliable age. Only veto a known recent year without a DOB label.
         const year = /(?<!\d)(19\d\d|20\d\d)(?!\d)/.exec(surface);
-        const label = text.slice(Math.max(0, a - 40), a).split('\n').at(-1);
-        if (readField(label).cue === 'date' || (year && Number(year[1]) <= new Date().getFullYear() - 14)) scanner.reg.addLiteral('date', surface, path);
+        if (year && Number(year[1]) > new Date().getFullYear() - 14) {
+          const label = text.slice(Math.max(0, a - 40), a).split('\n').at(-1);
+          if (readField(label).cue !== 'date') continue;
+        }
+        if (cueValue('date', surface)) scanner.reg.addLiteral('date', surface, path);
       } else if (s.label !== 'email') {
         scanner.reg.addLiteral(s.label === 'account' ? 'id' : s.label, surface, path);
       }

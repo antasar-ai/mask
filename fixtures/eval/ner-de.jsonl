@@ -1,4 +1,4 @@
-{"id":"de-0001","text":"Die Personalnummer von Thibaud Szczepański lautet PN-727146, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":42,"label":"person"}],"tags":["status"]}
+{"id":"de-0001","text":"Die Personalnummer von Thibaud Szczepański lautet PN-727146, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":42,"label":"person"},{"start":50,"end":59,"label":"id"}],"tags":["status"]}
 {"id":"de-0002","text":"Viele Grüße\nRami von Eschenbach\nTeilprojektleitung Finanzen | Ebbe Engineering B.V.\nTel. 0511 352994726\nMobil 0511 352994726\nrami.von-eschenbach@ebbe-engineering.nl","spans":[{"start":12,"end":31,"label":"person"},{"start":62,"end":83,"label":"org"},{"start":89,"end":103,"label":"phone"},{"start":110,"end":124,"label":"phone"},{"start":125,"end":164,"label":"email"}],"tags":["mail-signature"]}
 {"id":"de-0003","text":"Rami von Eschenbach hat den Termin abgesagt.","spans":[{"start":0,"end":19,"label":"person"}],"tags":["sentence-start"]}
 {"id":"de-0004","text":"Ticket OPS-310 steht in ServiceNow auf „In Arbeit“.","spans":[],"tags":["no-pii"]}
@@ -79,7 +79,7 @@
 {"id":"de-0079","text":"Herr Siebeneicher bittet darum, meena.hilgenstock@breisgau-it.co.uk in den Verteiler für Pulsar aufzunehmen.","spans":[{"start":5,"end":17,"label":"person"},{"start":32,"end":67,"label":"email"}],"tags":["status"]}
 {"id":"de-0080","text":"Der Hase liegt im Pfeffer: die Testdaten fehlen. Hypercare endet am 24.06.2026.","spans":[],"tags":["no-pii"]}
 {"id":"de-0081","text":"Die Abnahme der Schnittstelle ist für den 20.02.2026 geplant. Hypercare endet am 06.11.2026.","spans":[],"tags":["no-pii"]}
-{"id":"de-0082","text":"[~accountid:2339c0:18e8ec65-c7aa-49e1-8bee-021bfc39f871] kannst du bitte prüfen, ob Aram Werner-Lobo Zugriff hat? Danke, Ulrika-Marie","spans":[{"start":84,"end":100,"label":"person"},{"start":121,"end":133,"label":"person"}],"tags":["jira"]}
+{"id":"de-0082","text":"[~accountid:2339c0:18e8ec65-c7aa-49e1-8bee-021bfc39f871] kannst du bitte prüfen, ob Aram Werner-Lobo Zugriff hat? Danke, Ulrika-Marie","spans":[{"start":12,"end":55,"label":"id"},{"start":84,"end":100,"label":"person"},{"start":121,"end":133,"label":"person"}],"tags":["jira"]}
 {"id":"de-0083","text":"Weiterhin offen: Berechtigungskonzept und Testdaten für die Integrationstests.","spans":[],"tags":["no-pii"]}
 {"id":"de-0084","text":"HEPP hat das Risiko OPS-155 auf „hoch“ gesetzt.","spans":[{"start":0,"end":4,"label":"person"}],"tags":["status"]}
 {"id":"de-0085","text":"Pfeiler liefert die Schnittstellenbeschreibung erst in KW 5, Hahnenkamp ist informiert.","spans":[{"start":0,"end":7,"label":"org"},{"start":61,"end":71,"label":"person"}],"tags":["status"]}
@@ -89,7 +89,7 @@
 {"id":"de-0089","text":"Hallo Bahar,","spans":[{"start":6,"end":11,"label":"person"}],"tags":["mail-salutation"]}
 {"id":"de-0090","text":"Sehr geehrter Herr Markmann,","spans":[{"start":19,"end":27,"label":"person"}],"tags":["mail-salutation"]}
 {"id":"de-0091","text":"Alen Staiger (Contura) übernimmt ab 20.03.2026 das Testmanagement.","spans":[{"start":0,"end":12,"label":"person"},{"start":14,"end":21,"label":"org"}],"tags":["status"]}
-{"id":"de-0092","text":"Die Personalnummer von Edwin Mahr lautet PN-162483, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":33,"label":"person"}],"tags":["status"]}
+{"id":"de-0092","text":"Die Personalnummer von Edwin Mahr lautet PN-162483, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":33,"label":"person"},{"start":41,"end":50,"label":"id"}],"tags":["status"]}
 {"id":"de-0093","text":"Für Pulsar fehlen noch zwei Entwickler; Stanislav Pawlik prüft Unterstützung durch Contura Chemie GmbH & Co. KG.","spans":[{"start":40,"end":56,"label":"person"},{"start":83,"end":111,"label":"org"}],"tags":["status"]}
 {"id":"de-0094","text":"Der Lenkungskreis hat beschlossen, dass Gottlob Dzeko-Hasic die Projektleitung von Zeno-Marco Glasmeier übernimmt.","spans":[{"start":40,"end":59,"label":"person"},{"start":83,"end":103,"label":"person"}],"tags":["status"]}
 {"id":"de-0095","text":"Hypercare endet am 20.07.2026. Hypercare endet am 19.04.2026.","spans":[],"tags":["no-pii"]}
@@ -139,7 +139,7 @@
 {"id":"de-0139","text":"Frank und frei: das Budget reicht nicht. Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen.","spans":[],"tags":["no-pii"]}
 {"id":"de-0140","text":"- [ ] @Lowie: Angebot einholen bis 10.01.2026","spans":[{"start":7,"end":12,"label":"person"}],"tags":["minutes"]}
 {"id":"de-0141","text":"da Silvas Vorschlag zum Berechtigungskonzept wurde vom Fachbereich angenommen.","spans":[{"start":0,"end":9,"label":"person"}],"tags":["status"]}
-{"id":"de-0142","text":"[~accountid:67ec74:bbaad16d-0036-1e4a-5e3a-2aa095ba89ca] kannst du bitte prüfen, ob Thibaud Szczepański Zugriff hat? Danke, Otar","spans":[{"start":84,"end":103,"label":"person"},{"start":124,"end":128,"label":"person"}],"tags":["jira"]}
+{"id":"de-0142","text":"[~accountid:67ec74:bbaad16d-0036-1e4a-5e3a-2aa095ba89ca] kannst du bitte prüfen, ob Thibaud Szczepański Zugriff hat? Danke, Otar","spans":[{"start":12,"end":55,"label":"id"},{"start":84,"end":103,"label":"person"},{"start":124,"end":128,"label":"person"}],"tags":["jira"]}
 {"id":"de-0143","text":"- CS: Testdaten bereitstellen (20.06.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
 {"id":"de-0144","text":"Lieferadresse:\nContura Chemie GmbH & Co. KG\nBachstr. 113\n48151 Münster","spans":[{"start":15,"end":43,"label":"org"},{"start":44,"end":70,"label":"address"}],"tags":["address"]}
 {"id":"de-0145","text":"Rückmeldung von Nekrassow steht noch aus; Zuriñe fragt bis 04.09.2026 nach.","spans":[{"start":16,"end":25,"label":"person"},{"start":42,"end":48,"label":"person"}],"tags":["status"]}
@@ -155,7 +155,7 @@
 {"id":"de-0155","text":"Teilnehmer: Sultan Keskin, Cajus Soenmez, Clotilde Sondermeier","spans":[{"start":12,"end":25,"label":"person"},{"start":27,"end":40,"label":"person"},{"start":42,"end":62,"label":"person"}],"tags":["list"]}
 {"id":"de-0156","text":"Sehr geehrte Frau Brzęczyszczykiewicz,","spans":[{"start":18,"end":37,"label":"person"}],"tags":["mail-salutation"]}
 {"id":"de-0157","text":"Teilnehmer: Emeran Łukasik, Sina Langley, Griesenbeck, Langenhorst, Joost-Hinnerk Tiedtke, Schmidt-Jortzig","spans":[{"start":12,"end":26,"label":"person"},{"start":28,"end":40,"label":"person"},{"start":42,"end":53,"label":"person"},{"start":55,"end":66,"label":"person"},{"start":68,"end":89,"label":"person"},{"start":91,"end":106,"label":"person"}],"tags":["list"]}
-{"id":"de-0158","text":"Die Personalnummer von Onni Dohrmann lautet PN-122535, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":36,"label":"person"}],"tags":["status"]}
+{"id":"de-0158","text":"Die Personalnummer von Onni Dohrmann lautet PN-122535, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":36,"label":"person"},{"start":44,"end":53,"label":"id"}],"tags":["status"]}
 {"id":"de-0159","text":"Offene Punkte aus dem Workshop in Cham: Berechtigungskonzept (OT), Testdaten (AS).","spans":[{"start":62,"end":64,"label":"person"},{"start":78,"end":80,"label":"person"}],"tags":["status"]}
 {"id":"de-0160","text":"ok, djordje übernimmt das.","spans":[{"start":4,"end":11,"label":"person"}],"tags":["lowercase"]}
 {"id":"de-0161","text":"Die Abnahme durch Contura Chemie GmbH & Co. KG ist für den 02.10.2026 geplant (Ansprechpartner: Onni Dohrmann, Tel. 0151/9128210).","spans":[{"start":18,"end":46,"label":"org"},{"start":96,"end":109,"label":"person"},{"start":116,"end":128,"label":"phone"}],"tags":["status"]}
@@ -210,7 +210,7 @@
 {"id":"de-0210","text":"Sehr geehrte Frau Ehrenpfordt,","spans":[{"start":18,"end":29,"label":"person"}],"tags":["mail-salutation"]}
 {"id":"de-0211","text":"Ich habe heute mit Encarnación telefoniert, die Freigabe kommt voraussichtlich in KW 38.","spans":[{"start":19,"end":30,"label":"person"}],"tags":["status"]}
 {"id":"de-0212","text":"- Testdaten bereitstellen – verantwortlich: Gaizka Kloß","spans":[{"start":44,"end":55,"label":"person"}],"tags":["minutes"]}
-{"id":"de-0213","text":"[~accountid:e3a625:2a2da120-9fd3-6c0f-666d-9788b6238a27] kannst du bitte prüfen, ob Onni Dohrmann Zugriff hat? Danke, Amra","spans":[{"start":84,"end":97,"label":"person"},{"start":118,"end":122,"label":"person"}],"tags":["jira"]}
+{"id":"de-0213","text":"[~accountid:e3a625:2a2da120-9fd3-6c0f-666d-9788b6238a27] kannst du bitte prüfen, ob Onni Dohrmann Zugriff hat? Danke, Amra","spans":[{"start":12,"end":55,"label":"id"},{"start":84,"end":97,"label":"person"},{"start":118,"end":122,"label":"person"}],"tags":["jira"]}
 {"id":"de-0214","text":"Teilnehmer: Burger, Soenmez, Benni Middendorf-Hüls, Philippe Griesenbeck, Windisch","spans":[{"start":12,"end":18,"label":"person"},{"start":20,"end":27,"label":"person"},{"start":29,"end":50,"label":"person"},{"start":52,"end":72,"label":"person"},{"start":74,"end":82,"label":"person"}],"tags":["list"]}
 {"id":"de-0215","text":"Sehr geehrter Herr Dr. Streicher,","spans":[{"start":23,"end":32,"label":"person"}],"tags":["title"]}
 {"id":"de-0216","text":"Bitte alle offenen Punkte bis Freitag in Jira pflegen. Die Schulungen für den Fachbereich sind zu 80 % abgeschlossen.","spans":[],"tags":["no-pii"]}
@@ -271,9 +271,9 @@
 {"id":"de-0271","text":"Beste Grüße\nVytautas Yeşilyurt\nPMO | Pfeiler Handel Ltd.\nTel. (0152) 101 9998\nvytautas.yesilyurt@pfeiler-handel.co.uk","spans":[{"start":12,"end":30,"label":"person"},{"start":37,"end":56,"label":"org"},{"start":62,"end":77,"label":"phone"},{"start":78,"end":117,"label":"email"}],"tags":["mail-signature"]}
 {"id":"de-0272","text":"Lieferadresse:\nAargauer Automotive GmbH\nAm Graben 16\n48477 Hörstel","spans":[{"start":15,"end":39,"label":"org"},{"start":40,"end":66,"label":"address"}],"tags":["address"]}
 {"id":"de-0273","text":"Viele Grüße\nAlexej Herbst\nSenior Consultant | Breisgau IT Ltd.\nTel. +49 221 732800-050\nMobil 0221 732800050\nalexej.herbst@breisgau-it.co.uk\nDompromenade 127, 49074 Osnabrück","spans":[{"start":12,"end":25,"label":"person"},{"start":46,"end":62,"label":"org"},{"start":68,"end":86,"label":"phone"},{"start":93,"end":107,"label":"phone"},{"start":108,"end":139,"label":"email"},{"start":140,"end":173,"label":"address"}],"tags":["mail-signature"]}
-{"id":"de-0274","text":"[~accountid:1b5772:d912bae8-00c6-9f06-49fe-33bb60336cc2] kannst du bitte prüfen, ob Alen Staiger Zugriff hat? Danke, Sandeep","spans":[{"start":84,"end":96,"label":"person"},{"start":117,"end":124,"label":"person"}],"tags":["jira"]}
+{"id":"de-0274","text":"[~accountid:1b5772:d912bae8-00c6-9f06-49fe-33bb60336cc2] kannst du bitte prüfen, ob Alen Staiger Zugriff hat? Danke, Sandeep","spans":[{"start":12,"end":55,"label":"id"},{"start":84,"end":96,"label":"person"},{"start":117,"end":124,"label":"person"}],"tags":["jira"]}
 {"id":"de-0275","text":"Die Performance-Tests in Salesforce laufen stabil, keine neuen Risiken. Change Request 14 wurde abgelehnt, weil der Nutzen nicht belegt ist.","spans":[],"tags":["no-pii"]}
-{"id":"de-0276","text":"Die Personalnummer von Joost-Hinnerk Tiedtke lautet PN-660217, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":44,"label":"person"}],"tags":["status"]}
+{"id":"de-0276","text":"Die Personalnummer von Joost-Hinnerk Tiedtke lautet PN-660217, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":44,"label":"person"},{"start":52,"end":61,"label":"id"}],"tags":["status"]}
 {"id":"de-0277","text":"Achilleas Schmidt-Jortzig (Schlaufe) übernimmt den Cutover.","spans":[{"start":0,"end":25,"label":"person"},{"start":27,"end":35,"label":"org"}],"tags":["transliteration"]}
 {"id":"de-0278","text":"Nach Rücksprache mit Serpil Wallisch und Chloé Thornbury verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":36,"label":"person"},{"start":41,"end":56,"label":"person"}],"tags":["status"]}
 {"id":"de-0279","text":"Rückmeldung von Kneževićeva steht noch aus.","spans":[{"start":16,"end":27,"label":"person"}],"tags":["surname-alone"]}
@@ -304,7 +304,7 @@
 {"id":"de-0304","text":"Frank und frei: das Budget reicht nicht. Das Lastenheft wurde in Version 1.3 freigegeben.","spans":[],"tags":["no-pii"]}
 {"id":"de-0305","text":"Justine Weber-Köhler (Schlaufe) übernimmt ab 15.03.2026 das Testmanagement.","spans":[{"start":0,"end":20,"label":"person"},{"start":22,"end":30,"label":"org"}],"tags":["status"]}
 {"id":"de-0306","text":"Nach Rücksprache mit Mulder und Mesut Saric verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":27,"label":"person"},{"start":32,"end":43,"label":"person"}],"tags":["status"]}
-{"id":"de-0307","text":"Die Personalnummer von Almudena Bektas lautet PN-793461, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":38,"label":"person"}],"tags":["status"]}
+{"id":"de-0307","text":"Die Personalnummer von Almudena Bektas lautet PN-793461, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":38,"label":"person"},{"start":46,"end":55,"label":"id"}],"tags":["status"]}
 {"id":"de-0308","text":"Laut Frau Bakke ist das ein Duplikat von OPS-369. Deborah, bitte schließen.","spans":[{"start":10,"end":15,"label":"person"},{"start":50,"end":57,"label":"person"}],"tags":["jira"]}
 {"id":"de-0309","text":"Dohrmanns Team übernimmt die Datenmigration für Pulsar.","spans":[{"start":0,"end":9,"label":"person"}],"tags":["status"]}
 {"id":"de-0310","text":"kurze info von nemanja conte: der export aus GitLab läuft wieder.","spans":[{"start":15,"end":28,"label":"person"}],"tags":["status"]}
@@ -331,7 +331,7 @@
 {"id":"de-0331","text":"Name | Rolle | Firma | Kürzel\nDusan Szczepanski | PMO | Pfeiler | DS\nBahar Al-Najjar | PMO | Pfeiler | BA\nAchilleas Schmidt-Jortzig | PMO | Ebbe | AS\nMesut Saric | PMO | Pfeiler | MS","spans":[{"start":30,"end":47,"label":"person"},{"start":56,"end":63,"label":"org"},{"start":66,"end":68,"label":"person"},{"start":69,"end":84,"label":"person"},{"start":93,"end":100,"label":"org"},{"start":103,"end":105,"label":"person"},{"start":106,"end":131,"label":"person"},{"start":140,"end":144,"label":"org"},{"start":147,"end":149,"label":"person"},{"start":150,"end":161,"label":"person"},{"start":170,"end":177,"label":"org"},{"start":180,"end":182,"label":"person"}],"tags":["table"]}
 {"id":"de-0332","text":"- RH: Termin mit dem Fachbereich abstimmen (09.03.2026)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
 {"id":"de-0333","text":"Rückmeldung von Al-Najjar steht noch aus; Benni fragt bis 10.11.2026 nach.","spans":[{"start":16,"end":25,"label":"person"},{"start":42,"end":47,"label":"person"}],"tags":["status"]}
-{"id":"de-0334","text":"Die Personalnummer von Bridget Schnettler lautet PN-026298, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":41,"label":"person"}],"tags":["status"]}
+{"id":"de-0334","text":"Die Personalnummer von Bridget Schnettler lautet PN-026298, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":41,"label":"person"},{"start":49,"end":58,"label":"id"}],"tags":["status"]}
 {"id":"de-0335","text":"Vertretung während des Urlaubs: Wallisch, Serpil.","spans":[{"start":32,"end":48,"label":"person"}],"tags":["status"]}
 {"id":"de-0336","text":"Im Winter ist die Hotline länger besetzt. Change Request 14 wurde abgelehnt, weil der Nutzen nicht belegt ist.","spans":[],"tags":["no-pii"]}
 {"id":"de-0337","text":"VG\nThibaud Szczepański","spans":[{"start":3,"end":22,"label":"person"}],"tags":["mail-signature"]}
@@ -376,9 +376,9 @@
 {"id":"de-0376","text":"Hallo Mesut,","spans":[{"start":6,"end":11,"label":"person"}],"tags":["mail-salutation"]}
 {"id":"de-0377","text":"Nach Rücksprache mit Oda Löser und Horatio Zellner verschiebt sich der Rollout um zwei Wochen.","spans":[{"start":21,"end":30,"label":"person"},{"start":35,"end":50,"label":"person"}],"tags":["status"]}
 {"id":"de-0378","text":"Vertretung während des Urlaubs: Meindl, Min-jun.","spans":[{"start":32,"end":47,"label":"person"}],"tags":["status"]}
-{"id":"de-0379","text":"Die Personalnummer von Meena Lockhart lautet PN-690074, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":37,"label":"person"}],"tags":["status"]}
+{"id":"de-0379","text":"Die Personalnummer von Meena Lockhart lautet PN-690074, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":37,"label":"person"},{"start":45,"end":54,"label":"id"}],"tags":["status"]}
 {"id":"de-0380","text":"- Risiko bewerten – verantwortlich: Thibaud Szczepański","spans":[{"start":36,"end":55,"label":"person"}],"tags":["minutes"]}
-{"id":"de-0381","text":"Die Personalnummer von Bridget Schnettler lautet PN-709690, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":41,"label":"person"}],"tags":["status"]}
+{"id":"de-0381","text":"Die Personalnummer von Bridget Schnettler lautet PN-709690, bitte im Zeiterfassungssystem nachtragen.","spans":[{"start":23,"end":41,"label":"person"},{"start":49,"end":58,"label":"id"}],"tags":["status"]}
 {"id":"de-0382","text":"Mit freundlichen Grüßen\nDeborah Hrytsenko\nPMO | Pfeiler Handel Ltd.\nTel. 0221/508763894\ndeborah.hrytsenko@pfeiler-handel.co.uk","spans":[{"start":24,"end":41,"label":"person"},{"start":48,"end":67,"label":"org"},{"start":73,"end":87,"label":"phone"},{"start":88,"end":126,"label":"email"}],"tags":["mail-signature"]}
 {"id":"de-0383","text":"Der Hase liegt im Pfeffer: die Testdaten fehlen. Die Testumgebung ist wieder verfügbar, der Datenbank-Refresh ist abgeschlossen.","spans":[],"tags":["no-pii"]}
 {"id":"de-0384","text":"Bjoerne hat die Testfälle in Microsoft Teams aktualisiert, Friedlinde reviewt sie bis 27.11.2026.","spans":[{"start":0,"end":7,"label":"person"},{"start":59,"end":69,"label":"person"}],"tags":["status"]}

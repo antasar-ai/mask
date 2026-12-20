@@ -1,4 +1,4 @@
-{"id":"en-0001","text":"[~accountid:1d0030:1b4ab39f-e974-8913-9e89-4f1fb7d5d3a0] can you check whether Geoffrey Kalogeropoulos has access? Thanks, Haruki","spans":[{"start":79,"end":102,"label":"person"},{"start":123,"end":129,"label":"person"}],"tags":["jira"]}
+{"id":"en-0001","text":"[~accountid:1d0030:1b4ab39f-e974-8913-9e89-4f1fb7d5d3a0] can you check whether Geoffrey Kalogeropoulos has access? Thanks, Haruki","spans":[{"start":12,"end":55,"label":"id"},{"start":79,"end":102,"label":"person"},{"start":123,"end":129,"label":"person"}],"tags":["jira"]}
 {"id":"en-0002","text":"We need a decision on the data protection concept by the end of the month.","spans":[],"tags":["no-pii"]}
 {"id":"en-0003","text":"Performance tests in SAP are stable, no new risks.","spans":[],"tags":["no-pii"]}
 {"id":"en-0004","text":"DP: Performance tests in Confluence are stable, no new risks.","spans":[{"start":0,"end":2,"label":"person"}],"tags":["initials"]}
@@ -31,7 +31,7 @@
 {"id":"en-0031","text":"According to Mr Waltermann, the Go-Live milestone for wave 2 is at risk.","spans":[{"start":16,"end":26,"label":"person"}],"tags":["status"]}
 {"id":"en-0032","text":"Name | Role | Company | Initials Münstermann, Kjetil | PL | Bodden | KM Abigail Bağcı | TPL | Tertius | AB Tiziana Adler | PL | Epsilon | TA","spans":[{"start":33,"end":52,"label":"person"},{"start":60,"end":66,"label":"org"},{"start":69,"end":71,"label":"person"},{"start":72,"end":85,"label":"person"},{"start":94,"end":101,"label":"org"},{"start":104,"end":106,"label":"person"},{"start":107,"end":120,"label":"person"},{"start":128,"end":135,"label":"org"},{"start":138,"end":140,"label":"person"}],"tags":["table"]}
 {"id":"en-0033","text":"Best regards\nTilda","spans":[{"start":13,"end":18,"label":"person"}],"tags":["mail-signature"]}
-{"id":"en-0034","text":"[~accountid:3e65ad:88c57cac-c56e-94ce-686a-93b75a28f7f8] can you check whether Zeno Heimsoeth has access? Thanks, Renata","spans":[{"start":79,"end":93,"label":"person"},{"start":114,"end":120,"label":"person"}],"tags":["jira"]}
+{"id":"en-0034","text":"[~accountid:3e65ad:88c57cac-c56e-94ce-686a-93b75a28f7f8] can you check whether Zeno Heimsoeth has access? Thanks, Renata","spans":[{"start":12,"end":55,"label":"id"},{"start":79,"end":93,"label":"person"},{"start":114,"end":120,"label":"person"}],"tags":["jira"]}
 {"id":"en-0035","text":"The migration runs over the weekend.","spans":[],"tags":["no-pii"]}
 {"id":"en-0036","text":"Delivery address:\nTertius Verpackung Ltd.\nGrabenplatz 11\n6973 Höchst","spans":[{"start":18,"end":41,"label":"org"},{"start":42,"end":68,"label":"address"}],"tags":["address"]}
 {"id":"en-0037","text":"kresimir el-amrani documented the workaround. Questions to cyprien.busse@epsilon-software.de.","spans":[{"start":0,"end":18,"label":"person"},{"start":59,"end":92,"label":"email"}],"tags":["jira"]}
@@ -57,7 +57,7 @@
 {"id":"en-0057","text":"Best regards\nBjoerne Blanke","spans":[{"start":13,"end":27,"label":"person"}],"tags":["mail-signature"]}
 {"id":"en-0058","text":"Transfer to Tundra Software S.A., IBAN DE18 1265 5754 8406 1684 58, reference PLM-81.","spans":[{"start":12,"end":32,"label":"org"},{"start":39,"end":66,"label":"iban"}],"tags":["iban"]}
 {"id":"en-0059","text":"The Steering Committee meets on 2026-08-09 in Nürnberg. The test environment is back up, the database refresh is complete.","spans":[],"tags":["no-pii"]}
-{"id":"en-0060","text":"[~accountid:91aae9:93728666-0da8-8e76-d0f5-0ea233d8259c] can you check whether Sevgi Vlădescu has access? Thanks, Grigori","spans":[{"start":79,"end":93,"label":"person"},{"start":114,"end":121,"label":"person"}],"tags":["jira"]}
+{"id":"en-0060","text":"[~accountid:91aae9:93728666-0da8-8e76-d0f5-0ea233d8259c] can you check whether Sevgi Vlădescu has access? Thanks, Grigori","spans":[{"start":12,"end":55,"label":"id"},{"start":79,"end":93,"label":"person"},{"start":114,"end":121,"label":"person"}],"tags":["jira"]}
 {"id":"en-0061","text":"The Steering Committee decided that Visitación Dahlke takes over from Sebastien Risch as project lead.","spans":[{"start":36,"end":53,"label":"person"},{"start":70,"end":85,"label":"person"}],"tags":["status"]}
 {"id":"en-0062","text":"Dear Dr. Østergaard,","spans":[{"start":9,"end":19,"label":"person"}],"tags":["title"]}
 {"id":"en-0063","text":"HEIMSOETH raised risk PLM-689 to high.","spans":[{"start":0,"end":9,"label":"person"}],"tags":["status"]}
@@ -161,7 +161,7 @@
 {"id":"en-0161","text":"Mark the risk as accepted in the register. The Backlog was groomed and the Sprint Review moved to Thursday.","spans":[],"tags":["no-pii"]}
 {"id":"en-0162","text":"Set up access for Jian Markmann","spans":[{"start":18,"end":31,"label":"person"}],"tags":["jira"]}
 {"id":"en-0163","text":"The Backlog was groomed and the Sprint Review moved to Thursday. Hypercare ends on 2026-03-15.","spans":[],"tags":["no-pii"]}
-{"id":"en-0164","text":"[~accountid:b3e5cb:4f88f33e-3ced-098d-d364-001430460173] can you check whether Ingrun Bürgi has access? Thanks, Agustín-José","spans":[{"start":79,"end":91,"label":"person"},{"start":112,"end":124,"label":"person"}],"tags":["jira"]}
+{"id":"en-0164","text":"[~accountid:b3e5cb:4f88f33e-3ced-098d-d364-001430460173] can you check whether Ingrun Bürgi has access? Thanks, Agustín-José","spans":[{"start":12,"end":55,"label":"id"},{"start":79,"end":91,"label":"person"},{"start":112,"end":124,"label":"person"}],"tags":["jira"]}
 {"id":"en-0165","text":"Shiva Staudt and Romano Baltes agreed the cutover plan in Jira.","spans":[{"start":0,"end":12,"label":"person"},{"start":17,"end":30,"label":"person"}],"tags":["status"]}
 {"id":"en-0166","text":"Pjanić-Selimović's proposal was accepted.","spans":[{"start":0,"end":18,"label":"person"}],"tags":["genitive"]}
 {"id":"en-0167","text":"The Steering Committee decided that Veerle Imkamp takes over from Dzenana Kampmeier as project lead.","spans":[{"start":36,"end":49,"label":"person"},{"start":66,"end":83,"label":"person"}],"tags":["status"]}
@@ -185,7 +185,7 @@
 {"id":"en-0185","text":"The wave 2 rollout moves by two weeks.","spans":[],"tags":["no-pii"]}
 {"id":"en-0186","text":"The Bishop release train starts next week. Performance tests in SAP are stable, no new risks.","spans":[],"tags":["no-pii"]}
 {"id":"en-0187","text":"Please update all open items in Jira by Friday. Training for the business users is 80% complete.","spans":[],"tags":["no-pii"]}
-{"id":"en-0188","text":"[~accountid:a85bdd:069b9219-5c5c-a09a-6663-87ac730bc541] can you check whether Linnea-Marie Zacher has access? Thanks, Aicha","spans":[{"start":79,"end":98,"label":"person"},{"start":119,"end":124,"label":"person"}],"tags":["jira"]}
+{"id":"en-0188","text":"[~accountid:a85bdd:069b9219-5c5c-a09a-6663-87ac730bc541] can you check whether Linnea-Marie Zacher has access? Thanks, Aicha","spans":[{"start":12,"end":55,"label":"id"},{"start":79,"end":98,"label":"person"},{"start":119,"end":124,"label":"person"}],"tags":["jira"]}
 {"id":"en-0189","text":"- GK: Request a quote (2026-10-09)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
 {"id":"en-0190","text":"- Provide test data – owner: Débora Ilie","spans":[{"start":29,"end":40,"label":"person"}],"tags":["minutes"]}
 {"id":"en-0191","text":"Ticket PLM-913 is In Progress in Salesforce. The Steering Committee meets on 2026-11-14 in Dortmund.","spans":[],"tags":["no-pii"]}
@@ -350,7 +350,7 @@
 {"id":"en-0350","text":"Name | Role | Company | Initials\nAlbana Fahrenhorst | TPL | Bodden | AF\nLinnea-Marie Zacher | PL | Hora | LZ\nWaltermann, Giselher | TPL | Tertius | GW","spans":[{"start":33,"end":51,"label":"person"},{"start":60,"end":66,"label":"org"},{"start":69,"end":71,"label":"person"},{"start":72,"end":91,"label":"person"},{"start":99,"end":103,"label":"org"},{"start":106,"end":108,"label":"person"},{"start":109,"end":129,"label":"person"},{"start":138,"end":145,"label":"org"},{"start":148,"end":150,"label":"person"}],"tags":["table"]}
 {"id":"en-0351","text":"Mark the risk as accepted in the register. Acceptance of the interface is planned for 2026-01-11.","spans":[],"tags":["no-pii"]}
 {"id":"en-0352","text":"The logo stays black on white. Acceptance of the interface is planned for 2026-03-19.","spans":[],"tags":["no-pii"]}
-{"id":"en-0353","text":"[~accountid:e5791c:3a8b46ec-ee7a-0f0d-f8d3-bce358ec2fa8] can you check whether Sieglind dos Santos has access? Thanks, Mickaël","spans":[{"start":79,"end":98,"label":"person"},{"start":119,"end":126,"label":"person"}],"tags":["jira"]}
+{"id":"en-0353","text":"[~accountid:e5791c:3a8b46ec-ee7a-0f0d-f8d3-bce358ec2fa8] can you check whether Sieglind dos Santos has access? Thanks, Mickaël","spans":[{"start":12,"end":55,"label":"id"},{"start":79,"end":98,"label":"person"},{"start":119,"end":126,"label":"person"}],"tags":["jira"]}
 {"id":"en-0354","text":"Dear Dr. Marković,","spans":[{"start":9,"end":17,"label":"person"}],"tags":["title"]}
 {"id":"en-0355","text":"The canteen is looking for a new cook. Ticket PLM-193 is In Progress in ServiceNow.","spans":[],"tags":["no-pii"]}
 {"id":"en-0356","text":"ardian toprak documented the workaround. Questions to pfannkuch@tundra-software.com.","spans":[{"start":0,"end":13,"label":"person"},{"start":54,"end":83,"label":"email"}],"tags":["jira"]}
@@ -358,17 +358,17 @@
 {"id":"en-0358","text":"Open items from the workshop in Köln: authorisation concept (SB), test data (ZH).","spans":[{"start":61,"end":63,"label":"person"},{"start":77,"end":79,"label":"person"}],"tags":["status"]}
 {"id":"en-0359","text":"- Provide test data – owner: Sixtus Zielke","spans":[{"start":29,"end":42,"label":"person"}],"tags":["minutes"]}
 {"id":"en-0360","text":"NOTE: MILOSEVIC IS ON LEAVE FROM MONDAY.","spans":[{"start":6,"end":15,"label":"person"}],"tags":["uppercase"]}
-{"id":"en-0361","text":"[~accountid:abd18c:851a843d-91c9-5ccb-2368-b2a8cd4e8166] can you check whether Romano Baltes has access? Thanks, Moussa","spans":[{"start":79,"end":92,"label":"person"},{"start":113,"end":119,"label":"person"}],"tags":["jira"]}
+{"id":"en-0361","text":"[~accountid:abd18c:851a843d-91c9-5ccb-2368-b2a8cd4e8166] can you check whether Romano Baltes has access? Thanks, Moussa","spans":[{"start":12,"end":55,"label":"id"},{"start":79,"end":92,"label":"person"},{"start":113,"end":119,"label":"person"}],"tags":["jira"]}
 {"id":"en-0362","text":"The Steering Committee meets on 2026-04-28 in Köln. Hypercare ends on 2026-04-10.","spans":[],"tags":["no-pii"]}
 {"id":"en-0363","text":"FUNK raised risk PLM-84 to high.","spans":[{"start":0,"end":4,"label":"person"}],"tags":["status"]}
-{"id":"en-0364","text":"[~accountid:6db561:e4fb9a50-0b6f-b7f7-ea3a-d3f5bae4750c] can you check whether Grigori van den Berg has access? Thanks, Behruz","spans":[{"start":79,"end":99,"label":"person"},{"start":120,"end":126,"label":"person"}],"tags":["jira"]}
+{"id":"en-0364","text":"[~accountid:6db561:e4fb9a50-0b6f-b7f7-ea3a-d3f5bae4750c] can you check whether Grigori van den Berg has access? Thanks, Behruz","spans":[{"start":12,"end":55,"label":"id"},{"start":79,"end":99,"label":"person"},{"start":120,"end":126,"label":"person"}],"tags":["jira"]}
 {"id":"en-0365","text":"Invoices from Tundra Software S.A. go to Gutenbergufer 50, 99097 Erfurt; payment to DE14 7660 2659 9415 6422 22.","spans":[{"start":14,"end":34,"label":"org"},{"start":41,"end":71,"label":"address"},{"start":84,"end":111,"label":"iban"}],"tags":["status"]}
 {"id":"en-0366","text":"Cheers\nBjoerne\nProject Manager | Pyramis Data OHG\nPhone (069) 533 036 920\nMobile 069 533036920\nbjoerne.blanke@pyramis-data.de\nGrabenplatz 11, 6973 Höchst","spans":[{"start":7,"end":14,"label":"person"},{"start":33,"end":49,"label":"org"},{"start":56,"end":73,"label":"phone"},{"start":81,"end":94,"label":"phone"},{"start":95,"end":125,"label":"email"},{"start":126,"end":153,"label":"address"}],"tags":["mail-signature"]}
 {"id":"en-0367","text":"Sign-off by Dr. Gabriele Feldkämper received.","spans":[{"start":16,"end":35,"label":"person"}],"tags":["title"]}
 {"id":"en-0368","text":"- DK: Request a quote (2026-08-18)","spans":[{"start":2,"end":4,"label":"person"}],"tags":["minutes"]}
 {"id":"en-0369","text":"Transfer to Hora Consulting Ltd., IBAN DE26575734126087967320, reference PLM-361.","spans":[{"start":12,"end":32,"label":"org"},{"start":39,"end":61,"label":"iban"}],"tags":["iban"]}
 {"id":"en-0370","text":"Hypercare ends on 2026-11-27. Hypercare ends on 2026-07-19.","spans":[],"tags":["no-pii"]}
-{"id":"en-0371","text":"[~accountid:5b617a:191603cc-ac79-83d5-db21-25716c641be6] can you check whether Brittany Klumpp has access? Thanks, Agustín-José","spans":[{"start":79,"end":94,"label":"person"},{"start":115,"end":127,"label":"person"}],"tags":["jira"]}
+{"id":"en-0371","text":"[~accountid:5b617a:191603cc-ac79-83d5-db21-25716c641be6] can you check whether Brittany Klumpp has access? Thanks, Agustín-José","spans":[{"start":12,"end":55,"label":"id"},{"start":79,"end":94,"label":"person"},{"start":115,"end":127,"label":"person"}],"tags":["jira"]}
 {"id":"en-0372","text":"Dear Mr Laubenthal,","spans":[{"start":8,"end":18,"label":"person"}],"tags":["mail-salutation"]}
 {"id":"en-0373","text":"Dear Mr Siebeneicher,","spans":[{"start":8,"end":20,"label":"person"}],"tags":["mail-salutation"]}
 {"id":"en-0374","text":"Performance tests in ServiceNow are stable, no new risks. Training for the business users is 80% complete.","spans":[],"tags":["no-pii"]}
@@ -384,7 +384,7 @@
 {"id":"en-0384","text":"Training for the business users is 80% complete. The wave 2 rollout moves by two weeks.","spans":[],"tags":["no-pii"]}
 {"id":"en-0385","text":"Hi Eike,","spans":[{"start":3,"end":7,"label":"person"}],"tags":["mail-salutation"]}
 {"id":"en-0386","text":"Kind regards\nJoaquim Will\nSolution Architect | Tertius Verpackung Ltd.\nPhone (0911) 384 385 403\njoaquim.will@tertius-verpackung.co.uk\nHermann-Hesse-Weg 136, 23968 Wismar","spans":[{"start":13,"end":25,"label":"person"},{"start":47,"end":70,"label":"org"},{"start":77,"end":95,"label":"phone"},{"start":96,"end":133,"label":"email"},{"start":134,"end":169,"label":"address"}],"tags":["mail-signature"]}
-{"id":"en-0387","text":"[~accountid:658ca3:eadedc0b-13c7-0d51-b0d4-c6c60cf09cea] can you check whether Giselher Waltermann has access? Thanks, Dilek","spans":[{"start":79,"end":98,"label":"person"},{"start":119,"end":124,"label":"person"}],"tags":["jira"]}
+{"id":"en-0387","text":"[~accountid:658ca3:eadedc0b-13c7-0d51-b0d4-c6c60cf09cea] can you check whether Giselher Waltermann has access? Thanks, Dilek","spans":[{"start":12,"end":55,"label":"id"},{"start":79,"end":98,"label":"person"},{"start":119,"end":124,"label":"person"}],"tags":["jira"]}
 {"id":"en-0388","text":"Mark the risk as accepted in the register.","spans":[],"tags":["no-pii"]}
 {"id":"en-0389","text":"Eagle still needs two developers; Grigori van den Berg is checking whether Tundra Software S.A. can help.","spans":[{"start":34,"end":54,"label":"person"},{"start":75,"end":95,"label":"org"}],"tags":["status"]}
 {"id":"en-0390","text":"Hi Sultan,","spans":[{"start":3,"end":9,"label":"person"}],"tags":["mail-salutation"]}
@@ -396,5 +396,5 @@
 {"id":"en-0396","text":"Hi Kjetil,","spans":[{"start":3,"end":9,"label":"person"}],"tags":["mail-salutation"]}
 {"id":"en-0397","text":"Best regards\nShiva Staudt\nSenior Consultant | Bodden Holding e.K.\nPhone 0179 7716712\nMobile 0179 7716712\nshiva.staudt@bodden-holding.de","spans":[{"start":13,"end":25,"label":"person"},{"start":46,"end":65,"label":"org"},{"start":72,"end":84,"label":"phone"},{"start":92,"end":104,"label":"phone"},{"start":105,"end":135,"label":"email"}],"tags":["mail-signature"]}
 {"id":"en-0398","text":"can you sort this out with montgomery pjanić-selimović?","spans":[{"start":27,"end":54,"label":"person"}],"tags":["lowercase"]}
-{"id":"en-0399","text":"[~accountid:2c8ea6:771a92fd-a992-457f-8662-7e7f65026a2a] can you check whether Domitilla Ahlbrecht has access? Thanks, Joaquim","spans":[{"start":79,"end":98,"label":"person"},{"start":119,"end":126,"label":"person"}],"tags":["jira"]}
+{"id":"en-0399","text":"[~accountid:2c8ea6:771a92fd-a992-457f-8662-7e7f65026a2a] can you check whether Domitilla Ahlbrecht has access? Thanks, Joaquim","spans":[{"start":12,"end":55,"label":"id"},{"start":79,"end":98,"label":"person"},{"start":119,"end":126,"label":"person"}],"tags":["jira"]}
 {"id":"en-0400","text":"Dear Dr. Sacharow,","spans":[{"start":9,"end":17,"label":"person"}],"tags":["title"]}
