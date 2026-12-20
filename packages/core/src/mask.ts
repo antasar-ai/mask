@@ -425,7 +425,7 @@ export class Masker {
         for (const name of bare ? [org.name, bare] : [org.name]) {
           // Leave frequent words to the contextual match below. Rare company
           // names still need to match in filenames and unlabelled fields.
-          if (org.distinctive.length === 1 && org.distinctive[0] === name && this.lex.isCommonWord(name)) continue;
+          if (org.distinctive.length === 1 && org.distinctive[0] === name && this.isPlainOrgName(name)) continue;
           const to = sub(name);
           if (to !== name) add(name === bare ? spellings(name) : [name], { kind: 'org', to, ambiguous: false });
         }
@@ -610,6 +610,8 @@ export class Masker {
       if (rep.kind === 'literal') return !glued(text[h.start - 1]) && !glued(text[h.end]);
       // MAX-77, EVA-3: a ticket key whose project is named like a person
       if (capitals(found) && /^-\d/.test(text.slice(h.end, h.end + 2))) return false;
+      // CP221419682GB, PA/25/1184, 32 GB: initials inside a reference or after a number are a code or a unit
+      if (rep.kind === 'initials' && (/\d\s?$/.test(text.slice(Math.max(0, h.start - 2), h.start)) || /^\/\d/.test(text.slice(h.end, h.end + 2)))) return false;
       // AW: and RE_ start a reply in a subject or file name, whoever has those initials ("RE:" in minutes is a speaker)
       if (rep.kind === 'initials') return !isReplyPrefix(text, h.start, h.end, subject) && (marked(marks, h.start, h.end) || (rep.strict ? readsAsInitialsStrict(text, h.start, h.end, this.knownInitials) : readsAsInitials(text, h.start, h.end)));
       // where the model marked a name, the model decided
@@ -698,6 +700,13 @@ export class Masker {
       }
     }
     return mark ? mergeMarks(text, out) : out;
+  }
+
+  /** A one-word company that is also a frequent word, a city, an industry or a compound noun (Delta, Berlin,
+   * Ladendiebstahl): replaced only where the model marked it, never across the folder. Rare names (Zeta) still are. */
+  private isPlainOrgName(name: string): boolean {
+    const lex = this.lex;
+    return lex.isCommonWord(name) || lex.isCity(name) || lex.isIndustryWord(name) || (lex.isCompound(name) && !lex.isLexiconName(name));
   }
 
   private keptOrgWords?: Set<string>;

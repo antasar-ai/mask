@@ -32,7 +32,8 @@ const ID_RULES: { re: RegExp; cue?: RegExp }[] = [
   { re: /(?<![A-Z0-9])(?:DE\s?\d{9}|ATU\s?\d{8}|CHE[-\s]?\d{3}\.\d{3}\.\d{3})(?![0-9])/g },
   // German tax ID, social security number, staff and customer numbers: only after a cue word
   {
-    re: /(?<![\p{L}\p{N}])[A-Z]{0,3}[-\s]?\d[\d\s/-]{3,16}\d[A-Z]?(?![\p{L}\p{N}])/gu,
+    // spaces and tabs only: "Personalnummer 004711\n6) Projektstart" ends at the line
+    re: /(?<![\p{L}\p{N}])[A-Z]{0,3}[- \t]?\d[\d \t/-]{3,16}\d[A-Z]?(?![\p{L}\p{N}])/gu,
     cue: new RegExp(String.raw`${anyOf(ID_TEXT_WORDS, CUE)}\s*[:#.]?\s*$`, 'i'),
   },
   // card numbers, checked below (isCard): not a millisecond timestamp, a barcode or an ERP number
@@ -126,6 +127,8 @@ function findNumbers(text: string, hits: PatternHit[]) {
     const s = text.slice(m.index, m.index + m[0].length).trim();
     const start = m.index + m[0].indexOf(s);
     const before = text.slice(Math.max(0, start - 24), start);
+    // 0731-418 of BL-2025-0731-418 or INV#0731 418: part of a code, unless a phone cue precedes it (Tel/030 …)
+    if (/[\p{L}\p{N}][-#/_]$/u.test(before) && !PHONE_CUE.test(before.slice(0, -1))) continue;
     if (isPhone(s, before)) hits.push({ type: 'phone', start, end: start + s.length, text: s, cued: PHONE_CUE.test(before) || undefined });
   }
   for (const rule of ID_RULES) {

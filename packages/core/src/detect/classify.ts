@@ -10,6 +10,14 @@ import { FILE_NAMES, fileNameText, spanKey, windowContext, type ModelMark, type 
 import type { Context, NameToken } from '../register.ts';
 import { nameKey } from '../text/normalize.ts';
 
+/** Right before a business reference: Rechnungsnr. 4711, order #123, Tracking: 1Z…, Az. 3 O 12/24. */
+const REF_CUE = new RegExp(
+  String.raw`(?:order|bestell(?:ung)?|auftrags?|rechnungs?|invoice|ref(?:erenz|erence)?|tracking|sendungs?|parcel|pakets?|ticket|aktenzeichen|belegs?|vorgangs?|artikel|serien|lieferscheins?|angebots?|berichts?|buchungs?|booking|shipment|quote|(?<!\p{L})(?:az|po|awb|case))` +
+    String.raw`[-\s]*(?:nr|no|nummer|number|id)?\.?\s*[:#]?\s*$`,
+  'iu',
+);
+const HOLDER_CUE = /account|konto|kunden|customer|client|member|mitglied|policy|police|versicherungs|contract|vertrag/i;
+
 /** email is read by the model evaluation only: addresses have a fixed shape, the patterns find them. */
 export type NerLabel = 'person' | 'org' | 'address' | 'email' | 'phone' | 'date' | 'account' | 'secret';
 
@@ -313,7 +321,10 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
         continue;
       }
       // the model's tokens can end inside a word (Hü|bner, Käsbo|hrer): widen to whole words, hyphens included
-      const [a, b] = wholeWords(text, Math.max(at, s.start), s.end);
+      let [a, b] = wholeWords(text, Math.max(at, s.start), s.end);
+      // widening can swallow a key: user=jdoe, kundennummer=4711 mask the value, the key stays
+      const kv = /^[\p{L}\p{N}_.-]*=["']?/u.exec(text.slice(a, b))?.[0].length ?? 0;
+      if (kv && kv < b - a) a += kv;
       const surface = text.slice(a, b).trim();
       if (!surface || scanner.lex.isNeverMask(surface) || TICKET_KEY.test(surface)) continue;
       // the label in front ("Verantwortlich: ") is no part of the segment
@@ -330,15 +341,18 @@ export async function classifyFullText(scanner: Scanner, model: NerModel, thresh
       } else if (s.label === 'address') {
         addModelAddress(scanner, surface, path);
       } else if (s.label === 'date') {
-        // The model distinguishes birth dates from generic dates. A two-digit
-        // year gives no reliable age. Only veto a known recent year without a DOB label.
-        const year = /(?<!\d)(19\d\d|20\d\d)(?!\d)/.exec(surface);
-        if (year && Number(year[1]) > new Date().getFullYear() - 14) {
+        // The model distinguishes birth dates from generic dates, but a deadline it mistakes for one would be
+        // replaced across the folder. Veto a recent year without a DOB label: 16.01.26 reads as 2026, 26.03.85 as 1985.
+        if (recentYear(surface)) {
           const label = text.slice(Math.max(0, a - 40), a).split('\n').at(-1);
           if (readField(label).cue !== 'date') continue;
         }
         if (cueValue('date', surface)) scanner.reg.addLiteral('date', surface, path);
       } else if (s.label !== 'email') {
+        // an order, invoice or tracking number names a transaction, not a person: it stays for context.
+        // An account, customer or policy reference names its holder and is still masked.
+        const before = text.slice(Math.max(0, a - 40), a).split('\n').at(-1)!;
+        if (s.label === 'account' && REF_CUE.test(before) && !HOLDER_CUE.test(before)) continue;
         scanner.reg.addLiteral(s.label === 'account' ? 'id' : s.label, surface, path);
       }
     }
@@ -476,12 +490,16 @@ function joinSoft(text: string, spans: NerSpan[], threshold: number, at: number)
   return out;
 }
 
+const STREET_END = /(?:stra(?:ß|ss)e|str\.?|weg|gasse|allee|platz|ring|damm|ufer|chaussee|steig|pfad|street|st\.?|road|rd\.?|avenue|ave\.?|lane|ln\.?|drive|dr\.?|way|blvd\.?|court|ct\.?|close|place|pl\.?|terrace|circle|cir\.?|parkway|pkwy|square|ulica|utca|strada)$/iu;
+
 // The model identified a postal address. Extract the street in either order
 // without requiring a particular language's street suffix. Keep the house number.
 function addModelAddress(scanner: Scanner, surface: string, path: string) {
   const line = surface.split(/[,\r\n]/, 1)[0]!.trim();
   const match = /^\d{1,6}[a-z]?\s+(.+)$/iu.exec(line) ?? /^(.+?)\s+\d{1,4}[a-z]?\b/iu.exec(line);
   if (!match) return;
+  // "03553 Oberviechtach" is a postcode and a town, "1200 Main St Denver" a house number and a street
+  if (/^\d{4,6}\s/.test(line) && !match[1]!.split(/\s+/).some((w) => STREET_END.test(w))) return;
   const street = match[1]!.trim();
   if (!/\p{L}/u.test(street) || ABBREVIATIONS.has(street) || scanner.lex.isCity(street)) return;
   scanner.reg.addLiteral('address', match[0], path, street);
@@ -499,6 +517,15 @@ function addModelOrg(scanner: Scanner, surface: string, ctx: Context, score: num
   const words = lex.withoutLegalForm(surface).split(/\s+/).map((w) => w.replace(/^[("„“'‚]+|[)"“”',;:!?]+$/g, '')).filter(Boolean);
   const distinctive = words.filter((w) => !lex.isNeverMask(w) && !lex.isLegalForm(w));
   if (distinctive.length) scanner.reg.addOrg(surface, distinctive, legal, 'model', score, ctx);
+}
+
+/** A year after 14 years ago: written out (2019, 2030) or two-digit at the end of a date (16.01.26, not 26.03.85). */
+function recentYear(date: string): boolean {
+  const now = new Date().getFullYear();
+  const full = /(?<!\d)(19\d\d|20\d\d)(?!\d)/.exec(date)?.[1];
+  const short = /^\d{1,2}[./-]\d{1,2}[./-](\d\d)$/.exec(date.trim())?.[1];
+  const year = full ? Number(full) : short && 2000 + Number(short) <= now + 1 ? 2000 + Number(short) : 0;
+  return year > now - 14;
 }
 
 /** A model span grown to whole words: Kneževi → Knežević, -Dimova → Pavlova-Dimova. */
