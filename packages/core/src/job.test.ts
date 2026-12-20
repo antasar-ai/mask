@@ -389,6 +389,52 @@ describe('text budget', () => {
   });
 });
 
+describe('business context the model must not erase', () => {
+  /** Marks each [value, label] only in a text that also contains `where`: what the model saw in one file. */
+  const seen = (where: string, spans: [string, NerSpan['label']][]): NerModel => ({
+    id: 'seen',
+    detect: async (texts) =>
+      texts.map((t) => (t.includes(where) ? spans.filter(([v]) => t.includes(v)).map(([v, label]) => ({ label, score: 0.95, start: t.indexOf(v), end: t.indexOf(v) + v.length })) : [])),
+  });
+
+  it('keeps a deadline with a two-digit year the model mistakes for a birth date, in every file', async () => {
+    const files = [file('a.txt', 'Abgabe bis 16.01.26 bitte.'), file('b.txt', 'Termin 16.01.26')];
+    const { out } = await run(files, {}, seen('Abgabe', [['16.01.26', 'date']]));
+    expect(out.get('a.txt')).toBe('Abgabe bis 16.01.26 bitte.');
+    expect(out.get('b.txt')).toBe('Termin 16.01.26');
+  });
+
+  it('keeps the key of a key=value pair the model read as part of the value', async () => {
+    const { out } = await run([file('a.txt', 'Export: kundennummer=K-4711 fertig')], {}, seen('Export', [['kundennummer=K-4711', 'account']]));
+    expect(out.get('a.txt')).toBe('Export: kundennummer=[[id]] fertig');
+  });
+
+  it('replaces a city the model marked as a company only there, not across the folder', async () => {
+    const files = [file('a.txt', 'Vertrag mit Berlin unterschrieben.'), file('b.txt', 'Das Werk in Berlin bleibt.')];
+    const { out } = await run(files, {}, seen('Vertrag', [['Berlin', 'org']]));
+    expect(out.get('a.txt')).not.toContain('Berlin');
+    expect(out.get('b.txt')).toBe('Das Werk in Berlin bleibt.');
+  });
+
+  it('does not read a postcode and a town as a house number and a street', async () => {
+    const files = [file('a.txt', 'Werk Süd\n03553 Oberviechtach'), file('b.txt', 'Lieferung nach Oberviechtach.')];
+    const { out } = await run(files, {}, seen('Werk', [['03553 Oberviechtach', 'address']]));
+    expect(out.get('b.txt')).toBe('Lieferung nach Oberviechtach.');
+  });
+
+  it('keeps an invoice number for context, and masks an account reference that names its holder', async () => {
+    const text = 'Rechnungsnr. AB-2024-118734 ist bezahlt. Account reference CL-2019-2538 bitte schließen.';
+    const { out } = await run([file('a.txt', text)], {}, seen('Rechnungsnr', [['AB-2024-118734', 'account'], ['CL-2019-2538', 'account']]));
+    expect(out.get('a.txt')).toBe('Rechnungsnr. AB-2024-118734 ist bezahlt. Account reference [[id]] bitte schließen.');
+  });
+
+  it('leaves initials inside a reference code or after a number', async () => {
+    const text = 'Max Müller (MM) prüft.\nBreite: 32 MM\ntracking CP221419682MM\n';
+    const { out } = await run([file('a.txt', text)], {}, namesModel(['Max Müller']));
+    expect(out.get('a.txt')).toMatch(/^\[\[[^\]]+\]\] \(\[\[[A-Z]{2}\]\]\) prüft\.\nBreite: 32 MM\ntracking CP221419682MM\n$/u);
+  });
+});
+
 describe('model spans on birth dates', () => {
   it.each([
     ['DOB: ', '2019-01-29'],

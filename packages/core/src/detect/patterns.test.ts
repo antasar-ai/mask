@@ -11,6 +11,12 @@ describe('phone numbers', () => {
     expect(found('Phone: 212 555 0147').map((h) => h.replace('*', ''))).toEqual(['phone 212 555 0147']);
   });
 
+  it('leave a number inside a reference code, unless a phone cue precedes it', () => {
+    expect(found('Beleg BL-2025-0731-418 liegt vor')).toEqual([]);
+    expect(found('Ticket INV#0731 418')).toEqual([]);
+    expect(found('Tel/030 1234567').map((h) => h.replace('*', ''))).toEqual(['phone 030 1234567']);
+  });
+
   it('pass over long digit runs quickly, and still find a phone next to them', () => {
     const ids = ('0' + '1'.repeat(40) + 'x ').repeat(1000);
     const t = performance.now();
@@ -88,6 +94,8 @@ describe('IDs', () => {
   it('finds tax, social security and staff numbers only after a cue word', () => {
     expect(found('Steuer-ID: 12 345 678 901')).toEqual(['id* 12 345 678 901']);
     expect(found('Personalnummer 004711')).toEqual(['id* 004711']);
+    // the value ends at the line: the list item below stays
+    expect(found('Personalnummer 004711\n6) Projektstart')).toEqual(['id* 004711']);
     expect(found('Kundennr.: KD-48213')).toEqual(['id* KD-48213']);
     // a cue a few words back takes a code-like value only
     expect(found('Die Personalnummer von Alina Rother lautet PN-556849.')).toEqual(['id* PN-556849']);
