@@ -896,6 +896,39 @@ describe('mixed folder exports', () => {
     expect(job.overview()).toContainEqual({ kind: 'links', count: 2 });
   });
 
+  it('masks phones, addresses and names inside escaped links, as Outlook writes them in a plain-text body', async () => {
+    const body = [
+      'Mit freundlichen Grüßen',
+      'Sabine Lange',
+      'Tel.: +49 89 1234567 <tel:+49%2089%201234567>',
+      'Mobil: +49 171 7654321 <tel:+49%20171%207654321>',
+      'E-Mail: sabine.lange@helix-systemtechnik.de <mailto:sabine.lange@helix-systemtechnik.de>',
+      'https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fhelix.de&data=05%7C02%7Csabine.lange%40helix-systemtechnik.de%7C8a1f&reserved=0',
+      'https://intranet.example.com/people?q=Sabine%20Lange',
+      '',
+    ].join('\r\n');
+    const qp = body.replace(/=/g, '=3D').replace(/ü/g, '=C3=BC').replace(/ß/g, '=C3=9F');
+    const mail = `From: Sabine Lange <sabine.lange@helix-systemtechnik.de>\r\nTo: Max Koch <max.koch@vireo.de>\r\nSubject: Status\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n${qp}`;
+    const { job, out } = await run([file('Mail.eml', mail)], {}, namesModel(['Sabine Lange', 'Max Koch']));
+    const masked = out.get('Mail.eml');
+    expect(masked, JSON.stringify(job.files.get('Mail.eml'))).toBeDefined();
+    const text = decodeURIComponent(masked!.replace(/=\r\n/g, '').replace(/=3D/g, '=').replace(/%(?![0-9A-F]{2})/g, '%25'));
+    for (const leak of ['1234567', '7654321', 'sabine', 'Sabine', 'Lange']) expect(text, leak).not.toContain(leak);
+    expect(text).toContain('<tel:[phone]>');
+  });
+
+  it('gives a mail domain named after a person their stand-in when companies are kept', async () => {
+    const text = 'Anna Müller <anna@annamueller.com>, www.annamueller.com\nBitte an thomas@thomas-hartmann.com, Thomas Hartmann ist zuständig: t.hartmann@hartmann-consulting.de\n';
+    const people = namesModel(['Anna Müller', 'Thomas Hartmann']);
+    const { job, out } = await run([file('mail.txt', text)], { groups: { person: true, org: false, address: true, ids: true, amount: false } }, people);
+    const masked = out.get('mail.txt');
+    expect(masked, JSON.stringify(job.files.get('mail.txt'))).toBeDefined();
+    for (const leak of ['anna', 'mueller', 'Müller', 'thomas', 'hartmann', 'Hartmann']) expect(masked!.toLowerCase(), leak).not.toContain(leak.toLowerCase());
+    // the company word stays, as companies are kept
+    expect(masked).toMatch(/@[a-z]+-consulting\.example/);
+    expect(new Restorer(job.restoreData().entries).restore(masked!).text).toContain('anna@annamueller.com');
+  });
+
   it('handles Graph fields, grouped IBANs, international contacts and tabular HTML exports', async () => {
     const { out } = await run([
       file('users.json', JSON.stringify({ businessPhones: ['4255550123'], employeeId: 'E12876', clientSecret: 'donttell', userPrincipalName: 'u@contoso.com' })),

@@ -2,7 +2,7 @@
 // DrawingML shapes, VML and a generic fallback. Each returns the units of one part.
 
 import type { HandlerContext, SegmentContext, SegmentKind } from '../../types.ts';
-import { utf8 } from '../encoding.ts';
+import { ESCAPE, percentDecode, percentEncode } from '../../text/percent.ts';
 import { encodeText, localName } from '../xml.ts';
 import { cleanSheetName, rewriteFormula, SHEET_LIMITS, tokenizeFormula } from './formula.ts';
 import { relType } from './package.ts';
@@ -139,10 +139,6 @@ export function relsUnits(px: XmlPart): Unit[] {
   return units;
 }
 
-const ESCAPE = /%[0-9A-Fa-f]{2}/;
-const ESCAPES = /(?:%[0-9A-Fa-f]{2})+/y;
-const LATIN1 = new TextDecoder('windows-1252');
-
 /**
  * A link with %XX escapes as the text it stands for: "Max%20M%C3%BCller" reads "Max Müller". The
  * replacement goes back escaped; what no edit touches keeps its escapes as they were.
@@ -151,48 +147,6 @@ export function decodedLink(px: XmlPart, u: Unit): Unit {
   if (!ESCAPE.test(u.text)) return u;
   const { text, at } = percentDecode(u.text);
   return { ...u, text, pieces: [], apply: (edits) => applyUnit(px, u, edits.map((e) => ({ start: at[e.start]!, end: at[e.end]!, text: percentEncode(e.text) }))) };
-}
-
-/** Escapes decoded as UTF-8, a byte that is no UTF-8 as Windows-1252; at[k] is the raw offset of text offset k. */
-function percentDecode(s: string): { text: string; at: number[] } {
-  let text = '';
-  const at: number[] = [];
-  for (let i = 0; i < s.length; ) {
-    ESCAPES.lastIndex = i;
-    const run = ESCAPES.exec(s);
-    if (!run) {
-      at.push(i);
-      text += s[i++];
-      continue;
-    }
-    const bytes = Uint8Array.from(run[0].slice(1).split('%'), (h) => parseInt(h, 16));
-    for (let b = 0; b < bytes.length; ) {
-      const lead = bytes[b]!;
-      const n = lead < 0x80 ? 1 : lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 0;
-      let ch: string | undefined;
-      if (n && b + n <= bytes.length) {
-        try {
-          ch = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(b, b + n));
-        } catch {
-          ch = undefined;
-        }
-      }
-      const len = ch === undefined ? 1 : n;
-      ch ??= LATIN1.decode(bytes.subarray(b, b + 1));
-      // both halves of a surrogate pair start where the character starts: an edit never splits an escape
-      for (let k = 0; k < ch.length; k++) at.push(i + b * 3);
-      text += ch;
-      b += len;
-    }
-    i += run[0].length;
-  }
-  at.push(s.length);
-  return { text, at };
-}
-
-/** Escapes what a URL cannot hold as it is: spaces, non-ASCII letters, %. */
-function percentEncode(s: string): string {
-  return s.replace(/[^A-Za-z0-9\-._~!$&'()*+,;=:@/\\?#]+/g, (m) => [...utf8(m)].map((b) => `%${b.toString(16).toUpperCase().padStart(2, '0')}`).join(''));
 }
 
 // --- document properties --------------------------------------------------------------------------------
