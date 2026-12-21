@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Entry, FileResult } from '@antasar/mask-core';
-import { toWrite } from '@antasar/mask-core/outcome';
+import { toCopy, toWrite } from '@antasar/mask-core/outcome';
 import { Done, keyName, type Saved } from './finish.tsx';
 import { forgetKey, recallKey, rememberKey } from './keystore.ts';
 import { How } from './how.tsx';
@@ -112,7 +112,7 @@ export function App() {
   const [scan, setScan] = useState<Scan | null>(null);
   /** Whether the save makes a recovery key. */
   const [keep, setKeep] = useState(true);
-  const [choice, setChoice] = useState<CopyChoice>({ folder: canPickFolder, dropPics: false, saveFlagged: false });
+  const [choice, setChoice] = useState<CopyChoice>({ folder: canPickFolder, dropPics: false, saveFlagged: false, copyRest: false });
   const [model, setModel] = useState<ModelState>({ state: 'idle' });
   const [about, setAbout] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -124,6 +124,8 @@ export function App() {
   const leaveOut = useRef<string[]>([]);
   /** Whether files that fail a check after masking go into the copy: chosen in the set up, changed on the review. */
   const saveFlagged = useRef(false);
+  /** Whether files the app can't mask go into the copy as they are: chosen in the set up, changed on the review. */
+  const copyRest = useRef(false);
   /** The masked ZIP in the private storage: it stays until new files, a new save or Start over, so a slow download can finish.
    * Its Web Lock is held until then: no tab's clean-up deletes it meanwhile. */
   const zip = useRef<{ name: string; release: () => void }>(undefined);
@@ -328,13 +330,14 @@ export function App() {
       const r = await call({ type: 'scan', files, options: jobOptions(settings), device, previous: key && { bytes: key.bytes } });
       const completed: Scan = { ...r, pictures: new Set(r.pictures), entries: null, answers: {}, added: 0, version: 0 };
       setScan(completed);
-      setChoice({ folder: canPickFolder, parent: output, dropPics: settings.dropPictures, saveFlagged: settings.saveFlagged });
+      setChoice({ folder: canPickFolder, parent: output, dropPics: settings.dropPictures, saveFlagged: settings.saveFlagged, copyRest: settings.copyRest });
       // the system check runs once: a model that ran is in the browser now
       if (r.device) setProbe((p) => p && { ...p, [r.device!]: { ...p[r.device!], cached: true } });
       const leave = settings.dropPictures ? r.pictures : [];
       if (output && files.length > r.skipped.length + leave.length) {
         leaveOut.current = leave;
         saveFlagged.current = settings.saveFlagged;
+        copyRest.current = settings.copyRest;
         dispatch({ type: 'auto-save' });
         void write(completed);
       } else dispatch({ type: 'scanned' });
@@ -418,7 +421,7 @@ export function App() {
         if (d) await parent!.removeEntry(d.name).catch(() => undefined);
         return;
       }
-      const r = await call({ type: 'write', out: d, zip: zipFile, restore: keep, writers: writers ? Number(writers) : undefined, leaveOut: leaveOut.current, saveFlagged: saveFlagged.current });
+      const r = await call({ type: 'write', out: d, zip: zipFile, restore: keep, writers: writers ? Number(writers) : undefined, leaveOut: leaveOut.current, saveFlagged: saveFlagged.current, copyRest: copyRest.current });
       const name = `masked-${today()}.zip`;
       if (run !== saveRun.current) {
         // cancelled while the last steps ran: nothing is saved after all
@@ -448,7 +451,8 @@ export function App() {
         keySaved: false,
         kept: keptNow,
         // a file the scan flagged is masked and checked again on saving: it counts as planned
-        planned: files.length - (completed?.skipped.filter((f) => !toWrite(f)).length ?? 0) - leaveOut.current.length,
+        // and so does a file copied as it is, when the user chose to copy them
+        planned: files.length - (completed?.skipped.filter((f) => !toWrite(f) && !(copyRest.current && toCopy(f))).length ?? 0) - leaveOut.current.length,
         run: { settings, model: !!completed?.usedModel, device: completed?.device, answers: { mask: a.filter((x) => x === 'mask').length, keep: a.filter((x) => x === 'keep').length, added: completed?.added ?? 0 } },
       });
       dispatch({ type: 'written' });
@@ -459,10 +463,11 @@ export function App() {
       if (run === saveRun.current) fail(e);
     }
   };
-  const save = async (toFolder: boolean, chosen: FileSystemDirectoryHandle | undefined, leave: string[], flagged: boolean) => {
+  const save = async (toFolder: boolean, chosen: FileSystemDirectoryHandle | undefined, leave: string[], flagged: boolean, rest: boolean) => {
     dest.current = undefined;
     leaveOut.current = leave;
     saveFlagged.current = flagged;
+    copyRest.current = rest;
     if (toFolder) {
       try {
         // the folder chosen on the page, else one chosen now

@@ -1188,6 +1188,176 @@ mark {
 .files-n {
   font: 500 17px/24px var(--font-sans);
 }
+
+/* what the chosen files are: one bar by type, then what is masked and what becomes of the rest */
+.mix {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--fog);
+}
+.mix-bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+}
+.mix-bar > i {
+  flex: var(--n) 1 0;
+  min-width: 4px;
+  background: var(--slot);
+}
+/* what can't be masked: the same grey, struck through, so it reads as left aside, not as one more type */
+.mix-bar > i.rest,
+.swatch.rest,
+.rest > .swatch {
+  background: repeating-linear-gradient(135deg, var(--mist) 0 1.5px, var(--fog) 1.5px 4px);
+}
+.mix-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 20px;
+  list-style: none;
+}
+.mix-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mix-legend .num,
+.mix-legend li.rest {
+  color: var(--mute);
+}
+.mix-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mix-bar + .mix-legend + .mix-rows {
+  padding-top: 12px;
+  border-top: 1px solid var(--fog);
+}
+.mix-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 28px;
+}
+.mix-row strong {
+  font-weight: 500;
+}
+.mix-row .row {
+  gap: 8px 12px;
+}
+.mix-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 28px;
+  color: var(--mist);
+}
+.mix-mark.ok {
+  color: #17683a;
+}
+@media (prefers-color-scheme: dark) {
+  .mix-mark.ok {
+    color: #4cc27a;
+  }
+}
+.mix-mark > .icon {
+  stroke-width: 2.4;
+}
+.mix-warn {
+  color: var(--watch-ink);
+}
+
+/* a quiet tick: grey words, the same square box as the file list */
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--mute);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.check:hover {
+  color: var(--ink-2);
+}
+.check input {
+  flex: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  background: var(--paper) center / 12px no-repeat;
+  box-shadow: inset 0 0 0 1px var(--mist);
+  cursor: pointer;
+}
+.check input:checked {
+  background-color: var(--ink-2);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23fff' stroke-width='1.8'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5'/%3E%3C/svg%3E");
+  box-shadow: none;
+}
+.check input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.mix-row .check {
+  display: flex;
+  margin-top: 2px;
+}
+
+/* the dialog of files that can't be masked: one fold per type, the choice below */
+.rest-groups {
+  display: flex;
+  flex-direction: column;
+}
+.rest-groups > .fold {
+  border-bottom: 1px solid var(--fog);
+}
+.rest-groups > .fold > summary {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  font-size: 15px;
+}
+.rest-groups strong {
+  font-weight: 500;
+}
+.rest-groups .swatch,
+.rest-groups .caret {
+  margin-top: 5px;
+}
+.rest-groups .num {
+  line-height: 24px;
+}
+.rest-groups .paths {
+  padding-bottom: 10px;
+}
+.rest-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+}
+.rest-choice p {
+  margin: 0;
+}
+.rest-line {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fog);
+}
 .tree {
   display: flex;
   flex-direction: column;

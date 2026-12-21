@@ -149,7 +149,7 @@ export const FileTree = memo(function FileTree({ files, unpicked, ruled = NONE, 
           <span className="clip">{d.name}</span>
         </button>
         {/* the top folder's count is the heading's: shown here only while some files are unticked */}
-        <span className="meta num">{!can ? (rule ? 'Excluded' : 'Unsupported') : on < can ? `${en(on)} of ${en(can)}` : depth ? en(on) : ''}</span>
+        <span className="meta num">{!can ? (rule ? 'Excluded' : 'Can’t mask') : on < can ? `${en(on)} of ${en(can)}` : depth ? en(on) : ''}</span>
       </div>,
     );
     if (!isOpen) return;
@@ -165,7 +165,7 @@ export const FileTree = memo(function FileTree({ files, unpicked, ruled = NONE, 
             <FileIcon path={f.path} />
             <span className="clip">{f.path.slice(f.path.lastIndexOf('/') + 1)}</span>
           </span>
-          <span className="meta">{f.unreadable ? 'Unavailable' : leftOut(f) ? 'Unsupported' : rule ? 'Excluded' : ''}</span>
+          <span className="meta">{f.unreadable ? 'Unavailable' : leftOut(f) ? 'Can’t mask' : rule ? 'Excluded' : ''}</span>
         </label>,
       );
     }

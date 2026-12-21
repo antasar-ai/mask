@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import type { FileResult } from '@antasar/mask-core';
-import { SAVED_FLAGGED } from '@antasar/mask-core/outcome';
+import { COPIED, SAVED_FLAGGED } from '@antasar/mask-core/outcome';
 import type { Ui } from './App.tsx';
 import { Pictures } from './review.tsx';
 import { download, en, explain, formatNotes, Icon, LeftOut, mb, Note, Paths, Pict, plural, REASON, today } from './parts.tsx';
@@ -42,7 +42,9 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
   const blanked = written.filter((f) => f.issues.some((i) => i.code === 'image-blanked')).length;
   // saved although a check flagged them, as the user chose: what the check found, on this computer only
   const flagged = written.filter(isFlagged);
-  const noted = written.filter((f) => f.issues.some((i) => i.level === 'warn' && i.code !== SAVED_FLAGGED));
+  const noted = written.filter((f) => f.issues.some((i) => i.level === 'warn' && i.code !== SAVED_FLAGGED && i.code !== COPIED));
+  // included as they are, as the user chose: they still hold personal data
+  const copied = written.filter((f) => f.issues.some((i) => i.code === COPIED));
   const removed = noted.reduce((n, f) => n + f.issues.filter((i) => i.code === 'attachment-removed').length, 0);
   const pics = written.filter((f) => pictures.has(f.path)).map((f) => f.outPath ?? f.path);
   const saveKey = () => {
@@ -54,6 +56,7 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
   const stats: [number, string][] = [
     [written.length, written.length === 1 ? 'file saved' : 'files saved'],
     [saved.summary.replacements, saved.summary.replacements === 1 ? 'replacement' : 'replacements'],
+    ...(copied.length ? ([[copied.length, 'unmasked']] as [number, string][]) : []),
     ...(skipped.length ? ([[skipped.length, 'left out']] as [number, string][]) : []),
   ];
   return (
@@ -65,7 +68,7 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
         <h1 id="done-title" tabIndex={-1}>
           {written.length ? 'Masked copy saved' : 'No files passed the checks'}
         </h1>
-        <p className="lead">{!written.length ? 'No files were saved. Review the reasons below before trying again.' : flagged.length ? 'Some files were saved although a check flagged them. Review the copy for missed details before sharing.' : 'Files passed the automatic checks. Review the copy for missed details before sharing.'}</p>
+        <p className="lead">{!written.length ? 'No files were saved. Review the reasons below before trying again.' : flagged.length || copied.length ? flagged.length ? 'Some files were saved although a check flagged them. Review the copy for missed details before sharing.' : 'Some files are in the copy unmasked, as you chose. Check them before sharing.' : 'Files passed the automatic checks. Review the copy for missed details before sharing.'}</p>
         <dl className="done-stats">
           {stats.map(([n, label]) => (
             <div key={label}>
@@ -101,6 +104,18 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
               <Icon name="chevron" size={14} className="caret" />
             </summary>
             <Paths list={flagged.map((f) => `${f.outPath ?? f.path}: ${f.issues.find((i) => i.code === SAVED_FLAGGED)!.message}`)} />
+          </details>
+        </Note>
+      )}
+      {copied.length > 0 && (
+        <Note tone="watch">
+          {plural(copied.length, 'file', 'files')} included unmasked. {copied.length === 1 ? 'It still holds' : 'They still hold'} personal data, so check {copied.length === 1 ? 'it' : 'them'} before sharing.
+          <details className="fold">
+            <summary>
+              <span>Which files</span>
+              <Icon name="chevron" size={14} className="caret" />
+            </summary>
+            <Paths list={copied.map((f) => f.outPath ?? f.path)} />
           </details>
         </Note>
       )}
@@ -206,6 +221,7 @@ function saveReport(saved: Saved) {
   const groups = GROUPS.filter(([g]) => st.groups[g]).map(([, label]) => label.charAt(0).toLowerCase() + label.slice(1));
   const skipped = saved.files.filter((f) => f.status === 'skipped').length;
   const flagged = saved.files.filter(isFlagged).length;
+  const copied = saved.files.filter((f) => f.status === 'written' && f.issues.some((i) => i.code === COPIED)).length;
   const rows = [
     row('Antasar Mask: audit report'),
     row('Created', new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC'),
@@ -216,7 +232,7 @@ function saveReport(saved: Saved) {
     row('Custom words masked', `${st.hideOn ? words(st.hide).length : 0} words`),
     row('Words kept unchanged', `${st.keepOn ? words(st.keep).length : 0} words`),
     row('Review decisions', `${a.mask} masked, ${a.keep} kept, ${a.added} added`),
-    row('Files', `${saved.files.length} selected, ${saved.summary.written - flagged} masked and verified, ${flagged ? `${flagged} saved although a check flagged them, ` : ''}${skipped} excluded`),
+    row('Files', `${saved.files.length} selected, ${saved.summary.written - flagged - copied} masked and verified, ${flagged ? `${flagged} saved although a check flagged them, ` : ''}${copied ? `${copied} included unmasked, ` : ''}${skipped} excluded`),
     row('Replacements', saved.summary.replacements),
     row('Not scanned', 'Text inside images. Scanned PDFs are excluded.'),
     '',
@@ -225,7 +241,8 @@ function saveReport(saved: Saved) {
   ];
   for (const [i, f] of saved.files.entries()) {
     const note = f.status === 'skipped' ? (REASON[f.reason ?? 'error']?.[1] ?? explain(f.reason ?? 'error').text) : f.issues.filter((i) => i.level === 'warn' || i.code === 'image-blanked' || i.code === 'image-not-checked' || i.code === 'not-checked').map((i) => i.code).join(', ');
-    rows.push(row(i + 1, f.status === 'written' ? 'saved' : 'excluded', note, f.replacements));
+    const unmasked = f.status === 'written' && f.issues.some((i) => i.code === COPIED);
+    rows.push(row(i + 1, unmasked ? 'saved unmasked' : f.status === 'written' ? 'saved' : 'excluded', note, f.replacements));
   }
   download(new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv' }), `audit-report-${today()}.csv`);
 }

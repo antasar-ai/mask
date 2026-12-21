@@ -22,6 +22,8 @@ export interface Settings {
   dropPictures: boolean;
   /** Save a file that fails a check after masking into the copy, marked, instead of leaving it out. */
   saveFlagged: boolean;
+  /** Copy files the app can't mask (pictures, unknown formats) into the copy as they are, instead of leaving them out. */
+  copyRest: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -38,6 +40,7 @@ export const DEFAULTS: Settings = {
   skipOn: false,
   dropPictures: true,
   saveFlagged: false,
+  copyRest: false,
 };
 
 const esc = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');

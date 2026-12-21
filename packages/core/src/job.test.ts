@@ -201,6 +201,33 @@ describe('MaskJob', () => {
     expect([damaged.reason, damaged.detail]).toEqual(['error', 'The file is damaged: it does not open as a .docx file']);
     expect((await job.scanFile({ path: 'daten.bin', size: 600, read: async () => junk })).reason).toBe('unsupported');
   });
+
+  it('copies a file it cannot mask as it is, under a masked name, only when asked', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const junk = new Uint8Array(600).fill(7);
+    const pic: JobFile = { path: 'Anna Müller/Foto.png', size: png.length, read: async () => png };
+    const bin: JobFile = { path: 'daten.bin', size: 600, read: async () => junk };
+    const broken: JobFile = { path: 'Bericht.docx', size: 600, read: async () => junk };
+    const huge: JobFile = { path: 'film.txt', size: 2 ** 30, read: async () => junk };
+    const notes = file('Anna Müller/notes.txt', 'Anna Müller schreibt.');
+    const { job } = await run([pic, bin, broken, huge, notes], {}, namesModel(['Anna Müller']));
+    expect(await job.copyFile(pic)).toBeNull();
+    job.copyUnchanged = true;
+    const r = await job.copyFile(pic);
+    expect(r!.bytes).toBe(png);
+    expect(r!.path).not.toMatch(/Anna|Müller/);
+    // the same folder as the masked file next to it
+    expect(r!.path.split('/')[0]).toBe(job.files.get('Anna Müller/notes.txt')!.outPath!.split('/')[0]);
+    expect(job.files.get(pic.path)).toMatchObject({ status: 'written', handler: 'copy', outPath: r!.path, replacements: 0 });
+    expect(job.files.get(pic.path)!.reason).toBeUndefined();
+    expect(job.files.get(pic.path)!.issues.find((i) => i.code === 'copied-unchanged')).toMatchObject({ level: 'warn' });
+    expect((await job.copyFile(bin))!.bytes).toBe(junk);
+    // damaged and too large files stay out, as do files the scan masked
+    expect(await job.copyFile(broken)).toBeNull();
+    expect(await job.copyFile(huge)).toBeNull();
+    expect(await job.copyFile(notes)).toBeNull();
+    expect(job.summary()).toMatchObject({ written: 3, skipped: 2 });
+  });
 });
 
 describe('MaskJob with a model', () => {

@@ -47,8 +47,9 @@ export type ToWorker = { id?: number } & (
   /** writers: how many write workers to use, overriding the automatic choice (0: write on this worker alone).
    * zip: without out, the name of the ZIP in the private storage; the page holds a Web Lock of that name. */
   /** leaveOut: files the user keeps out of the copy, on top of those the scan left out.
-   * saveFlagged: a file that fails a check after masking goes into the copy, marked, instead of being left out. */
-  | { type: 'write'; out?: FileSystemDirectoryHandle; zip?: string; restore: boolean; writers?: number; leaveOut?: string[]; saveFlagged?: boolean }
+   * saveFlagged: a file that fails a check after masking goes into the copy, marked, instead of being left out.
+   * copyRest: a file the app can't mask (a picture, an unknown format) goes into the copy as it is. */
+  | { type: 'write'; out?: FileSystemDirectoryHandle; zip?: string; restore: boolean; writers?: number; leaveOut?: string[]; saveFlagged?: boolean; copyRest?: boolean }
   /** Stops a write between two files; the scan stays. */
   | { type: 'stop' }
   | { type: 'pause' | 'resume'; run: number }
