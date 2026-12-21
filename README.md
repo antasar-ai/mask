@@ -18,6 +18,7 @@ Try it at [mask.antasar.com](https://mask.antasar.com). No account is required, 
 
 - Replacements in running text and cells are wrapped in `[[brackets]]`. File names, PDF text, links and mail headers can use plain replacements instead.
 - Contact details like `[[phone]]` and `[[iban]]` are stripped permanently and cannot be restored.
+- Dates stay: created and modified dates inside Office, PDF and calendar files are not changed, and files in the ZIP download keep their original modified date. A save into a folder gets today's date, because browsers cannot set file dates; the restore file lists each file's original path and modified date. Browsers cannot read a file's created date.
 - Substitutes are randomised per run, so nobody can use the hosted tool to look up who a substitute stands for.
 
 ## How it works

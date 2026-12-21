@@ -17,6 +17,28 @@ export interface RestoreData {
   seed: string;
   style: 'realistic' | 'placeholder';
   entries: RestoreEntry[];
+  /** Each saved file: its path in the copy, its original path and when the original was last modified. A save into a
+   * folder cannot set file dates, and a created date is not visible to a browser at all. Missing in older files. */
+  files?: RestoreFile[];
+}
+
+export interface RestoreFile {
+  /** Path in the masked copy. */
+  path: string;
+  /** Path of the original file, as selected. */
+  original: string;
+  /** Last modified, ISO 8601 in UTC. */
+  modified: string;
+}
+
+/** The files part of a restore file, by path in the copy; times a Date cannot hold are left out. */
+export function restoreFiles(list: Iterable<{ path: string; original: string; modified: number }>): RestoreFile[] {
+  const out: RestoreFile[] = [];
+  for (const f of list) {
+    const d = new Date(f.modified);
+    if (Number.isFinite(d.getTime())) out.push({ path: f.path, original: f.original, modified: d.toISOString() });
+  }
+  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 export function writeRestoreFile(data: RestoreData): Uint8Array {

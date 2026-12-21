@@ -187,3 +187,56 @@ it('streams ZIP64 counts beyond the 16-bit entry limit', () => {
   expect(end?.getBigUint64(32, true)).toBe(65536n);
   expect(end?.getUint32(56, true)).toBe(0x07064b50);
 });
+
+describe('dates of the masked copy', () => {
+  const collect = (add: (zip: ZipOutput) => void) => {
+    const parts: Uint8Array[] = [];
+    const zip = new ZipOutput((b) => void parts.push(b.slice()));
+    add(zip);
+    zip.end();
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    parts.reduce((o, p) => (out.set(p, o), o + p.length), 0);
+    return readZip(out);
+  };
+  const unix = (extra: Uint8Array) => {
+    const v = new DataView(extra.buffer, extra.byteOffset, extra.length);
+    return { id: v.getUint16(0, true), size: v.getUint16(2, true), flags: v.getUint8(4), seconds: v.getUint32(5, true) };
+  };
+
+  it('keeps the original modified time, in local DOS time and in UTC seconds', () => {
+    const modified = new Date(2019, 10, 22, 14, 37, 58).getTime();
+    const [e] = collect((z) => z.add('Bericht.docx', utf8('x'), modified)).entries;
+    expect(e!.date).toBe(((2019 - 1980) << 9) | (11 << 5) | 22);
+    expect(e!.time).toBe((14 << 11) | (37 << 5) | 29);
+    for (const extra of [e!.centralExtra, e!.localExtra]) expect(unix(extra)).toEqual({ id: 0x5455, size: 5, flags: 1, seconds: modified / 1000 });
+  });
+
+  it('stays readable for other ZIP readers', () => {
+    const modified = new Date(2020, 0, 2, 3, 4, 6).getTime();
+    const parts: Uint8Array[] = [];
+    const zip = new ZipOutput((b) => void parts.push(b.slice()));
+    zip.add('a.txt', utf8('hello'), modified);
+    zip.end();
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    parts.reduce((o, p) => (out.set(p, o), o + p.length), 0);
+    expect(fromUtf8(unzipSync(out)['a.txt']!)).toBe('hello');
+  });
+
+  it('uses now without a time, and clamps what DOS time cannot hold', () => {
+    const before = Date.now();
+    const [now, old] = collect((z) => {
+      z.add('now.txt', utf8('x'));
+      z.add('old.txt', utf8('x'), new Date(1975, 5, 1).getTime());
+    }).entries;
+    expect(unix(now!.centralExtra).seconds).toBeGreaterThanOrEqual(Math.floor(before / 1000));
+    expect(old!.date).toBe((1 << 5) | 1);
+    expect(old!.time).toBe(0);
+    expect(unix(old!.centralExtra).seconds).toBe(new Date(1975, 5, 1).getTime() / 1000);
+  });
+
+  it('leaves the UTC field out for times before 1970', () => {
+    const [e] = collect((z) => z.add('a.txt', utf8('x'), Date.UTC(1960, 0, 1))).entries;
+    expect(e!.centralExtra.length).toBe(0);
+    expect(e!.date).toBe((1 << 5) | 1);
+  });
+});

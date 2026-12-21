@@ -6,7 +6,7 @@
 // names and companies (pnpm bench).
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -107,6 +107,9 @@ test('mask a folder, check the copy, restore the real names', async ({ page, bas
   const input = join(WORK, 'input');
   // the generator writes ground-truth.json into the corpus; the user's folder would not contain it
   execFileSync('rsync', ['-a', '--exclude', 'ground-truth.json', `${CORPUS}/`, `${input}/`]);
+  // one old date on every file: the ZIP and the key give it back (even seconds, as DOS times hold no odd ones)
+  const modified = new Date('2019-11-22T13:37:58Z');
+  for (const f of files(input)) utimesSync(join(input, f), modified, modified);
 
   await setUp(page, input, { hide: truth.codenames });
   await mask(page);
@@ -123,8 +126,22 @@ test('mask a folder, check the copy, restore the real names', async ({ page, bas
   const restore = join(WORK, 'restore.antasar');
   await (await restoreDownload).saveAs(restore);
   // no password: the file alone holds the pairs, the own words among them
-  const key = JSON.parse(readFileSync(restore, 'utf8')) as { entries: { original: string }[] };
+  const key = JSON.parse(readFileSync(restore, 'utf8')) as { entries: { original: string }[]; files: { path: string; original: string; modified: string }[] };
   expect(key.entries.map((e) => e.original)).toContain(truth.codenames[0]!);
+
+  // the files keep their dates: in the ZIP as the original modified time, in the key with the original path
+  const zipped = JSON.parse(execFileSync('python3', ['-c', [
+    'import sys, json, time, zipfile',
+    'z = zipfile.ZipFile(sys.argv[1])',
+    'print(json.dumps({i.filename: time.mktime(i.date_time + (0, 0, -1)) for i in z.infolist()}))',
+  ].join('\n'), zip], { encoding: 'utf8' })) as Record<string, number>;
+  expect(Object.keys(zipped).length).toBeGreaterThan(20);
+  for (const [name, t] of Object.entries(zipped)) expect(t * 1000, name).toBe(modified.getTime());
+  expect(key.files.map((f) => f.path).sort()).toEqual(Object.keys(zipped).sort());
+  for (const f of key.files) {
+    expect(f.modified).toBe(modified.toISOString());
+    expect(existsSync(join(input, '..', f.original)), f.original).toBe(true);
+  }
 
   const reportDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: /^Audit report/ }).click();
