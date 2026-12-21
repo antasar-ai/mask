@@ -65,7 +65,7 @@ You can also [run it yourself](#run-locally) and host the static build on your o
 
 Standalone images, audio, video, scanned PDFs, encrypted files, unsupported macros, older binary Office formats, RTF with embedded objects and recovery keys are skipped. System files are ignored. HTML or XML exports with `.doc` or `.xls` extensions are read when recognized.
 
-By default, supported PNG, JPEG and GIF images inside Office files, mail attachments and ZIP files are replaced with blank images, and files with other detected pictures (such as PDF logos) are excluded. Turning off Remove embedded images keeps them unchecked. There is no OCR, so drawings or encoded content can still leak personal data.
+By default, supported PNG, JPEG and GIF images inside Office files, mail attachments, mail bodies and ZIP files are replaced with blank images, and files with other detected pictures (such as PDF logos) are excluded. Turning off Remove embedded images keeps them unchecked. There is no OCR, so drawings or encoded content can still leak personal data.
 
 ## Run locally
 

@@ -409,3 +409,81 @@ it('removes an unchecked fallback filename and stale content length after maskin
   expect(latin1(output)).not.toMatch(/private-name|Content-Length|Weber/);
   expect(latin1(output)).toContain('notes.txt');
 });
+
+describe('eml: mails as mail programs send them', () => {
+  const head = 'From: Hans Weber <hans@example.com>\r\nTo: x@example.com\r\nSubject: Angebot\r\nMIME-Version: 1.0\r\n';
+  const issuesOf = async (bytes: Uint8Array, reg: HandlerRegistry) => {
+    const list: FileIssue[] = [];
+    await emlHandler.process(bytes, reg.context('a.eml', 'scan', () => undefined, (i) => list.push(i)));
+    return list;
+  };
+
+  it('reads a multipart without its close delimiter to the end of the mail', async () => {
+    const raw = head + 'Content-Type: multipart/mixed; boundary="b"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nGruß Hans Weber\r\n';
+    const { output } = await rewriteWith(emlHandler, enc(raw), { Weber: 'Kurz' });
+    expect(latin1(output)).not.toContain('Weber');
+    expect(latin1(output)).toContain('Hans Kurz');
+    expect(await emlHandler.verify(output, null as never)).toEqual({ ok: true, problems: [] });
+    // a bounce returns the headers of a multipart mail without its body
+    const bounce = head + 'Content-Type: multipart/report; report-type=delivery-status; boundary="r"\r\n\r\n--r\r\nContent-Type: text/plain\r\n\r\nUndeliverable\r\n' +
+      '--r\r\nContent-Type: text/rfc822-headers\r\n\r\nFrom: Hans Weber <hans@example.com>\r\nContent-Type: multipart/mixed; boundary="gone"\r\n\r\n--r--\r\n';
+    const returned = await rewriteWith(emlHandler, enc(bounce), { Weber: 'Kurz' });
+    expect(latin1(returned.output)).not.toContain('Weber');
+    expect(await emlHandler.verify(returned.output, null as never)).toEqual({ ok: true, problems: [] });
+  });
+
+  it('removes an attachment its reader fails on, and an attached mail that is damaged or encrypted', async () => {
+    const broken: FormatHandler = { id: 'pdf', accepts: (n) => n.endsWith('.pdf'), process: async () => { throw new Error('Invalid PDF structure'); }, verify: async () => ({ ok: true, problems: [] }) };
+    const reg = new HandlerRegistry([emlHandler, broken]);
+    const raw = head + 'Content-Type: multipart/mixed; boundary="b"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nGruß Hans Weber\r\n' +
+      '--b\r\nContent-Type: application/pdf; name="Angebot.pdf"\r\nContent-Disposition: attachment; filename="Angebot.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK\r\n' +
+      '--b\r\nContent-Type: message/rfc822\r\nContent-Disposition: attachment; filename="fwd.eml"\r\n\r\nFrom: a@example.com\r\nContent-Type: application/pkcs7-mime; smime-type=enveloped-data\r\nContent-Transfer-Encoding: base64\r\n\r\nMIAGCSqGSIb3DQEHA6CAMIACAQAx\r\n' +
+      '--b\r\nContent-Type: message/external-body; access-type=URL; URL="https://example.com/x"\r\n\r\nContent-Type: text/plain\r\n\r\n' +
+      '--b--\r\n';
+    expect((await issuesOf(enc(raw), reg)).map((i) => i.code)).toEqual(['attachment-removed', 'attachment-removed', 'attachment-removed']);
+    const { output } = await rewriteWith(emlHandler, enc(raw), { Weber: 'Kurz' }, 'a.eml', reg);
+    const out = latin1(output);
+    expect(out).toContain('Hans Kurz');
+    expect(out).not.toMatch(/Angebot\.pdf|pkcs7|external-body/);
+    expect(await emlHandler.verify(output, null as never)).toEqual({ ok: true, problems: [] });
+  });
+
+  it('keeps a charset the browser does not know, and writes a changed part in the charset it was read in', async () => {
+    const body = 'Gru\xdf Hans Weber\r\n';
+    for (const charset of ['unknown-8bit', 'utf-8']) {
+      const raw = head + `Content-Type: text/plain; charset=${charset}\r\nContent-Transfer-Encoding: 8bit\r\n\r\n` + body;
+      const same = await rewriteWith(emlHandler, enc(raw), {});
+      expect(await emlHandler.verify(same.output, null as never), charset).toEqual({ ok: true, problems: [] });
+      const { output } = await rewriteWith(emlHandler, enc(raw), { Weber: 'Kurz' });
+      expect(latin1(output), charset).toContain('charset=windows-1252');
+      expect(latin1(output), charset).toContain('Gru\xdf Hans Kurz');
+    }
+  });
+
+  it('reads transfer encodings as some mailers spell them', async () => {
+    const raw = head + 'Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8-bit\r\n\r\nGruß Hans Weber\r\n';
+    const { output } = await rewriteWith(emlHandler, enc(raw), { Weber: 'Kurz' });
+    expect(latin1(output)).toContain('Hans Kurz');
+  });
+});
+
+it('blanks PNG, JPEG and GIF pictures written into an HTML body when images are removed', async () => {
+  const pic = Buffer.from('a photo of Hans Weber').toString('base64');
+  const raw = 'From: a@example.com\r\nSubject: x\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n' +
+    `<html><body><p>Hans Weber</p><img src="data:image/png;base64,${pic}"><img src='data:image/jpeg;base64,${pic}'></body></html>\r\n`;
+  const blank = new HandlerRegistry([emlHandler], true);
+  const list: FileIssue[] = [];
+  await emlHandler.process(enc(raw), blank.context('a.eml', 'scan', () => undefined, (i) => list.push(i)));
+  expect(list.map((i) => i.code)).toEqual(['image-blanked']);
+  const { output } = await rewriteWith(emlHandler, enc(raw), {}, 'a.eml', blank);
+  expect(latin1(output)).not.toContain(pic);
+  expect(latin1(output)).toMatch(/src="data:image\/png;base64,[A-Za-z0-9+/=]+"><img src='data:image\/jpeg;base64,/);
+  // kept as they are, they are reported, so the file can stay out of the copy
+  const kept: FileIssue[] = [];
+  await emlHandler.process(enc(raw), new HandlerRegistry([emlHandler]).context('a.eml', 'scan', () => undefined, (i) => kept.push(i)));
+  expect(kept.map((i) => i.code)).toEqual(['image-not-checked']);
+  // an SVG is no picture a blank replaces
+  const svg: FileIssue[] = [];
+  await emlHandler.process(enc(raw.replace('image/png', 'image/svg+xml')), blank.context('a.eml', 'scan', () => undefined, (i) => svg.push(i)));
+  expect(svg.map((i) => i.code)).toEqual(['image-not-checked']);
+});
