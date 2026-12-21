@@ -255,6 +255,32 @@ export function isCompoundFile(head: Uint8Array): boolean {
 
 const MAX32 = 0xffffffff;
 
+/** MS-DOS date and time, in local time as unzip tools read them; outside 1980 to 2107 the nearest end. */
+export function dosTime(d: Date): { date: number; time: number } {
+  const year = d.getFullYear();
+  if (year < 1980) return { date: (1 << 5) | 1, time: 0 };
+  if (year > 2107) return { date: (127 << 9) | (12 << 5) | 31, time: (23 << 11) | (59 << 5) | 29 };
+  return {
+    date: ((year - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(),
+    time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1),
+  };
+}
+
+/**
+ * The extended timestamp field (0x5455) with the modification time in UTC seconds: exact to the second and free of
+ * time zones, where the DOS time is local and in steps of two seconds. Only for times a signed 32-bit field holds.
+ */
+function unixTime(d: Date): Uint8Array | undefined {
+  const s = Math.floor(d.getTime() / 1000);
+  if (!(s >= 0 && s < 2 ** 31)) return undefined;
+  const b = new DataView(new ArrayBuffer(9));
+  b.setUint16(0, 0x5455, true);
+  b.setUint16(2, 5, true);
+  b.setUint8(4, 1); // flags: modification time present
+  b.setUint32(5, s, true);
+  return new Uint8Array(b.buffer);
+}
+
 /** A stored archive for the browser download. Only the central directory stays in memory.
  * Individual files are bounded by the file handlers. The directory count and offsets need ZIP64. */
 export class ZipOutput {
@@ -266,15 +292,16 @@ export class ZipOutput {
     this.push = push;
   }
 
-  add(path: string, data: Uint8Array) {
+  /** modified: the original file's time in ms, so unzipping gives the file its date back; without it, now. */
+  add(path: string, data: Uint8Array, modified?: number) {
     const empty = new Uint8Array();
-    const now = new Date();
-    const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
-    const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    const at = new Date(modified !== undefined && Number.isFinite(modified) ? modified : Date.now());
+    const { date, time } = dosTime(at);
+    const extra = unixTime(at) ?? empty;
     this.entry({
       name: path, rawName: utf8(path), flags: 0x800, versionMadeBy: 45, versionNeeded: 20, method: 0,
       date, time, crc: crc32(data), csize: data.length, usize: data.length, data, internalAttr: 0, externalAttr: 0,
-      localOffset: this.offset, centralExtra: empty, localExtra: empty, comment: empty,
+      localOffset: this.offset, centralExtra: extra, localExtra: extra, comment: empty,
     });
   }
 

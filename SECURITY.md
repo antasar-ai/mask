@@ -12,7 +12,7 @@ antasar Mask masks personal data in a folder of project files inside your browse
 ## What is stored locally
 
 - App files and model: Cache Storage holds the app code, word lists and runtimes (about 20 MB, cached when you pick a folder) plus the AI model. None of this contains your data. You can remove the model under Local AI, Details, or after saving.
-- Restore file: plain JSON mapping original names to substitutes. Anyone with this file can recover the real names. It downloads separately and is never written into the masked copy; protect it like the originals.
+- Restore file: plain JSON mapping original names to substitutes, and each saved file's path in the copy to its original path and modified date. Anyone with this file can recover the real names. It downloads separately and is never written into the masked copy; protect it like the originals.
 - Output ZIP and folders: ZIPs stream to browser private storage where available (in-memory fallback caps at 512 MiB). The app cleans up temporary ZIPs when you start over or revisit, though a browser crash can leave partial data on disk. Folder output writes directly to a new subfolder, which a synced drive may upload automatically.
 - Audit CSV: uses input numbers instead of file paths and omits free-form diagnostics. File names and error details stay visible inside the app.
 
@@ -32,7 +32,7 @@ Files that fail are left out of the automatic copy. Save anyway downloads a held
 - Missed names: names that neither the model nor the rules recognise remain in the output. Spot-check the copy before sharing, including when saving automatically.
 - Unsupported files: standalone images, scanned PDFs, audio, video, encrypted files, macro-enabled Office files and files over the size limit are skipped.
 - Image contents: there is no OCR. By default the app blanks supported PNG, GIF and JPEG images in Office files and mail attachments, and excludes files with other detected pictures. Kept pictures retain their pixels and some metadata, and drawings, encoded content or unrecognized images can still identify people.
-- Indirect identification: masking replaces names, companies, addresses, phone numbers, email addresses and IDs. It cannot remove context that identifies someone indirectly, such as a unique role, a project codename or a specific date.
+- Indirect identification: masking replaces names, companies, addresses, phone numbers, email addresses and IDs. It cannot remove context that identifies someone indirectly, such as a unique role, a project codename or a specific date. File dates stay too: dates inside documents, and each file's original modified date in the ZIP download.
 
 ## Reporting a problem
 

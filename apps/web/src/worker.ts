@@ -9,6 +9,7 @@ import {
   ZipOutput,
   parseLexiconFiles,
   readRestoreFile,
+  restoreFiles,
   Restorer,
   writeRestoreFile,
   type FileOutcome,
@@ -550,7 +551,7 @@ async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: st
   const zip = sink && new ZipOutput(sink.push);
   const save = async (r: { path: string; bytes: Uint8Array }, source: string) => {
     if (!out) {
-      zip!.add(r.path, r.bytes);
+      zip!.add(r.path, r.bytes, inputs.get(source)?.file.lastModified);
       return;
     }
     if (!(await saveTo(out, dirs, r.path, r.bytes))) {
@@ -579,7 +580,12 @@ async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: st
     }
     post({ type: 'progress', phase: 'write', done: list.length, total: list.length });
     let result: { zipFile?: string; zip?: Blob } = {};
-    const restoreBytes = restore ? writeRestoreFile(j.restoreData()).slice().buffer : undefined;
+    // the original dates, which a folder save cannot set: with the original paths, so they belong in the key
+    const files = () => restoreFiles([...j.files.values()].flatMap((f) => {
+      const input = f.status === 'written' ? inputs.get(f.path) : undefined;
+      return input ? [{ path: f.outPath ?? f.path, original: f.path, modified: input.file.lastModified }] : [];
+    }));
+    const restoreBytes = restore ? writeRestoreFile({ ...j.restoreData(), files: files() }).slice().buffer : undefined;
     // a stop that came while the last file was saved still means nothing is saved
     await check();
     if (zip && sink) {

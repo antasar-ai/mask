@@ -6,7 +6,7 @@ import { HandlerRegistry } from './formats/registry.ts';
 import { emlHandler } from './formats/eml.ts';
 import { fromUtf8, utf8 } from './formats/encoding.ts';
 import { MaskJob, scanContent, type JobFile, type JobOptions } from './job.ts';
-import { readRestoreFile, Restorer, writeRestoreFile } from './restore.ts';
+import { readRestoreFile, Restorer, restoreFiles, writeRestoreFile } from './restore.ts';
 import { namesModel, TEST_LEXICON, testLexicon, writeBothWays } from './testing.ts';
 import { Lexicon } from './lexicon.ts';
 
@@ -160,6 +160,22 @@ describe('MaskJob', () => {
     const back = new Restorer(data.entries).restore(out.get('a.csv')!).text;
     expect(back).toContain('Zimmermann');
     expect(back).toContain('Müller');
+  });
+
+  it('keeps each saved file with its original path and modified date in the restore file', async () => {
+    const { job } = await run([file('a.csv', CSV)], {}, PEOPLE);
+    const files = restoreFiles([
+      { path: 'b/[[Jonas Becker]].txt', original: 'b/Max Müller.txt', modified: Date.UTC(2023, 2, 4, 5, 6, 7) },
+      { path: 'a.csv', original: 'a.csv', modified: Number.NaN },
+      { path: 'a/x.txt', original: 'a/x.txt', modified: 0 },
+    ]);
+    const data = readRestoreFile(writeRestoreFile({ ...job.restoreData(), files }));
+    expect(data.files).toEqual([
+      { path: 'a/x.txt', original: 'a/x.txt', modified: '1970-01-01T00:00:00.000Z' },
+      { path: 'b/[[Jonas Becker]].txt', original: 'b/Max Müller.txt', modified: '2023-03-04T05:06:07.000Z' },
+    ]);
+    // a key without files is still read
+    expect(readRestoreFile(writeRestoreFile(job.restoreData())).files).toBeUndefined();
   });
 
   it('puts initials back too', async () => {
