@@ -196,7 +196,32 @@ export function xmlEncodingHint(bytes: Uint8Array) {
   return encodingFromLabel(m?.[1]);
 }
 
-async function processXml(input: Uint8Array, ctx: HandlerContext): Promise<Uint8Array> {
+/** What differs between kinds of XML: which elements and attributes hold text, and a check on the result. */
+interface XmlProfile {
+  groupCtx: MarkupOptions['groupCtx'];
+  attrCtx: MarkupOptions['attrCtx'];
+  isSkipped: MarkupOptions['isSkipped'];
+  rewrite?(rewrite: HandlerContext['rewrite']): HandlerContext['rewrite'];
+  /** Called in write mode with the tokens before (a copy) and after the rewrite; throws if the result is unsafe. */
+  check?(before: XmlToken[], after: XmlToken[]): void;
+}
+
+const GENERIC_XML: XmlProfile = {
+  isSkipped: (n) => SKIPPED.has(localName(n)) || SKIPPED_WORD.has(n),
+  groupCtx: (g) => {
+    const field = localName(g.element);
+    const segCtx: SegmentContext = { kind: g.leaf && g.text.length <= CELL_MAX && !g.text.trim().includes('\n') ? 'cell' : 'paragraph' };
+    if (field) segCtx.field = field;
+    // The parent element is the record: <Resource><Name/><EmailAddress/></Resource>.
+    if (segCtx.kind === 'cell' && g.path.length >= 2) {
+      segCtx.record = `${g.path.slice(0, -1).map(localName).join('/')}@${g.ids[g.ids.length - 2]}`;
+    }
+    return segCtx;
+  },
+  attrCtx: (el, at) => (SKIP_ATTRS.test(at.name) || isFontOrStyle(el, at.name) ? undefined : { kind: 'attribute', field: localName(at.name) }),
+};
+
+async function processXml(input: Uint8Array, ctx: HandlerContext, profile: XmlProfile = GENERIC_XML): Promise<Uint8Array> {
   checkSize(input);
   const dec = decodeBytes(input, xmlEncodingHint(input));
   if (/data:image\//i.test(dec.text)) ctx.issue({ level: 'info', code: 'image-not-checked', message: 'Inline images in the XML were not checked.' });
@@ -211,6 +236,8 @@ async function processXml(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
     throw new SkipFileError('unsupported', 'XML with embedded binary data cannot be checked');
   }
   const enc = dec.encoding;
+  const before = ctx.mode === 'write' && profile.check ? tokens.map((t) => ({ ...t })) : undefined;
+  const rewrite = withLimits(ctx.rewrite, dec);
   const changed = walkMarkup(
     tokens,
     {
@@ -221,23 +248,108 @@ async function processXml(input: Uint8Array, ctx: HandlerContext): Promise<Uint8
       encodeAttr: (v, q) => refsForUnrepresentable(encodeAttr(v, q === "'" ? "'" : '"'), enc),
       isInline: isInlineElement,
       isLineBreak: (n) => localName(n) === 'br',
-      isSkipped: (n) => SKIPPED.has(localName(n)) || SKIPPED_WORD.has(n),
-      groupCtx: (g) => {
-        const field = localName(g.element);
-        const segCtx: SegmentContext = { kind: g.leaf && g.text.length <= CELL_MAX && !g.text.trim().includes('\n') ? 'cell' : 'paragraph' };
-        if (field) segCtx.field = field;
-        // The parent element is the record: <Resource><Name/><EmailAddress/></Resource>.
-        if (segCtx.kind === 'cell' && g.path.length >= 2) {
-          segCtx.record = `${g.path.slice(0, -1).map(localName).join('/')}@${g.ids[g.ids.length - 2]}`;
-        }
-        return segCtx;
-      },
-      attrCtx: (el, at) => (SKIP_ATTRS.test(at.name) || isFontOrStyle(el, at.name) ? undefined : { kind: 'attribute', field: localName(at.name) }),
+      isSkipped: profile.isSkipped,
+      groupCtx: profile.groupCtx,
+      attrCtx: profile.attrCtx,
     },
-    withLimits(ctx.rewrite, dec),
+    profile.rewrite ? profile.rewrite(rewrite) : rewrite,
   );
+  if (before && changed) profile.check!(before, tokens);
   return finishMarkup(input, ctx, dec, tokens, changed);
 }
+
+// ---- BPMN, DMN and CMMN models (Camunda, Signavio, Bizagi, ADONIS exports)
+// Labels, documentation and annotations are text. Element IDs often carry names too (Lane_Mueller), and
+// sourceRef, bpmnElement, <flowNodeRef> and the like point at them: they are renamed like a file name
+// (plain, separators kept), the same ID the same way everywhere, and the result is checked so every
+// reference still points at the element it pointed at before.
+
+/** Attributes that hold an ID or a reference to one (by local name). href="#Decision_1" is DMN's reference. */
+const ID_ATTRS = /^(?:id|bpmnElement|sourceElement|targetElement|default|labelStyle|calledElement|choreographyActivityShape|\w+Ref|href)$/;
+/** Elements whose text is a reference: <flowNodeRef>, <incoming>, <sourceRef>, <dataInputRefs>. */
+const ID_ELEMENTS = /^(?:incoming|outgoing|\w+Refs?)$/;
+/** Elements whose text is prose; everything else (scripts, expressions, extension values) is code-like and replaced plain. */
+const PROSE_ELEMENTS = new Set(['documentation', 'text']);
+const DI_STYLE_ATTRS = /^(?:bioc|color):/;
+/** Diagram geometry: coordinates and sizes only. */
+const DI_GEOMETRY = new Set(['Bounds', 'waypoint']);
+
+const isIdAttr = (at: MarkupAttr) => ID_ATTRS.test(localName(at.name)) && (localName(at.name) !== 'href' || at.value.startsWith('#'));
+// a renamed ID stays a valid XML name: a stand-in's "&", apostrophe or space becomes "_"
+const idSafe = (s: string) => s.replace(/[^\p{L}\p{N}_.\-:#]/gu, '_');
+
+const AS_ID: SegmentContext = { kind: 'file-name', field: 'folder' };
+
+// Modelers generate most IDs (Activity_0x3fj2k, Flow_1abc, StartEvent_1, sid-5A1B2C3D-…, _6f2c…): built
+// from element types and random or counted parts, they hold no name and stay out of the model's read.
+// The decision depends on the value alone, so an ID and every reference to it are treated alike.
+const TYPE_WORD = /^(?:start|end|intermediate|boundary|throw|catch|event|task|user|service|script|send|receive|manual|business|rule|call|sub|activity|process|flow|sequence|message|exclusive|parallel|inclusive|complex|event|based|gateway|lane|set|participant|collaboration|definitions?|data|object|store|reference|input|output|association|text|annotation|group|category|value|signal|error|escalation|timer|link|condition|compensation|diagram|plane|shape|edge|label|style|bpmn|dmn|decision|table|knowledge|source|requirement|di|sid|id)+$/i;
+// a random or counted part starts with a digit (bpmn.io: 0x3fj2k) or is hex (UUIDs); a name hardly does
+const generatedPart = (p: string) => !p || TYPE_WORD.test(p) || /^\d/.test(p) || (/\d/.test(p) && (/^[0-9a-f]+$/i.test(p) || !/\p{L}{4}/u.test(p)));
+const isGeneratedId = (v: string) => v.replace(/^#/, '').split(/[_\-.]/).every(generatedPart);
+const COLOR = /^#[0-9a-f]{3,8}$/i;
+
+/** Every ID and every reference of a model: ids by value, references by place (token and attribute). */
+function idGraph(tokens: XmlToken[]) {
+  const ids = new Map<string, number>();
+  const dup = new Set<string>();
+  const refs = new Map<string, string>();
+  const stack: string[] = [];
+  tokens.forEach((t, ti) => {
+    if (t.type === 'open' || t.type === 'selfclose') {
+      for (const at of parseAttrs(t.raw) as MarkupAttr[]) {
+        if (!isIdAttr(at)) continue;
+        if (localName(at.name) === 'id') {
+          if (ids.has(at.value)) dup.add(at.value);
+          ids.set(at.value, ti);
+        } else refs.set(`${ti}@${at.name}`, at.value.replace(/^#/, ''));
+      }
+      if (t.type === 'open') stack.push(t.name ?? '');
+    } else if (t.type === 'close') {
+      const at = stack.lastIndexOf(t.name ?? '');
+      if (at >= 0) stack.length = at;
+    } else if (t.type === 'text' && ID_ELEMENTS.test(localName(stack[stack.length - 1])) && t.raw.trim()) {
+      refs.set(`${ti}#text`, decodeEntities(t.raw).trim());
+    }
+  });
+  return { ids, dup, refs };
+}
+
+const MODEL_XML: XmlProfile = {
+  // scripts are masked too: a model's script often sends mail to someone
+  isSkipped: (n) => localName(n) === 'binData' || localName(n) === 'base64Binary',
+  groupCtx: (g) => {
+    const el = localName(g.element);
+    if (ID_ELEMENTS.test(el)) return isGeneratedId(g.text.trim()) ? undefined : AS_ID;
+    return PROSE_ELEMENTS.has(el) ? { kind: 'paragraph', field: el } : { kind: 'text', field: el };
+  },
+  attrCtx: (el, at) => {
+    const name = localName(at.name);
+    if (SKIP_ATTRS.test(at.name) || DI_STYLE_ATTRS.test(at.name) || (localName(el) === 'Font' && name === 'name') || DI_GEOMETRY.has(localName(el))) return undefined;
+    // Signavio's metaKey names a setting (bgcolor, risklevel); a colour is no text
+    if (name === 'metaKey' || COLOR.test(at.value.trim())) return undefined;
+    if (isIdAttr(at)) return isGeneratedId(at.value) ? undefined : AS_ID;
+    // the label of a task, lane, pool, event or flow: shown like text, so masked like text
+    if (name === 'name') return { kind: 'paragraph', field: localName(el) };
+    return { kind: 'attribute', field: name };
+  },
+  rewrite: (rewrite) => (seg) => {
+    const edits = rewrite(seg);
+    return seg.ctx.kind === 'file-name' && edits ? edits.map((e) => ({ ...e, text: idSafe(e.text) })) : edits;
+  },
+  check: (before, after) => {
+    const a = idGraph(before);
+    const b = idGraph(after);
+    const merged = [...b.dup].filter((v) => !a.dup.has(v));
+    if (merged.length) throw new SkipFileError('unsafe', `Two IDs would get the same name: ${merged.length}`);
+    let broken = 0;
+    for (const [place, value] of a.refs) {
+      const target = a.ids.get(value);
+      if (target !== undefined && b.ids.get(b.refs.get(place) ?? '') !== target) broken++;
+    }
+    if (broken) throw new SkipFileError('unsafe', `References in the model would break: ${broken}`);
+  },
+};
 
 const XML_EXTS = new Set(['xml', 'svg', 'xlf', 'xliff', 'resx', 'kml', 'gpx', 'rss', 'atom', 'xsd', 'xsl', 'xslt', 'mspdi', 'plist', 'opml', 'rdf']);
 
@@ -249,9 +361,25 @@ export const xmlFileHandler: FormatHandler = {
     if (ext !== '' && ext !== 'xls' && ext !== 'doc') return false;
     return /^\s*(?:<\?xml\s|<Workbook[\s>]|<w:wordDocument[\s>])/i.test(decodeBytes(head).text);
   },
-  process: processXml,
-  verify: async (output): Promise<VerifyResult> => {
-    const problem = checkBalanced(decodeBytes(output, xmlEncodingHint(output)).text);
-    return problem ? { ok: false, problems: [problem] } : { ok: true, problems: [] };
+  process: (input, ctx) => processXml(input, ctx),
+  verify: verifyXml,
+};
+
+async function verifyXml(output: Uint8Array): Promise<VerifyResult> {
+  const problem = checkBalanced(decodeBytes(output, xmlEncodingHint(output)).text);
+  return problem ? { ok: false, problems: [problem] } : { ok: true, problems: [] };
+}
+
+const MODEL_EXTS = new Set(['bpmn', 'bpmn2', 'dmn', 'cmmn']);
+// a model saved as .xml (Flowable's .bpmn20.xml, Signavio and ADONIS exports): its root and namespace tell
+const MODEL_ROOT = /<(?:[\w.-]+:)?definitions\b[^>]*["']https?:\/\/www\.omg\.org\/spec\/(?:BPMN|DMN|CMMN)\//;
+
+export const bpmnHandler: FormatHandler = {
+  id: 'bpmn',
+  accepts: (name, head) => {
+    const ext = extOf(name);
+    return MODEL_EXTS.has(ext) || ((ext === 'xml' || ext === '') && MODEL_ROOT.test(decodeBytes(head).text));
   },
+  process: (input, ctx) => processXml(input, ctx, MODEL_XML),
+  verify: verifyXml,
 };
