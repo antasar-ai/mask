@@ -2,9 +2,9 @@
 
 Mask names, companies, contact details and IDs in a folder of project files, right in your browser, before sharing them with an AI.
 
-You get a masked copy with the same folder structure and file formats, with consistent substitutes for detected names. You can also save an optional restore file to put the real names back into an AI's answer.
+The app writes a masked copy with the same folder structure and file formats, replacing detected names with consistent substitutes. An optional restore file lets you put the real names back into an AI's answer.
 
-Try it at [mask.antasar.com](https://mask.antasar.com) (no account required, works offline once loaded). For privacy and limits, see [SECURITY.md](SECURITY.md).
+Try it at [mask.antasar.com](https://mask.antasar.com). No account is required, and it works offline once loaded. For privacy guarantees and limits, see [SECURITY.md](SECURITY.md).
 
 ## What the output looks like
 
@@ -16,27 +16,27 @@ Try it at [mask.antasar.com](https://mask.antasar.com) (no account required, wor
 | `+49 89 123456-78` | `[[phone]]` |
 | `DE89 3704 0044 0532 0130 00` | `[[iban]]` |
 
-- **Brackets** mark replacements in running text and cells. File names, PDF text, links and mail headers can use unbracketed replacements.
-- **Contact numbers** (`[[phone]]`, `[[iban]]`) are removed permanently and do not come back on restore.
-- **Fresh seed per job:** substitutes are randomised every run, so nobody can use the hosted tool to look up who a substitute stands for.
+- Replacements in running text and cells are wrapped in `[[brackets]]`. File names, PDF text, links and mail headers can use plain replacements instead.
+- Contact details like `[[phone]]` and `[[iban]]` are stripped permanently and cannot be restored.
+- Substitutes are randomised per run, so nobody can use the hosted tool to look up who a substitute stands for.
 
 ## How it works
 
-1. **Scan for fixed patterns.** Finds values with a fixed shape: email addresses (and the names inside them), phone numbers, IBANs, IDs, logins and `@mentions`. Words that only look like a value (`Login: offen`, `Passwort: KeePass`) are never replaced across the folder.
-2. **Detect people, companies and street addresses locally.** The [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3) reads running text, labelled table cells, document properties and file names. Column headers travel with each value, including in aligned text tables. Explicit first and last name fields help catch names in directories, and link the two halves of a name in one row. For ambiguous words already known as names, the same model can check a short local context again. A standalone company word scoring below 0.5 stays limited to marked occurrences unless a longer company name, domain, stronger prediction or review decision confirms it. A one-word company that is also a city, an industry or an ordinary word is replaced only where the model marked it. Order, invoice and tracking numbers stay for context; account, customer and policy references are masked.
-3. **Replace consistently.** One register covers the folder. Names that also mean ordinary words, such as `Koch`, depend on context including model predictions, titles and person fields. Rewritten email addresses use reserved `.example` domains. With people or IDs enabled, recognized SharePoint and OneDrive sharing URLs become inert links. Links cannot be restored.
-4. **Verify before saving.** The app checks marked names, runs format checks, tries the replacements again and searches for known originals in file contents and paths. Files that fail are left out. These checks can still miss personal data.
+1. Pattern scan: finds fixed-shape values such as email addresses (and names inside them), phone numbers, IBANs, IDs, logins and `@mentions`. Common non-values like `Login: offen` or `Passwort: KeePass` are ignored.
+2. Local AI detection: the [bardsai EU PII model](https://huggingface.co/bardsai/eu-pii-anonimization-multilang-v3) reads running text, table cells with their column headers, document properties and file names to find people, companies and street addresses. Order, invoice and tracking numbers stay for context, while account, customer and policy references are masked.
+3. Consistent replacement: one register covers the whole folder. Ambiguous words like `Koch` or one-word company names that are also cities or common words are only replaced when context supports it. Email domains become reserved `.example` addresses, and recognized SharePoint or OneDrive sharing links are neutered (and cannot be restored).
+4. Pre-save checks: before writing, the app checks marked names, validates output formats, re-runs replacements to confirm nothing changes, and scans contents and paths for known originals. Files that fail are left out, though these checks can still miss personal data.
 
-**Local AI runtime.** Setup shows which build will run and its download size, including the tokenizer. WebGPU (FP16) needs about 454 MB and WebAssembly on CPU (INT8) needs about 343 MB. That build stays in use for the whole scan. Each inference call includes a separate test sentence to catch silent failures. A failed call gets one retry on the same build. If detection fails, the scan stops before saving. There is no folder-wide text cutoff.
+The model runs locally on WebGPU (FP16, about 454 MB including tokenizer) or WebAssembly on CPU (INT8, about 343 MB). Setup picks one build for the whole scan. Each batch includes a check sentence to catch silent inference failures; if detection fails after a retry, the scan stops before saving. There is no folder-wide text cutoff.
 
 ## Large SharePoint folders
 
-1. Sync the library locally and select **Always keep on this device** in OneDrive. Wait for sync to finish. Avoid edits during the run. The browser reads selected files again when writing the copy.
-2. Use desktop Chrome or Edge. Select the source folder. **Start masking** lets you review replacements before saving. To skip review, turn on **Save automatically** under **More options**, choose a destination, then click **Mask and save**. Verified files go in a new subfolder. Keep the recovery key separate from the copy.
-3. Keep the tab open. **Pause** stops at a safe point between files or AI batches. **Resume** continues in the same tab. A model download or a file already in progress may finish first. Keep the computer awake while running. A 20 GB library can take hours or days depending on text volume and hardware. Reloading loses progress. Leave room for the copy and temporary files. ZIP output supports ZIP64, but browser storage and download limits apply. Without temporary disk storage the ZIP fallback stops at 512 MiB.
-4. Check the grouped exclusions and spot-check the copy before sharing. The optional audit CSV uses input numbers and codes because even a file name can identify a person.
+1. Sync the library locally in OneDrive, choose Always keep on this device, and wait for sync to finish. Select the synced folder directly instead of a SharePoint ZIP download, and avoid editing files during the run.
+2. Open the app in desktop Chrome or Edge and select the folder. Use Start masking to review replacements first, or turn on Save automatically under More options to pick a destination and run with Mask and save. Verified files go into a new subfolder; keep the recovery key separate.
+3. Keep the tab open and the computer awake. Pause stops at a safe boundary and Resume continues in the same tab, while reloading loses progress. A 20 GB library can take hours or days depending on text volume and hardware.
+4. Review the grouped exclusions and spot-check the output before sharing. The optional audit CSV uses input numbers and codes rather than file paths, because file names can identify people.
 
-The 512 MiB input limit applies **per file**. Text handlers generally cap individual inputs at 50 MiB. A single ZIP or Office package has separate safety limits including 20,000 entries, 1 GiB expanded and a compression ratio check. Large individual documents or very many distinct names can still exhaust memory. Select the synced folder directly instead of a single SharePoint ZIP download.
+Files are capped at 512 MiB each (50 MiB for most text formats). ZIP and Office archives also have safety caps (20,000 entries, 1 GiB expanded, plus a compression-ratio check). ZIP output uses ZIP64 where browser disk storage is available; the in-memory fallback stops at 512 MiB.
 
 ## Nothing leaves your browser
 
@@ -56,14 +56,14 @@ You can also [run it yourself](#run-locally) and host the static build on your o
 
 ## Supported formats
 
-- **Office:** Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`)
-- **Email:** Outlook (`.msg`) and `.eml`. The app drops transport headers and masks supported attachments, including text PDFs in forwarded email. It lists removed attachments in the local results.
-- **PDF:** text, metadata, bookmarks, forms and attachments (via PDFium and pdf-lib)
-- **Data & text:** simple RTF, CSV, TSV, JSON, JSONL, NDJSON (including Jira and Azure DevOps exports), XML, HTML, Markdown, plain text, ICS, VCF, ZIP
+- Office: Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`)
+- Email: Outlook (`.msg`) and `.eml`. Transport headers are dropped, supported attachments (including text PDFs) are masked, and removed attachments are listed in the results.
+- PDF: text, metadata, bookmarks, forms and attachments (via PDFium and pdf-lib)
+- Data and text: simple RTF, CSV, TSV, JSON, JSONL, NDJSON (including Jira and Azure DevOps exports), XML, HTML, Markdown, plain text, ICS, VCF and ZIP
 
-**Skipped files.** Standalone images, audio, video, scanned PDFs, encrypted documents, unsupported macro content, older binary Office formats and recovery keys are excluded. System files are ignored. HTML or XML exports with `.doc` or `.xls` extensions can be read when recognized. RTF with embedded objects or pictures is excluded.
+Standalone images, audio, video, scanned PDFs, encrypted files, unsupported macros, older binary Office formats, RTF with embedded objects and recovery keys are skipped. System files are ignored. HTML or XML exports with `.doc` or `.xls` extensions are read when recognized.
 
-**Embedded images.** By default the web app replaces supported PNG, JPEG and GIF images inside Office documents, mail attachments and ZIP files with blank images. Files with remaining detected pictures, including PDF logos, are excluded by default. Turning off **Remove embedded images** keeps unchecked pictures. There is no OCR. Encoded data, drawings and other unrecognized content may remain.
+By default, supported PNG, JPEG and GIF images inside Office files, mail attachments and ZIP files are replaced with blank images, and files with other detected pictures (such as PDF logos) are excluded. Turning off Remove embedded images keeps them unchecked. There is no OCR, so drawings or encoded content can still leak personal data.
 
 ## Run locally
 
@@ -101,7 +101,7 @@ The oracle marks exactly the people and companies [`tools/fixtures`](tools/fixtu
 
 ### Evaluate on independent data
 
-The probe accepts local JSONL from [Syntriq’s German PII benchmark](https://huggingface.co/datasets/syntriq/german-pii-benchmark) and [CEE-PII-Bench v0.2](https://huggingface.co/datasets/flowxai/cee-pii-bench). Both are synthetic. To reproduce the checks, download the pinned test files separately. The app never downloads them.
+The probe accepts local JSONL from [Syntriq’s German PII benchmark](https://huggingface.co/datasets/syntriq/german-pii-benchmark) and [CEE-PII-Bench v0.2](https://huggingface.co/datasets/flowxai/cee-pii-bench). Both are synthetic; download them separately (the app never fetches them):
 
 ```bash
 mkdir -p fixtures-out
@@ -111,15 +111,15 @@ node probes/model-eval.ts --input fixtures-out/german.jsonl --mask-only
 node probes/model-eval.ts --input fixtures-out/cee-hard.jsonl --mask-only
 ```
 
-Each line is one file in a shared folder. The probe counts a label as fully covered only when predictions or preview edits cover every non-space character, regardless of type. It reports partial coverage, misses, edits outside annotations and changes to documents with no labels. Review the partial cases with `--show` on synthetic data. The app intentionally keeps parts of addresses and company names, and datasets differ on whether tracking numbers and other IDs should be masked. Use the folder leak check to inspect saved output.
+Each line is treated as one file in a shared folder. A label counts as covered only when every non-space character is masked, and the probe reports partial coverage, misses, extra edits and edits to unlabelled files. Inspect partial cases with `--show` (the app intentionally keeps parts of addresses and company names, and datasets disagree on tracking numbers and similar IDs), or run the folder leak check on saved output.
 
 ## Licences
 
 Code is source-available under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE) (FSL-1.1-ALv2), © Antasar GmbH.
 
-- **Allowed:** reading, auditing, running and changing the code for any purpose, including inside your company and for clients you mask files for.
-- **Not allowed:** offering it, or a modified version, to others as a commercial product or service that competes with Antasar.
-- **Two years later:** each released version also becomes available under [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), with no restrictions on competing use.
+- You may read, audit, run and change the code for any purpose, including inside your company and for clients you mask files for.
+- You may not offer it, or a modified version, to others as a commercial product or service that competes with Antasar.
+- Two years after release, each version also becomes available under [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) with no restrictions on competing use.
 
 The name "Antasar" and the logo are not licensed for use in other products.
 
