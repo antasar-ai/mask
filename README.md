@@ -50,7 +50,7 @@ Files are read and written inside the browser tab. You can verify every claim yo
 | Works offline | After the page and model load, disconnect from the network and run a folder. |
 | AI model runs locally | [`packages/model/src/pii-model.ts`](packages/model/src/pii-model.ts) sets `allowRemoteModels = false`. Runs on WebGPU or WebAssembly; no AI API is called. |
 | No server-side processing | The only server code is [`apps/web/worker/index.ts`](apps/web/worker/index.ts), which serves model files from storage and sees no user data. |
-| No tracking | No analytics, cookies or accounts. The browser stores only the cached app/model (Cache Storage) and the ZIP being built (Origin Private File System). |
+| No tracking | No analytics, cookies or accounts. The browser stores the cached app/model (Cache Storage), the ZIP being built (Origin Private File System) and, when you create a recovery key, a copy of the latest one (IndexedDB) so the next batch can continue on it. |
 | Deployed build matches a commit | The footer and CSV report show the version and commit hash, e.g. `0.1.0+a96265d`. |
 
 You can also [run it yourself](#run-locally) and host the static build on your own server.

@@ -1130,6 +1130,23 @@ describe('restore and stand-ins', () => {
     expect(job.getMasker().maskText('MÜLLERS TEAM')).toBe(`${genitive} TEAM`);
   });
 
+  it('keeps the names of earlier batches in a follow-up key, and gives a returning person the same stand-in', async () => {
+    const first = await run([file('a.txt', 'Anna Müller und Max Schmidt prüfen.\n')], {}, namesModel(['Anna Müller', 'Max Schmidt']));
+    const key = first.job.restoreData();
+    const anna = key.entries.find((e) => e.original === 'Anna Müller')!;
+    const max = key.entries.find((e) => e.original === 'Max Schmidt')!;
+    const next = await run([file('b.txt', 'Max Schmidt und Jonas Weber liefern.\n')], { previous: key.entries, previousSeed: key.seed }, namesModel(['Max Schmidt', 'Jonas Weber']));
+    const entries = next.job.restoreData().entries;
+    // Anna is not in the second folder: her entry stays, so one key restores both copies
+    expect(entries).toContainEqual(anna);
+    expect(entries).toContainEqual(max);
+    expect(entries.filter((e) => e.type === 'name' && e.original === 'Max Schmidt')).toHaveLength(1);
+    expect(entries.map((e) => e.original)).toContain('Jonas Weber');
+    // nobody new shares a stand-in with someone from the first batch
+    const whole = entries.filter((e) => e.type === 'name' && / /.test(e.original) && !/[.,]/.test(e.original));
+    expect(new Set(whole.map((e) => e.substitute)).size).toBe(whole.length);
+  });
+
   it('leaves a kept person out of the count, the initials and the restore file', async () => {
     const text = 'Anna Müller, Anna Schmidt und Max Müller prüfen.\n';
     const { job } = await run([file('a.txt', text)], {}, namesModel(['Anna Müller', 'Anna Schmidt', 'Max Müller']));
