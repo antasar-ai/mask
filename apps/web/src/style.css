@@ -2347,6 +2347,36 @@ label.node {
 .choices.kept {
   margin-top: 8px;
 }
+.choice-text .bad {
+  color: var(--signal-ink);
+}
+/* no key yet: a grey, dashed box to choose one; without one, the run starts with new replacements */
+.key-pick {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+  padding: 8px 18px;
+  background: var(--fog-1);
+  outline: 1px dashed var(--mist);
+  outline-offset: -1px;
+  color: var(--mute);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.key-pick:hover {
+  background: var(--fog);
+  color: var(--ink-2);
+}
+.key-pick:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.key-pick .pg {
+  background: var(--fog);
+  color: var(--mute);
+}
 .card strong,
 .steps strong {
   font-weight: 500;

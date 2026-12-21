@@ -391,6 +391,30 @@ test('the kept key is used by default, twice in a row: a returning person keeps 
   expect(await notes(3)).not.toBe(first);
 });
 
+test('with no key kept, How to replace offers a grey box for a key file: a wrong file says so and holds the start, taking it off starts fresh', async ({ page }) => {
+  const dir = join(WORK, 'key-pick');
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'notes.txt'), 'Kontakt: anna.weber@firm.de\n');
+  const wrong = join(WORK, 'not-a-key.antasar');
+  writeFileSync(wrong, 'hello');
+  await setUp(page, dir);
+  const box = page.getByText('Keep replacements from an earlier batch', { exact: true });
+  const start = page.getByRole('button', { name: 'Start masking' });
+  await expect(box).toBeVisible();
+  await expect(page.getByText('Reuse previous recovery key')).toHaveCount(0);
+  await expect(start).toBeEnabled();
+
+  await page.getByLabel('Recovery key from an earlier batch').setInputFiles(wrong);
+  await expect(page.getByText('This file isn’t a key', { exact: true })).toBeVisible();
+  await expect(box).toHaveCount(0);
+  await expect(start).toBeDisabled();
+
+  await page.getByText('This file isn’t a key', { exact: true }).click();
+  await expect(box).toBeVisible();
+  await expect(start).toBeEnabled();
+});
+
 test('on a phone the list of replacements fits the screen, and every name shows its replacement', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const input = join(WORK, 'input');
