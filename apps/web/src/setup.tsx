@@ -7,7 +7,7 @@ import { about, Bar, canPickFolder, Choice, Cycle, en, Example, explain, filesFr
 import type { MaskGroup } from '@antasar/mask-core';
 import type { Device, InputFile, Probe } from './protocol.ts';
 import { MixBox, mixOf } from './mix.tsx';
-import { KeySlot } from './restore.tsx';
+import { useKeyCheck } from './restore.tsx';
 import { FLAGGED_HINT, tooBig } from './review.tsx';
 import { runOn, shown, words, type Settings } from './settings.ts';
 import { Benefits, Explain, Maker } from './start.tsx';
@@ -118,20 +118,73 @@ function KeptLine({ kept, useKept, setUseKept, onForget }: SetupProps & { kept: 
   );
 }
 
-/** The same tick in the set up, under How to replace. */
-function Kept({ kept, useKept, setUseKept, onForget }: SetupProps & { kept: Key }) {
-  const forget = (
-    <>
-      People from your last batch keep theirs.{' '}
-      <button className="link sm" onClick={onForget}>
-        Forget
-      </button>
-    </>
+/**
+ * Under How to replace: which earlier replacements the run keeps. A key file chosen here comes first; else the key
+ * this browser kept, ticked unless taken off; else a grey box to choose a key file, and without one nothing is kept.
+ */
+function KeyPick({ ui, previous, setPrevious, kept, useKept, setUseKept, onForget }: SetupProps) {
+  useKeyCheck(ui, previous, setPrevious);
+  const file = useRef<HTMLInputElement>(null);
+  const input = (hidden: boolean) => (
+    <input
+      ref={file}
+      type="file"
+      className="sr-only"
+      aria-label="Key from an earlier masking"
+      {...(hidden && { tabIndex: -1, 'aria-hidden': true })}
+      onChange={async (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (f) setPrevious({ name: f.name, bytes: await f.arrayBuffer() });
+      }}
+    />
   );
+  const link = (label: string, onClick: () => void) => (
+    <button className="link sm" onClick={onClick}>
+      {label}
+    </button>
+  );
+  const other = link('Use another key', () => file.current?.click());
+  if (previous) {
+    const bad = previous.state === 'invalid';
+    const title = bad ? 'This file isn’t a key' : previous.state === 'ok' ? `Keep replacements from ${keyDate(previous)}` : 'Reading the key';
+    const text = (
+      <>
+        <span className={bad ? 'bad' : ''}>{bad ? 'Choose the key you downloaded after masking.' : 'Same names get the same replacements.'}</span> {other}
+      </>
+    );
+    return (
+      <div className="choices kept">
+        <Choice small pict={['key', 4]} title={title} text={text} checked onChange={() => setPrevious(undefined)} />
+        {input(true)}
+      </div>
+    );
+  }
+  if (kept)
+    return (
+      <div className="choices kept">
+        <Choice
+          small
+          pict={['key', 4]}
+          title={`Keep replacements from ${keyDate(kept)}`}
+          text={
+            <>
+              Same names get the same replacements. {other} · {link('Forget', onForget)}
+            </>
+          }
+          checked={useKept}
+          onChange={setUseKept}
+        />
+        {input(true)}
+      </div>
+    );
   return (
-    <div className="choices kept">
-      <Choice small pict={['key', 4]} title={`Keep replacements from ${keyDate(kept)}`} text={forget} checked={useKept} onChange={setUseKept} />
-    </div>
+    <label className="key-pick">
+      <Pict name="key" tint={4} />
+      <span>Keep replacements from an earlier masking</span>
+      <span className="btn sm">Choose key</span>
+      {input(false)}
+    </label>
   );
 }
 
@@ -367,12 +420,12 @@ function Replace(p: SetupProps) {
         <Choice type="radio" name="style" pict={['realistic', 1]} title="Realistic names" text={<Cycle at={at}>{<Example was={was} now={shown(settings, kind, real)} />}</Cycle>} checked={settings.style === 'realistic'} onChange={style('realistic')} />
         <Choice type="radio" name="style" pict={['placeholder', 5]} title="Placeholders" text={<Cycle at={at}>{<Example was={was} now={shown(settings, kind, ph)} />}</Cycle>} checked={settings.style === 'placeholder'} onChange={style('placeholder')} />
       </div>
-      {p.kept && !p.previous && <Kept {...p} kept={p.kept} />}
+      <KeyPick {...p} />
     </section>
   );
 }
 
-function Options({ ui, files, ruled, settings, setSettings, previous, setPrevious, output, setOutput }: SetupProps & { output?: FileSystemDirectoryHandle; setOutput: (folder?: FileSystemDirectoryHandle) => void }) {
+function Options({ ui, files, ruled, settings, setSettings, output, setOutput }: SetupProps & { output?: FileSystemDirectoryHandle; setOutput: (folder?: FileSystemDirectoryHandle) => void }) {
   const chooseOutput = async () => {
     try {
       const picker = window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> };
@@ -381,7 +434,6 @@ function Options({ ui, files, ruled, settings, setSettings, previous, setPreviou
       if ((e as DOMException).name !== 'AbortError') ui.fail(e);
     }
   };
-  const [reuse, setReuse] = useState(!!previous);
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
   return (
     <section className="sect">
@@ -397,9 +449,6 @@ function Options({ ui, files, ruled, settings, setSettings, previous, setPreviou
         </Switch>
         <Switch label="Remove embedded images" hint="Blank PNG, JPEG and GIF images in Office documents, email attachments and ZIP files. Exclude files with other detected pictures, including PDFs with images. Turn off to keep unchecked images." checked={settings.dropPictures} onChange={(on) => set({ dropPictures: on })} />
         <Switch label="Save flagged files too" hint={FLAGGED_HINT} checked={settings.saveFlagged} onChange={(on) => set({ saveFlagged: on })} />
-        <Switch label="Reuse previous recovery key" hint="Load an earlier .antasar key to keep replacements consistent across runs." checked={reuse || !!previous} onChange={(on) => (setReuse(on), on || setPrevious(undefined))}>
-          <KeySlot ui={ui} value={previous} onChange={setPrevious} empty="The .antasar file from an earlier run" />
-        </Switch>
         {canPickFolder && (
           <Switch label="Save automatically" hint="Choose a folder to save the masked copy without pausing for review. Your originals stay untouched." checked={!!output} onChange={(on) => on ? void chooseOutput() : setOutput(undefined)}>
             {output && (

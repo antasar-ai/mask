@@ -5,8 +5,8 @@ import type { Edit } from '@antasar/mask-core';
 import type { Ui } from './App.tsx';
 import { applied, download, keyLine, Pict, plural, realNamesName, Result, Spinner, useReveal, type Key } from './parts.tsx';
 
-/** A key file. The worker checks it when chosen, so what is wrong with it shows here, in one sentence, before anything else is tried. */
-export function KeySlot({ ui, value, onChange, empty }: { ui: Ui; value?: Key; onChange: (k?: Key) => void; empty: string }) {
+/** Has the worker check a key file once it is chosen; the answer lands on the key unless another was chosen meanwhile. */
+export function useKeyCheck(ui: Ui, value: Key | undefined, onChange: (k?: Key) => void) {
   const latest = useRef(value);
   latest.current = value;
   useEffect(() => {
@@ -17,6 +17,11 @@ export function KeySlot({ ui, value, onChange, empty }: { ui: Ui; value?: Key; o
       () => undefined,
     );
   }, [value]);
+}
+
+/** A key file. The worker checks it when chosen, so what is wrong with it shows here, in one sentence, before anything else is tried. */
+export function KeySlot({ ui, value, onChange, empty }: { ui: Ui; value?: Key; onChange: (k?: Key) => void; empty: string }) {
+  useKeyCheck(ui, value, onChange);
   return (
     <div className="slot-box">
       <label className="slot">
