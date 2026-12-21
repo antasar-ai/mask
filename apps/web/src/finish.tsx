@@ -43,7 +43,7 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
   // saved although a check flagged them, as the user chose: what the check found, on this computer only
   const flagged = written.filter(isFlagged);
   const noted = written.filter((f) => f.issues.some((i) => i.level === 'warn' && i.code !== SAVED_FLAGGED && i.code !== COPIED));
-  // included as they are, as the user chose: they still hold personal data
+  // included as they are, as the user chose: they may still hold personal data
   const copied = written.filter((f) => f.issues.some((i) => i.code === COPIED));
   const removed = noted.reduce((n, f) => n + f.issues.filter((i) => i.code === 'attachment-removed').length, 0);
   const pics = written.filter((f) => pictures.has(f.path)).map((f) => f.outPath ?? f.path);
@@ -109,7 +109,7 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
       )}
       {copied.length > 0 && (
         <Note tone="watch">
-          {plural(copied.length, 'file', 'files')} included unmasked. {copied.length === 1 ? 'It still holds' : 'They still hold'} personal data, so check {copied.length === 1 ? 'it' : 'them'} before sharing.
+          {plural(copied.length, 'file', 'files')} included unmasked. {copied.length === 1 ? 'It may still hold' : 'They may still hold'} personal data, so check {copied.length === 1 ? 'it' : 'them'} before sharing.
           <details className="fold">
             <summary>
               <span>Which files</span>

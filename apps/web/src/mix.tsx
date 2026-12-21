@@ -72,7 +72,7 @@ export function mixOf(files: InputFile[], unpicked: Set<string>, ruled: Set<stri
 }
 
 /** What including the files that can't be masked means for the copy: said once the box is ticked. */
-export const REST_WHY = 'They still hold personal data. Check them before sharing.';
+export const REST_WHY = 'They may still hold personal data. Check them before sharing.';
 
 /** Include the files that can't be masked in the copy, as they are. Off by default: the copy holds only masked files. */
 export function RestCheck({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
