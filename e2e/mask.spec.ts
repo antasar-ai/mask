@@ -323,7 +323,7 @@ test('the kept key is used by default, twice in a row: a returning person keeps 
     await asZip(page, true);
     await page.getByRole('button', { name: 'Save masked copy' }).click();
     await expect(page.getByRole('heading', { name: DONE })).toBeVisible({ timeout: 180_000 });
-    await expect(page.getByText(/^Your next batch keeps these replacements/)).toBeVisible();
+    await expect(page.getByText(/^Your next masking keeps these replacements/)).toBeVisible();
   };
   const keep = page.getByRole('checkbox', { name: /^Keep replacements from / });
   const ask = page.getByRole('dialog');
@@ -399,13 +399,13 @@ test('with no key kept, How to replace offers a grey box for a key file: a wrong
   const wrong = join(WORK, 'not-a-key.antasar');
   writeFileSync(wrong, 'hello');
   await setUp(page, dir);
-  const box = page.getByText('Keep replacements from an earlier batch', { exact: true });
+  const box = page.getByText('Keep replacements from an earlier masking', { exact: true });
   const start = page.getByRole('button', { name: 'Start masking' });
   await expect(box).toBeVisible();
   await expect(page.getByText('Reuse previous recovery key')).toHaveCount(0);
   await expect(start).toBeEnabled();
 
-  await page.getByLabel('Recovery key from an earlier batch').setInputFiles(wrong);
+  await page.getByLabel('Key from an earlier masking').setInputFiles(wrong);
   await expect(page.getByText('This file isn’t a key', { exact: true })).toBeVisible();
   await expect(box).toHaveCount(0);
   await expect(start).toBeDisabled();

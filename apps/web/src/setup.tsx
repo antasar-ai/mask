@@ -130,7 +130,7 @@ function KeyPick({ ui, previous, setPrevious, kept, useKept, setUseKept, onForge
       ref={file}
       type="file"
       className="sr-only"
-      aria-label="Recovery key from an earlier batch"
+      aria-label="Key from an earlier masking"
       {...(hidden && { tabIndex: -1, 'aria-hidden': true })}
       onChange={async (e) => {
         const f = e.target.files?.[0];
@@ -150,7 +150,7 @@ function KeyPick({ ui, previous, setPrevious, kept, useKept, setUseKept, onForge
     const title = bad ? 'This file isn’t a key' : previous.state === 'ok' ? `Keep replacements from ${keyDate(previous)}` : 'Reading the key';
     const text = (
       <>
-        <span className={bad ? 'bad' : ''}>{bad ? 'Choose the key you downloaded after masking.' : 'People from that batch keep theirs.'}</span> {other}
+        <span className={bad ? 'bad' : ''}>{bad ? 'Choose the key you downloaded after masking.' : 'Same names get the same replacements.'}</span> {other}
       </>
     );
     return (
@@ -169,7 +169,7 @@ function KeyPick({ ui, previous, setPrevious, kept, useKept, setUseKept, onForge
           title={`Keep replacements from ${keyDate(kept)}`}
           text={
             <>
-              People from your last batch keep theirs. {other} · {link('Forget', onForget)}
+              Same names get the same replacements. {other} · {link('Forget', onForget)}
             </>
           }
           checked={useKept}
@@ -181,7 +181,7 @@ function KeyPick({ ui, previous, setPrevious, kept, useKept, setUseKept, onForge
   return (
     <label className="key-pick">
       <Pict name="key" tint={4} />
-      <span>Keep replacements from an earlier batch</span>
+      <span>Keep replacements from an earlier masking</span>
       <span className="btn sm">Choose key</span>
       {input(false)}
     </label>
