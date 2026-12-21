@@ -10,6 +10,7 @@ import { ABBREVIATIONS, amountEdits, asciiName, isReplyPrefix, MADE_UP, MADE_UP_
 import { Draw, hash, surnameHead } from './standins.ts';
 import { leakMatcher, type SweepMatchers } from './sweep.ts';
 import { fold, Matcher, type Hit } from './text/matcher.ts';
+import { ESCAPE, percentDecode, percentEncode } from './text/percent.ts';
 import { dropSpecial, matchCase, nameKey, spellings, stripDiacritics } from './text/normalize.ts';
 import { applyEdits, type Edit, type MaskGroup, type Segment } from './types.ts';
 
@@ -555,6 +556,30 @@ export class Masker {
    * unmasked collects the words of the model's marks that stay as they are, though nothing keeps them.
    */
   edits(text: string, mark = false, subject = false, marks?: ModelMark[] | 'all', unmasked?: string[], attribute = false, field?: string): Edit[] {
+    const plain = this.plainEdits(text, mark, subject, marks, unmasked, attribute, field);
+    if (!ESCAPE.test(text)) return plain;
+    // A link with %XX escapes (Outlook's <tel:+49%2089%20123456>, mailto:anna%40helix.de, a SafeLinks target)
+    // is read as the text it stands for, as the final check reads it: "%7Canna.lange%40helix.de" is the address
+    // anna.lange@helix.de, not the word "lange". Where both readings replace something, the decoded one wins;
+    // the stand-in goes back escaped.
+    const { text: decoded, at } = percentDecode(text);
+    if (decoded === text) return plain;
+    const links = [...text.matchAll(ESCAPED_TOKEN)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+    // a SharePoint or OneDrive link is replaced whole as written: a decoded space would cut it short
+    const shares = plain.filter((e) => e.text.startsWith(LINK_STAND_IN));
+    const inLinks: Edit[] = [];
+    for (const e of this.plainEdits(decoded, false, subject, marks === 'all' ? 'all' : undefined, undefined, attribute, field)) {
+      const start = at[e.start]!;
+      const end = at[e.end]!;
+      const was = text.slice(start, end);
+      const to = was.includes('%') ? percentEncode(e.text) : e.text;
+      if (end > start && to !== was && overlaps(links, { start, end }) && !overlaps(shares, { start, end })) inLinks.push({ ...e, start, end, text: to });
+    }
+    const kept = plain.filter((e) => shares.includes(e) || !overlaps(inLinks, e));
+    return [...kept, ...inLinks].sort((a, b) => a.start - b.start);
+  }
+
+  private plainEdits(text: string, mark: boolean, subject: boolean, marks: ModelMark[] | 'all' | undefined, unmasked: string[] | undefined, attribute: boolean, field: string | undefined): Edit[] {
     if (!text || !/\p{L}|\d/u.test(text)) return [];
     const g = this.opts.groups;
     const fixed: Edit[] = [];
@@ -567,7 +592,7 @@ export class Masker {
       for (const m of text.matchAll(SHARE_LINK)) {
         const target = attribute && !m.index ? text : m[0].replace(/[),.;!?]+$/, '');
         const tag = hash(`${this.seed}:link:${target}`).toString(16).replace(/[0-9]/g, (d) => String.fromCharCode(103 + Number(d)));
-        fixed.push({ start: m.index, end: m.index + target.length, text: `https://link.example/${tag}`, group: g.ids ? 'ids' : 'person' });
+        fixed.push({ start: m.index, end: m.index + target.length, text: `${LINK_STAND_IN}${tag}`, group: g.ids ? 'ids' : 'person' });
         if (attribute && !m.index) break;
       }
     }
@@ -924,6 +949,17 @@ export class Masker {
         return this.distinct().domain.get(label.toLowerCase()) ?? this.lex.data.substitutes.orgWords[hash(`${this.seed}:domain:${label.toLowerCase()}`) % this.lex.data.substitutes.orgWords.length]!.toLowerCase();
       });
       newDomain = `${keep.map(asciiName).join('.')}.example`;
+    } else if (g.person) {
+      // Companies stay, people do not: a domain named after a person (annamueller.de, thomas-hartmann.com,
+      // hartmann-consulting.de) gets their stand-in's name, as the same words get it in the text
+      let changed = false;
+      const labels = domainLabels(domain).map((label) => {
+        const edits = this.edits(label).filter((e) => e.group === 'person' && /^[\p{L}\p{N} .'’-]+$/u.test(e.text));
+        if (!edits.length) return label;
+        changed = true;
+        return asciiName(applyEdits(label, edits)).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+      });
+      if (changed) newDomain = `${labels.join('.')}.example`;
     }
     // Even when the user keeps company names, the copy must never route mail to a real
     // mailbox. The reserved suffix also makes a second pass stable.
@@ -1042,6 +1078,11 @@ function localSpan(n: number): number {
 /** Names that end in an s sound take an apostrophe genitive: Kloß', Papadakis', Marx' */
 const SIBILANT = /(?:s|ß|x|z|ce)$/i;
 
+
+const LINK_STAND_IN = 'https://link.example/';
+
+/** A run of non-space characters with a %XX escape in it: a link target, or part of one. */
+const ESCAPED_TOKEN = /[^\s<>"']*%[0-9A-Fa-f]{2}[^\s<>"']*/g;
 
 /** Whether a range of sorted, disjoint ranges overlaps [at.start, at.end). */
 function overlaps(sorted: { start: number; end: number }[], at: { start: number; end: number }): boolean {

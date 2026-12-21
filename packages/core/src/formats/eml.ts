@@ -30,6 +30,7 @@ import {
   normCharset,
 } from './msg/charset.ts';
 import { rewriteHtml, sniffHtmlCharset } from './html.ts';
+import { blankRaster } from './imagemeta.ts';
 import {
   type HeaderField,
   binaryRaw,
@@ -97,6 +98,14 @@ interface PartInfo {
   typeName?: string;
 }
 
+// spellings some mailers write: "8-bit", "quoted printable"
+const CTE_ALIAS: Record<string, string> = { '7-bit': '7bit', '8-bit': '8bit', quotedprintable: 'quoted-printable', 'base-64': 'base64' };
+
+function cteName(v: string): string {
+  const c = v.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+  return CTE_ALIAS[c] ?? c;
+}
+
 function partInfo(fields: readonly HeaderField[], defaultType: string): PartInfo {
   const ctF = findField(fields, 'Content-Type');
   const ct = ctF ? parseStructured(headerValue(ctF)) : undefined;
@@ -107,7 +116,7 @@ function partInfo(fields: readonly HeaderField[], defaultType: string): PartInfo
   if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type)) type = /^multipart\//.test(type) ? type : defaultType;
   const info: PartInfo = {
     type,
-    cte: cteF ? headerValue(cteF).trim().toLowerCase().replace(/[^a-z0-9-]/g, '') : '7bit',
+    cte: cteF ? cteName(headerValue(cteF)) : '7bit',
     disposition: cd?.value ?? '',
   };
   const charset = ct ? paramValue(ct, 'charset') : undefined;
@@ -202,6 +211,9 @@ interface Walk {
 }
 
 const IMAGE_NOT_CHECKED = 'image-not-checked';
+/** A PNG, JPEG or GIF written into HTML as a data: link. */
+const INLINE_RASTER = /data:image\/(png|jpe?g|gif);base64,[A-Za-z0-9+/=\r\n]*/gi;
+const BLANK_INLINE: Record<string, string> = Object.fromEntries((['png', 'jpg', 'jpeg', 'gif'] as const).map((t) => [t, encodeBase64(blankRaster(t)!, 0, '')]));
 
 function issue(w: Walk, level: FileIssue['level'], code: string, message: string, part?: string) {
   const i: FileIssue = { level, code, message };
@@ -340,9 +352,11 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
 
   if (type.startsWith('multipart/')) {
     const mp = info.boundary ? splitMultipart(ent.body, info.boundary) : null;
-    if (!mp || !mp.closed) {
-      // Never pass undecoded MIME through the plain text handler.
-      throw new SkipFileError('corrupt', 'Missing or incomplete mail boundary');
+    // A missing close delimiter ends the last part at the end of the mail, as mail programs read it.
+    // Never pass undecoded MIME through the plain text handler. A multipart with no body at all (the returned
+    // headers in a bounce) has nothing in it.
+    if (!mp || !mp.parts.length) {
+      if (ent.body.trim()) throw new SkipFileError('corrupt', 'Missing or incomplete mail boundary');
     } else if (type === 'multipart/signed') {
       return unwrapSigned(ent, fields, mp, loc, w, depth);
     } else {
@@ -386,7 +400,14 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
   } else if (type === 'message/rfc822' || type === 'message/global') {
     const bytes = decodeCte(ent.body, info.cte);
     const inner = bytesToBinary(bytes);
-    const r = await processEntity(inner, `${loc}msg/`, w, depth + 1);
+    let r: string | null;
+    try {
+      r = await processEntity(inner, `${loc}msg/`, w, depth + 1);
+    } catch (e) {
+      // an attached mail that is encrypted or damaged goes, the mail around it stays
+      if (removable && (e instanceof SkipFileError || e instanceof UnsupportedPartError)) return remove();
+      throw e;
+    }
     if (r !== null && write) {
       // a message part may not be quoted-printable or base64 (RFC 2046); 8bit carries the new letters
       const plain = info.cte === '7bit' || info.cte === '';
@@ -412,6 +433,7 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
     } else if (LINE_TYPES.has(type) && !isAttachment) {
       newBody = rewriteTextBody(ent.body, info, `${loc}text`, w, type, setCharset, setCte);
     } else if (type.startsWith('message/') && type !== 'message/delivery-status' && type !== 'message/disposition-notification') {
+      if (removable) return remove();
       issue(w, 'fail', 'unsupported-part', `Unsupported mail part ${type}`, partLabel);
     } else if (type === 'message/delivery-status' || type === 'message/disposition-notification') {
       newBody = rewriteTextBody(ent.body, info, `${loc}text`, w, 'text/plain', setCharset, setCte);
@@ -450,7 +472,8 @@ async function processEntity(raw: string, loc: string, w: Walk, depth: number, d
           }
         }
       } catch (e) {
-        if (!removable || !(e instanceof SkipFileError || e instanceof UnsupportedPartError)) throw e;
+        // An attachment that does not open, or that a reader fails on, is removed: the mail is saved without it.
+        if (!removable) throw e;
         return remove();
       }
       if (result) {
@@ -520,6 +543,8 @@ function rewriteTextBody(
   const write = w.ctx.mode === 'write';
   // charset: declared, else <meta> for HTML, else BOM / UTF-8 sniffing
   let charset = info.charset && isKnownCharset(info.charset) ? info.charset : undefined;
+  // "utf-8" on bytes that are no UTF-8 (a Windows-1252 text sent as UTF-8): read as the final check reads them
+  if (charset === 'utf-8' && !isValidUtf8(bytes)) charset = undefined;
   if (!charset && type === 'text/html') {
     const meta = sniffHtmlCharset(bytesToBinary(bytes.subarray(0, 4096)));
     if (meta && isKnownCharset(meta)) charset = normCharset(meta);
@@ -537,13 +562,20 @@ function rewriteTextBody(
 
   let newText: string | undefined;
   if (type === 'text/html') {
-    if (/data:image\//i.test(text)) issue(w, 'info', IMAGE_NOT_CHECKED, 'Inline images in the email were not checked', loc);
+    let html = text;
+    if (/data:image\//i.test(text)) {
+      // with images removed, a PNG, JPEG or GIF written into the HTML is blanked like an attached one;
+      // any other picture there (SVG, WebP) is reported, and the file left out
+      if (w.ctx.blankImages) html = text.replace(INLINE_RASTER, (_m, sub: string) => `data:image/${sub};base64,${BLANK_INLINE[sub.toLowerCase()]}`);
+      if (!w.ctx.blankImages || /data:image\//i.test(html.replace(INLINE_RASTER, ''))) issue(w, 'info', IMAGE_NOT_CHECKED, 'Inline images in the email were not checked', loc);
+      else issue(w, 'info', 'image-blanked', 'Inline images in the email were replaced with blank images', loc);
+    }
     const cs = charset ?? (bom ? bom.enc : 'utf-8');
-    newText = rewriteHtml(text, {
+    newText = rewriteHtml(html, {
       loc,
       rewrite: w.ctx.rewrite,
       canEncode: (ch) => encodeCharset(ch, cs) !== null,
-    });
+    }) ?? (html === text ? undefined : html);
   } else {
     const blocks = type === 'text/calendar' ? unfoldedLines(text) : plainTextBlocks(text);
     const all: Edit[] = [];
@@ -567,6 +599,8 @@ function rewriteTextBody(
     }
   } else if (bom) {
     out = encodeString(newText, bom.enc, bom.on);
+    // "unknown-8bit", "x-unknown": the part is written in what it was read as, and says so
+    if (info.charset && bom.enc !== 'utf-16le' && bom.enc !== 'utf-16be') setCharset(bom.enc);
     if (bom.enc === 'windows-1252' && new TextDecoder('windows-1252').decode(out) !== newText) {
       out = new TextEncoder().encode(newText);
       setCharset('utf-8');
@@ -589,12 +623,13 @@ function verifyEntity(raw: string, path: string, problems: string[], depth: numb
   const ent = parseEntity(raw);
   const info = partInfo(ent.fields, defaultType);
   if (info.type.startsWith('multipart/')) {
+    if (!ent.body.trim()) return;
     if (!info.boundary) {
       problems.push(`${path || 'message'}: multipart without boundary`);
       return;
     }
     const mp = splitMultipart(ent.body, info.boundary);
-    if (!mp || !mp.closed || mp.parts.length === 0) {
+    if (!mp || mp.parts.length === 0) {
       problems.push(`${path || 'message'}: boundary not found`);
       return;
     }
@@ -607,10 +642,8 @@ function verifyEntity(raw: string, path: string, problems: string[], depth: numb
     verifyEntity(bytesToBinary(decodeCte(ent.body, info.cte)), `${path}msg/`, problems, depth + 1);
     return;
   }
-  if (info.type.startsWith('text/') && info.charset) {
-    if (!isKnownCharset(info.charset)) problems.push(`${path || 'body'}: unknown charset ${info.charset}`);
-    else if (info.charset === 'utf-8' && !isValidUtf8(decodeCte(ent.body, info.cte))) problems.push(`${path || 'body'}: invalid UTF-8`);
-  }
+  // A charset the browser does not know ("unknown-8bit"), or UTF-8 bytes that are none, stay as the mail had
+  // them: a part the masker changes is written in the charset it was read in, and says so (rewriteTextBody).
 }
 
 // ---- handler ------------------------------------------------------------------------------------------------
