@@ -41,6 +41,9 @@ export type SetupProps = {
   progress: Progress;
   previous?: Key;
   setPrevious: (k?: Key) => void;
+  /** The latest recovery key, kept in this browser. */
+  kept?: Key;
+  onForget: () => void;
   error: ReactNode;
   onFiles: (f: Promise<InputFile[]>) => void;
   onClear: () => void;
@@ -69,6 +72,7 @@ export function Setup(p: SetupProps) {
               {pasting ? 'Select files' : 'Paste text'}
             </button>
           </nav>
+          {p.kept && <Continue line {...p} kept={p.kept} />}
           <Explain onHow={() => p.ui.dispatch({ type: 'how' })} />
           <Benefits />
           <Maker />
@@ -76,6 +80,7 @@ export function Setup(p: SetupProps) {
       ) : (
         <>
           <ModelCard {...p} onDetails={() => setDetails(true)} />
+          {p.kept && <Continue {...p} kept={p.kept} />}
           <Remove {...p} />
           <Replace {...p} />
           <Options {...p} output={output} setOutput={setOutput} />
@@ -83,6 +88,43 @@ export function Setup(p: SetupProps) {
           {details && <ModelDetails {...p} onClose={() => setDetails(false)} />}
         </>
       )}
+    </div>
+  );
+}
+
+/** The key of the last batch, kept in this browser: continue on it, so the same people get the same replacements.
+ * One quiet line under the drop zone on the home page; a box of its own in the set up. */
+function Continue({ kept, previous, setPrevious, onForget, line }: SetupProps & { kept: Key; line?: boolean }) {
+  const on = previous?.bytes === kept.bytes;
+  const saved = new Date(kept.created!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (line)
+    return (
+      <p className="meta continue-line">
+        {on ? 'Replacements stay the same as last time.' : 'Keep replacements the same as last time:'}{' '}
+        <button className="link sm" onClick={() => setPrevious(on ? undefined : kept)}>
+          {on ? 'Don’t use key' : `Use key from ${saved}`}
+        </button>
+        {' · '}
+        <button className="link sm" onClick={onForget}>
+          Remove
+        </button>
+      </p>
+    );
+  return (
+    <div className="card continue">
+      <Pict name={on ? 'ready' : 'key'} tint={on ? 2 : 4} />
+      <div className="grow">
+        <strong>{on ? 'Replacements stay the same as last time' : 'Keep replacements the same as last time'}</strong>
+        <span className="meta block">
+          Uses your recovery key from {saved}, kept in this browser.{' '}
+          <button className="link sm" onClick={onForget}>
+            Remove from browser
+          </button>
+        </span>
+      </div>
+      <button className={on ? 'btn sm' : 'btn pri sm'} onClick={() => setPrevious(on ? undefined : kept)}>
+        {on ? 'Don’t use key' : 'Use key'}
+      </button>
     </div>
   );
 }
@@ -347,7 +389,7 @@ function Options({ ui, files, ruled, settings, setSettings, previous, setPreviou
         </Switch>
         <Switch label="Remove embedded images" hint="Blank PNG, JPEG and GIF images in Office documents, email attachments and ZIP files. Exclude files with other detected pictures, including PDFs with images. Turn off to keep unchecked images." checked={settings.dropPictures} onChange={(on) => set({ dropPictures: on })} />
         <Switch label="Save flagged files too" hint={FLAGGED_HINT} checked={settings.saveFlagged} onChange={(on) => set({ saveFlagged: on })} />
-        <Switch label="Reuse previous recovery key" hint="Load an earlier .antasar key to keep replacements consistent across runs." checked={reuse} onChange={(on) => (setReuse(on), on || setPrevious(undefined))}>
+        <Switch label="Reuse previous recovery key" hint="Load an earlier .antasar key to keep replacements consistent across runs." checked={reuse || !!previous} onChange={(on) => (setReuse(on), on || setPrevious(undefined))}>
           <KeySlot ui={ui} value={previous} onChange={setPrevious} empty="The .antasar file from an earlier run" />
         </Switch>
         {canPickFolder && (

@@ -108,7 +108,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
           <Switch label="Add missed names" hint="Mask additional terms across all files." checked={more} onChange={setMore}>
             <AddName where="these files" onAdd={p.onAdd} />
           </Switch>
-          <Switch label="Create recovery key" hint="A separate .antasar file that puts the real names back into AI responses later. Anyone with it can read them." checked={keep} onChange={p.setKeep} />
+          <Switch label="Create recovery key" hint="A separate .antasar file that puts the real names back into AI responses later. Anyone with it can read them. A copy stays in this browser, so your next batch gets the same replacements." checked={keep} onChange={p.setKeep} />
           <Switch label="Save flagged files too" hint={FLAGGED_HINT} checked={saveFlagged} onChange={(on) => choose({ saveFlagged: on })} />
         </div>
       </section>

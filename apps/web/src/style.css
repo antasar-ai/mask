@@ -2125,6 +2125,10 @@ label.node {
 .card > .grow {
   min-width: 0;
 }
+.continue-line {
+  margin-top: 4px;
+  text-align: center;
+}
 .card strong,
 .steps strong {
   font-weight: 500;

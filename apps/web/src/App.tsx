@@ -4,7 +4,8 @@ import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from
 import { flushSync } from 'react-dom';
 import type { Entry, FileResult } from '@antasar/mask-core';
 import { toWrite } from '@antasar/mask-core/outcome';
-import { Done, type Saved } from './finish.tsx';
+import { Done, keyName, type Saved } from './finish.tsx';
+import { forgetKey, recallKey, rememberKey } from './keystore.ts';
 import { How } from './how.tsx';
 import { next, TRANSITIONS, type Flow, type FlowEvent } from './flow.ts';
 import { warmOffline } from './offline.ts';
@@ -100,6 +101,9 @@ export function App() {
   const files = useMemo(() => (unpicked.size || ruled.size ? all.filter((f) => !unpicked.has(f.path) && !ruled.has(f.path)) : all), [all, unpicked, ruled]);
   const free = useFreeSpace();
   const [previous, setPrevious] = useState<Key>();
+  /** The latest recovery key, kept in this browser: the next batch can continue on it. */
+  const [kept, setKept] = useState<Key>();
+  useEffect(() => void recallKey().then((k) => k && setKept({ name: k.name, bytes: k.bytes, state: 'ok', created: new Date(k.saved).toISOString() })), []);
   const [probe, setProbe] = useState<Probe | null>(null);
   const [progress, setProgress] = useState<Progress>({});
   const [scan, setScan] = useState<Scan | null>(null);
@@ -428,6 +432,10 @@ export function App() {
         download(await (await root.getFileHandle(r.zipFile)).getFile(), name);
       } else if (r.zip) download(r.zip, name);
       const a = Object.values(completed?.answers ?? {});
+      // the key stays in this browser too: the next batch continues on it without the file being looked for
+      const key = r.summary.written && r.restore ? { name: keyName(), bytes: r.restore, saved: Date.now() } : undefined;
+      const keptNow = !!key && (await rememberKey(key));
+      if (key && keptNow) setKept({ name: key.name, bytes: key.bytes, state: 'ok', created: new Date(key.saved).toISOString() });
       setSaved({
         summary: r.summary,
         files: r.files,
@@ -435,6 +443,7 @@ export function App() {
         zip: !d,
         restore: r.summary.written ? r.restore : undefined,
         keySaved: false,
+        kept: keptNow,
         // a file the scan flagged is masked and checked again on saving: it counts as planned
         planned: files.length - (completed?.skipped.filter((f) => !toWrite(f)).length ?? 0) - leaveOut.current.length,
         run: { settings, model: !!completed?.usedModel, device: completed?.device, answers: { mask: a.filter((x) => x === 'mask').length, keep: a.filter((x) => x === 'keep').length, added: completed?.added ?? 0 } },
@@ -469,6 +478,15 @@ export function App() {
     dest.current = undefined;
     dispatch({ type: 'retry' });
     void write();
+  };
+
+  /** Removes the recovery key this browser kept; a downloaded file is the user's own. */
+  const forget = () => {
+    if (previous && previous.bytes === kept?.bytes) setPrevious(undefined);
+    setKept(undefined);
+    setSaved((s) => s && { ...s, kept: false });
+    // said once it is gone: a reload right after must not find it
+    void forgetKey().then(() => showToast('Recovery key removed from this browser'));
   };
 
   /** Start over: everything back to the first screen, settings kept; Undo for a few seconds brings it back. */
@@ -508,15 +526,15 @@ export function App() {
   // ---- screens -------------------------------------------------------------------------------------------------
   const error = flow.error ? <Problem message={flow.error} onClose={() => dispatch({ type: 'dismiss' })} /> : null;
   let screen: ReactNode = null;
-  const setup = (home: boolean, error: ReactNode) => <Setup ui={ui} home={home} files={all} unpicked={unpicked} ruled={ruled} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} model={model} progress={progress} previous={previous} setPrevious={setPrevious} error={error} onFiles={choose} onClear={clear} onModel={fetchModel} onRemoveModel={() => void removeModel()} onScan={(output) => (dispatch({ type: 'scan' }), void startScan(output))} />;
+  const setup = (home: boolean, error: ReactNode) => <Setup ui={ui} home={home} files={all} unpicked={unpicked} ruled={ruled} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} model={model} progress={progress} previous={previous} setPrevious={setPrevious} kept={kept} onForget={forget} error={error} onFiles={choose} onClear={clear} onModel={fetchModel} onRemoveModel={() => void removeModel()} onScan={(output) => (dispatch({ type: 'scan' }), void startScan(output))} />;
   if (step === 'home' || step === 'setup') screen = setup(step === 'home', error);
   // the set up the scan started from stays behind the message
   else if (step === 'scan' && flow.error?.startsWith(NO_AI)) screen = <NoAi error={flow.error.slice(NO_AI.length)} behind={setup(false, null)} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
   else if (step === 'scan') screen = <Scanning autoSave={!!dest.current} files={files.length} progress={progress} model={useModel} device={device} cached={!!device && !!probe?.[device].cached} error={flow.error} awake={awake} onAwake={setAwake} pause={run?.state} onPause={togglePause} onCancel={cancel} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
   else if (step === 'review' && scan) screen = <Review ui={ui} files={files} scan={scan} settings={settings} keep={keep} setKeep={setKeep} choice={choice} setChoice={setChoice} error={error} onDecide={decide} onAdd={addNames} onNames={showNames} onSave={save} />;
   else if (step === 'saving') screen = <Saving files={files.length} progress={progress} error={flow.error} folder={!!dest.current} zipOk={!scan || zipFits(copySize(files, scan.skipped), free)} awake={awake} onAwake={setAwake} pause={run?.state} onPause={togglePause} onCancel={cancel} onRetry={() => (dispatch({ type: 'retry' }), void write())} onBack={() => dispatch({ type: 'back' })} onZip={zipInstead} />;
-  else if (step === 'done' && saved) screen = <Done ui={ui} saved={saved} pictures={scan?.pictures ?? new Set()} error={error} storedModel={storedModel} onRemoveModel={() => void removeModel(false)} onKeySaved={() => setSaved({ ...saved, keySaved: true })} onAgain={() => startOver()} />;
-  else if (step === 'restore') screen = <Restore ui={ui} session={!!scan || !!saved} error={error} />;
+  else if (step === 'done' && saved) screen = <Done ui={ui} saved={saved} pictures={scan?.pictures ?? new Set()} error={error} storedModel={storedModel} onRemoveModel={() => void removeModel(false)} onKeySaved={() => setSaved({ ...saved, keySaved: true })} onForget={forget} onAgain={() => startOver()} />;
+  else if (step === 'restore') screen = <Restore ui={ui} session={!!scan || !!saved} kept={kept} error={error} />;
   else if (step === 'how') screen = <How ui={ui} />;
 
   const busy = step === 'scan' || step === 'saving';

@@ -20,6 +20,7 @@ import {
   type NerModel,
   type LexiconFiles,
   type RestoreData,
+  type RestoreFile,
 } from '@antasar/mask-core';
 import { loadHandlers } from './handlers.ts';
 import { modelFiles, type ModelDtype } from '@antasar/mask-model/files';
@@ -275,9 +276,14 @@ const jobFile = (f: InputFile): JobFile => ({ path: f.path, size: f.file.size, r
 /** Opens a key file. Anything that is not one throws 'Not a restore file', the words explain() knows. */
 const readKey = (k: KeyInput): RestoreData => readRestoreFile(new Uint8Array(k.bytes));
 
+/** The files the earlier key lists: they stay listed in the key of the follow-up job. */
+let earlierFiles: RestoreFile[] = [];
+
 function previousJob(k?: KeyInput) {
+  earlierFiles = [];
   if (!k) return {};
   const data = readKey(k);
+  earlierFiles = data.files ?? [];
   return { previous: data.entries, previousSeed: data.seed };
 }
 
@@ -588,7 +594,13 @@ async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: st
       const input = f.status === 'written' ? inputs.get(f.path) : undefined;
       return input ? [{ path: f.outPath ?? f.path, original: f.path, modified: input.file.lastModified }] : [];
     }));
-    const restoreBytes = restore ? writeRestoreFile({ ...j.restoreData(), files: files() }).slice().buffer : undefined;
+    // with the files of the earlier batches, when this job continues a key: one key lists every copy
+    const allFiles = () => {
+      const now = files();
+      const have = new Set(now.map((f) => f.path));
+      return [...now, ...earlierFiles.filter((f) => !have.has(f.path))].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    };
+    const restoreBytes = restore ? writeRestoreFile({ ...j.restoreData(), files: allFiles() }).slice().buffer : undefined;
     // a stop that came while the last file was saved still means nothing is saved
     await check();
     if (zip && sink) {

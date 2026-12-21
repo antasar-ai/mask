@@ -8,6 +8,7 @@ import { Pictures } from './review.tsx';
 import { download, en, explain, formatNotes, Icon, LeftOut, mb, Note, Paths, Pict, plural, REASON, today } from './parts.tsx';
 import type { Device, Summary } from './protocol.ts';
 import { GROUPS, marks, prompt, words, type Settings } from './settings.ts';
+import { KEEP_DAYS } from './keystore.ts';
 
 declare const __VERSION__: string;
 
@@ -18,6 +19,8 @@ export type Saved = {
   zip: boolean;
   restore?: ArrayBuffer;
   keySaved: boolean;
+  /** Whether this browser kept the key for the next batch. */
+  kept: boolean;
   /** Files the save step said would go into the copy; a file can still fail the check after writing. */
   planned: number;
   /** What the list of changes states about the run: settings and answers, no names. */
@@ -26,13 +29,13 @@ export type Saved = {
 
 const isFlagged = (f: FileResult) => f.status === 'written' && f.issues.some((i) => i.code === SAVED_FLAGGED);
 
-const keyName = () => `recovery-key-${today()}.antasar`;
+export const keyName = () => `recovery-key-${today()}.antasar`;
 
 /**
  * The masked copy saved: where it is, the recovery key, next steps, what was left out, and the report. Last, quietly:
  * the AI model stays in the browser for next time, and can be removed here when there is no next time.
  */
-export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, onKeySaved, onAgain }: { ui: Ui; saved: Saved; pictures: Set<string>; error: ReactNode; storedModel: number; onRemoveModel: () => void; onKeySaved: () => void; onAgain: () => void }) {
+export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, onKeySaved, onForget, onAgain }: { ui: Ui; saved: Saved; pictures: Set<string>; error: ReactNode; storedModel: number; onRemoveModel: () => void; onKeySaved: () => void; onForget: () => void; onAgain: () => void }) {
   const written = saved.files.filter((f) => f.status === 'written');
   const skipped = saved.files.filter((f) => f.status === 'skipped');
   const refused = saved.planned - written.length;
@@ -118,6 +121,14 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
           <div className="grow">
             <strong>{saved.keySaved ? 'Recovery key downloaded' : 'Recovery key'}</strong>
             <span className="meta block">Puts the real names back later. Anyone with it can read them, so keep it apart from the copy.</span>
+            {saved.kept && (
+              <span className="meta block">
+                Kept in this browser for {KEEP_DAYS} days, so your next batch gets the same replacements.{' '}
+                <button className="link sm" onClick={onForget}>
+                  Remove from browser
+                </button>
+              </span>
+            )}
           </div>
           <button className={saved.keySaved ? 'btn sm' : 'btn pri sm'} onClick={saveKey}>
             {!saved.keySaved && <Icon name="download" size={14} />}

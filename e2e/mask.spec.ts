@@ -276,6 +276,25 @@ test('a cancelled save leaves nothing behind; saving again gives one ZIP, which 
   await page.getByRole('button', { name: 'Mask another folder' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Start over' }).click();
   await expect.poll(zips).toBe(0);
+
+  // the key stayed in this browser: the next batch is offered to continue on it, also after a reload
+  await page.reload();
+  // a quiet line under the drop zone on the home page
+  await expect(page.getByText('Keep replacements the same as last time:')).toBeVisible();
+  await page.getByRole('button', { name: /^Use key from / }).click();
+  await expect(page.getByText('Replacements stay the same as last time.')).toBeVisible();
+  // a box of its own in the set up, below the AI model
+  await page.getByRole('button', { name: 'Select later' }).click();
+  await expect(page.getByText('Replacements stay the same as last time', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Don’t use key' }).click();
+  await expect(page.getByText('Keep replacements the same as last time', { exact: true })).toBeVisible();
+  // and it goes when asked to
+  await page.getByRole('button', { name: 'Remove from browser' }).click();
+  await expect(page.getByText('Recovery key removed from this browser')).toBeVisible();
+  await expect(page.getByText('Keep replacements the same as last time', { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByText('Keep replacements the same as last time:')).toHaveCount(0);
 });
 
 test('on a phone the list of replacements fits the screen, and every name shows its replacement', async ({ page }) => {

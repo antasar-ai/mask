@@ -46,8 +46,12 @@ export function KeySlot({ ui, value, onChange, empty }: { ui: Ui; value?: Key; o
   );
 }
 
-export function Restore({ ui, session, error }: { ui: Ui; session: boolean; error: ReactNode }) {
-  const [key, setKey] = useState<Key>();
+export function Restore({ ui, session, kept, error }: { ui: Ui; session: boolean; kept?: Key; error: ReactNode }) {
+  // the key this browser kept is chosen already; in the tab that masked the files, that tab's key is
+  const [key, setKey] = useState<Key | undefined>(session ? undefined : kept);
+  useEffect(() => {
+    if (!session && kept) setKey((k) => k ?? kept);
+  }, [kept]);
   const [text, setText] = useState('');
   const [out, setOut] = useState<{ text: string; edits: Edit[] } | null>(null);
   const [busy, setBusy] = useState<'' | 'text' | 'file'>('');

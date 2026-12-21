@@ -479,7 +479,12 @@ export class MaskJob {
   }
 
   restoreData(): RestoreData {
-    return { format: 'antasar-restore', version: 2, created: new Date().toISOString(), seed: this.seed, style: this.options.style, entries: this.getMasker().restoreEntries() };
+    const entries = this.getMasker().restoreEntries();
+    // A follow-up job's key covers the earlier batches too: names this folder does not mention stay in it. What this
+    // job decided wins: an earlier entry for the same original, or one whose stand-in means someone else now, is dropped.
+    const now = new Set(entries.flatMap((e) => [`${e.type}:${nameKey(e.original)}`, `=${nameKey(e.substitute)}`]));
+    const earlier = (this.options.previous ?? []).filter((e) => !now.has(`${e.type}:${nameKey(e.original)}`) && !now.has(`=${nameKey(e.substitute)}`));
+    return { format: 'antasar-restore', version: 2, created: new Date().toISOString(), seed: this.seed, style: this.options.style, entries: [...entries, ...earlier] };
   }
 
   /** Everything found, with what it becomes, most mentioned first: the table behind "See all entries". */
