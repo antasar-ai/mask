@@ -5,7 +5,7 @@ import { blankRaster } from './imagemeta.ts';
 import { decodeBytes, extOf } from './encoding.ts';
 import { ENCODED_MAIL } from './text.ts';
 
-const TEXT_HANDLERS = new Set(['text', 'text-fallback', 'csv', 'html', 'xml', 'json', 'ics-vcf']);
+const TEXT_HANDLERS = new Set(['text', 'text-fallback', 'csv', 'html', 'xml', 'bpmn', 'json', 'ics-vcf']);
 
 function textPayload(bytes: Uint8Array, head: Uint8Array) {
   const sample = decodeBytes(head);

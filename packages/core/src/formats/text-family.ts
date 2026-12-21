@@ -10,10 +10,10 @@ import { rtfHandler } from './rtf.ts';
 import { legacyHandler } from './legacy.ts';
 import { textFallbackHandler, textHandler } from './text.ts';
 import { vtextHandler } from './vtext.ts';
-import { xmlFileHandler } from './xmlfile.ts';
+import { bpmnHandler, xmlFileHandler } from './xmlfile.ts';
 import { zipHandler } from './zip.ts';
 
-export const textFamilyHandlers: FormatHandler[] = [rtfHandler, legacyHandler, zipHandler, csvHandler, jsonHandler, htmlHandler, vtextHandler, xmlFileHandler, textHandler];
+export const textFamilyHandlers: FormatHandler[] = [rtfHandler, legacyHandler, zipHandler, csvHandler, jsonHandler, htmlHandler, vtextHandler, bpmnHandler, xmlFileHandler, textHandler];
 
 export { textFallbackHandler };
-export { rtfHandler, csvHandler, htmlHandler, jsonHandler, legacyHandler, textHandler, vtextHandler, xmlFileHandler, zipHandler };
+export { rtfHandler, csvHandler, htmlHandler, jsonHandler, legacyHandler, textHandler, vtextHandler, bpmnHandler, xmlFileHandler, zipHandler };

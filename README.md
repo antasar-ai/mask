@@ -60,6 +60,7 @@ You can also [run it yourself](#run-locally) and host the static build on your o
 - Office: Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`)
 - Email: Outlook (`.msg`) and `.eml`. Transport headers are dropped, supported attachments (including text PDFs) are masked, and removed attachments are listed in the results.
 - PDF: text, metadata, bookmarks, forms and attachments (via PDFium and pdf-lib)
+- Process models: BPMN, DMN and CMMN (`.bpmn`, `.dmn`, `.cmmn`, or saved as `.xml`). Labels, documentation, assignees and scripts are masked; element IDs that contain names are renamed the same way everywhere, and the file is only written if every reference still resolves, so it still opens in Camunda, Signavio or bpmn.io.
 - Data and text: simple RTF, CSV, TSV, JSON, JSONL, NDJSON (including Jira and Azure DevOps exports), XML, HTML, Markdown, plain text, ICS, VCF and ZIP
 
 Standalone images, audio, video, scanned PDFs, encrypted files, unsupported macros, older binary Office formats, RTF with embedded objects and recovery keys are skipped. System files are ignored. HTML or XML exports with `.doc` or `.xls` extensions are read when recognized.
