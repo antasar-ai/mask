@@ -540,7 +540,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 }
 
 /** A question before a step that loses work: the safe answer is the default. */
-export function Confirm({ title, text, yes, no, onYes, onClose }: { title: string; text: string; yes: string; no: string; onYes: () => void; onClose: () => void }) {
+export function Confirm({ title, text, yes, no, onYes, onNo, onClose }: { title: string; text: string; yes: string; no: string; onYes: () => void; onNo?: () => void; onClose: () => void }) {
   return (
     <Modal title={title} onClose={onClose}>
       <p className="meta">{text}</p>
@@ -548,7 +548,7 @@ export function Confirm({ title, text, yes, no, onYes, onClose }: { title: strin
         <button className="btn" onClick={onYes}>
           {yes}
         </button>
-        <button className="btn pri" autoFocus onClick={onClose}>
+        <button className="btn pri" autoFocus onClick={onNo ?? onClose}>
           {no}
         </button>
       </div>

@@ -123,9 +123,9 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
             <span className="meta block">Puts the real names back later. Anyone with it can read them, so keep it apart from the copy.</span>
             {saved.kept && (
               <span className="meta block">
-                Kept in this browser for {KEEP_DAYS} days, so your next batch gets the same replacements.{' '}
+                Your next batch keeps these replacements. Stored on this device for {KEEP_DAYS} days.{' '}
                 <button className="link sm" onClick={onForget}>
-                  Remove from browser
+                  Forget
                 </button>
               </span>
             )}
