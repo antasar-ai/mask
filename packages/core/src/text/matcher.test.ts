@@ -88,16 +88,17 @@ function rng(seed: number) {
 
 describe('fold', () => {
   it('matches the reference on every BMP unit alone and between letters', () => {
+    // one expect for all: 400,000 of them take most of a minute
+    const wrong: string[] = [];
     for (let c = 0; c < 0x10000; c++) {
       const ch = String.fromCharCode(c);
       for (const t of [ch, `A${ch}b`]) {
         const a = fold(t);
         const b = referenceFold(t);
-        expect(a.text).toBe(b.text);
-        expect([...a.from]).toEqual(b.from);
-        expect([...a.to]).toEqual(b.to);
+        if (a.text !== b.text || a.from.join() !== b.from.join() || a.to.join() !== b.to.join()) wrong.push(`U+${c.toString(16)} in ${JSON.stringify(t)}`);
       }
     }
+    expect(wrong).toEqual([]);
   });
 
   it('matches the reference on random mixed text', () => {

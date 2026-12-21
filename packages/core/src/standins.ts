@@ -46,8 +46,14 @@ export class Draw {
     // never hand out a word that occurs as a name or company in this job
     for (const m of [reg.first, reg.last]) for (const k of m.keys()) this.used.add(k);
     for (const o of reg.orgs.values()) for (const d of o.distinctive) this.used.add(nameKey(d));
+    // nor one the user keeps: the copy shows it as it is, and restoring would take it for the stand-in
+    for (const k of reg.kept) this.used.add(k);
     this.realNow = new Set(this.used);
-    for (const e of previous) this.prev.set(`${e.type}:${nameKey(e.original)}`, e.substitute);
+    // the first entry wins: after it, a key can list stand-ins the same name had in older copies
+    for (const e of previous) {
+      const k = `${e.type}:${nameKey(e.original)}`;
+      if (!this.prev.has(k)) this.prev.set(k, e.substitute);
+    }
     // van der Berg is stored whole; this job's token is Berg
     for (const e of previous) {
       if (e.type !== 'last' || e.original.split(/\s+/).length < 2) continue;

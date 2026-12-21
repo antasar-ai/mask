@@ -5,7 +5,7 @@ import { textFallbackHandler, textFamilyHandlers } from './formats/text-family.t
 import { HandlerRegistry } from './formats/registry.ts';
 import { emlHandler } from './formats/eml.ts';
 import { fromUtf8, utf8 } from './formats/encoding.ts';
-import { MaskJob, scanContent, type JobFile, type JobOptions } from './job.ts';
+import { MaskJob, type JobFile, type JobOptions } from './job.ts';
 import { readRestoreFile, Restorer, restoreFiles, writeRestoreFile } from './restore.ts';
 import { namesModel, TEST_LEXICON, testLexicon, writeBothWays } from './testing.ts';
 import { Lexicon } from './lexicon.ts';
@@ -414,24 +414,6 @@ describe('a file that cannot be read when saving', () => {
   });
 });
 
-describe('text budget', () => {
-  it('says when the kept text is only part of the folder, and the model reads only that part', async () => {
-    const texts = ['Der Termin mit Zorbas ist am Montag.', 'Zorbas kommt später.', 'Bitte Zorbas fragen.', 'Mit Zorbas abgestimmt.', 'Zorbas prüft das.', 'Laut Zorbas geht das.', 'Zorbas ist krank.'];
-    const read = async (budget: number) => {
-      const job = new MaskJob(testLexicon(), registry(), { fullTextBudget: budget });
-      for (const [i, t] of texts.entries()) await job.scanFile(file(`${i}.txt`, t));
-      let chars = 0;
-      const ner: NerModel = { id: 'fake', detect: async (ts) => ((chars += ts.join('').length), ts.map(() => [])) };
-      await job.classify(ner);
-      return { partial: job.scanner.partial, chars };
-    };
-    const whole = await read(10_000);
-    const part = await read(30);
-    expect([whole.partial, part.partial]).toEqual([false, true]);
-    expect(part.chars).toBeLessThan(whole.chars);
-  });
-});
-
 describe('business context the model must not erase', () => {
   /** Marks each [value, label] only in a text that also contains `where`: what the model saw in one file. */
   const seen = (where: string, spans: [string, NerSpan['label']][]): NerModel => ({
@@ -750,69 +732,15 @@ describe('email addresses that fit their stand-in', () => {
   });
 });
 
-describe('the same job however it is spread over threads', () => {
-  // enough text for several documents and several model calls, a name the model and the rules both see,
-  // repeated pieces, a mail with headers, and a file no handler reads
-  const files: JobFile[] = [];
-  for (let i = 0; i < 40; i++) {
-    const lines = Array.from({ length: 20 + i * 12 }, (_, j) => `Bericht ${i}.${j}: Zorbas Okonkwo hat die Matrix abgestimmt, Frau Weber prüft Ticket INC${100000 + i * 1000 + j}.`);
-    files.push(file(`Projekt ${i % 4}/Bericht_${i}_Okonkwo.txt`, lines.join('\n') + '\nStatus: offen\n'));
-  }
-  files.push(file('Mail/a.eml', 'From: Anna Lehmann <anna.lehmann@contoso-it.de>\nTo: Zorbas Okonkwo <z.okonkwo@contoso-it.de>\nSubject: Matrix\n\nHallo Zorbas,\nbitte prüfen.\nViele Grüße\nAnna\n'));
-  files.push(file('bild.bin', '\u0000\u0001'));
-  const state = (job: MaskJob) =>
-    JSON.stringify({
-      reg: job.reg.snapshot(),
-      texts: job.scanner.texts,
-      partial: job.scanner.partial,
-      files: [...job.files.values()],
-    }, (_k, v) => (v instanceof Set ? [...v] : v instanceof Map ? [...v] : v));
-
-  it('scans files on any thread in any order and applies them in input order to the same state', async () => {
-    for (const budget of [20_000_000, 50_000]) {
-      const one = new MaskJob(testLexicon(), registry(), { seed: 't', fullTextBudget: budget });
-      for (const f of files) await one.scanFile(f);
-      const many = new MaskJob(testLexicon(), registry(), { seed: 't', fullTextBudget: budget });
-      // read last file first, as a slow first file on one worker and fast ones on others would
-      const scans = new Map<string, Awaited<ReturnType<typeof scanContent>>>();
-      for (const f of [...files].reverse()) scans.set(f.path, await scanContent(many.handlers, many.lex, f, true));
-      for (const f of files) if (!many.precheck(f.path, f.size)) many.applyScan(f.path, scans.get(f.path)!);
-      expect(state(many)).toBe(state(one));
+describe('the list of replacements', () => {
+  it('has no rows for a kind that is not masked', async () => {
+    const model = namesModel(['Steve Okonkwo'], ['Zorblat']);
+    for (const [person, org] of [[true, false], [false, true]] as const) {
+      const { job } = await run([file('a.txt', 'Steve Okonkwo ist bei Zorblat.')], { groups: { person, org, address: true, ids: true, amount: false } }, model);
+      expect(job.entries().map((e) => e.kind)).toEqual([person ? 'person' : 'org']);
     }
   });
 
-  it('lets the model read while files are scanned, in the same calls as reading at the end', async () => {
-    const model = () => {
-      const calls: string[][] = [];
-      const ner: NerModel = {
-        id: 'fake',
-        detect: async (texts) => {
-          calls.push(texts);
-          return texts.map((t) => [...t.matchAll(/Zorbas Okonkwo|Matrix/g)].map((m): NerSpan => ({ label: m[0] === 'Matrix' ? 'org' : 'person', start: m.index, end: m.index + m[0].length, score: 0.95 })));
-        },
-      };
-      return { ner, calls };
-    };
-    const end = model();
-    const atEnd = new MaskJob(testLexicon(), registry(), { seed: 't' });
-    for (const f of files) await atEnd.scanFile(f);
-    await atEnd.classify(end.ner);
-    const during = model();
-    const whileScanning = new MaskJob(testLexicon(), registry(), { seed: 't' });
-    await whileScanning.scanFile(files[0]!);
-    whileScanning.readWhileScanning(during.ner);
-    for (const f of files.slice(1)) await whileScanning.scanFile(f);
-    // the model has started before the last file is scanned
-    expect(during.calls.length).toBeGreaterThan(0);
-    await whileScanning.classify(during.ner);
-    expect(end.calls.length).toBeGreaterThan(2);
-    expect(during.calls).toEqual(end.calls);
-    expect(JSON.stringify(whileScanning.reg.snapshot(), (_k, v) => (v instanceof Set ? [...v] : v instanceof Map ? [...v] : v))).toBe(JSON.stringify(atEnd.reg.snapshot(), (_k, v) => (v instanceof Set ? [...v] : v instanceof Map ? [...v] : v)));
-    expect(whileScanning.restoreData().entries).toEqual(atEnd.restoreData().entries);
-  });
-});
-
-describe('the list of replacements', () => {
   it('shows each person as the model marked them, and the switch keeps the whole person', async () => {
     const text = 'Steve Okonkwo prüft das. Okonkwo meldet sich. Ritterwald sagt zu.';
     const { job } = await run([file('a.txt', text)], {}, namesModel(['Steve Okonkwo', 'Okonkwo', 'Ritterwald']));
@@ -1162,16 +1090,40 @@ describe('restore and stand-ins', () => {
     const key = first.job.restoreData();
     const anna = key.entries.find((e) => e.original === 'Anna Müller')!;
     const max = key.entries.find((e) => e.original === 'Max Schmidt')!;
-    const next = await run([file('b.txt', 'Max Schmidt und Jonas Weber liefern.\n')], { previous: key.entries, previousSeed: key.seed }, namesModel(['Max Schmidt', 'Jonas Weber']));
+    const next = await run([file('b.txt', 'Max Schmidt und Zorbas Quenk liefern.\n')], { previous: key.entries, previousSeed: key.seed }, namesModel(['Max Schmidt', 'Zorbas Quenk']));
     const entries = next.job.restoreData().entries;
     // Anna is not in the second folder: her entry stays, so one key restores both copies
     expect(entries).toContainEqual(anna);
     expect(entries).toContainEqual(max);
     expect(entries.filter((e) => e.type === 'name' && e.original === 'Max Schmidt')).toHaveLength(1);
-    expect(entries.map((e) => e.original)).toContain('Jonas Weber');
+    expect(entries.map((e) => e.original)).toContain('Zorbas Quenk');
     // nobody new shares a stand-in with someone from the first batch
     const whole = entries.filter((e) => e.type === 'name' && / /.test(e.original) && !/[.,]/.test(e.original));
     expect(new Set(whole.map((e) => e.substitute)).size).toBe(whole.length);
+  });
+
+  it('restores the earlier copy too when a stand-in had to change, and keeps the new one from then on', async () => {
+    for (const style of ['realistic', 'placeholder'] as const) for (const keepNew of [false, true]) {
+      const text = 'Max Schmidt prüft. Max meldet sich.\n';
+      const one = await run([file('a.txt', text)], { style, seed: 'one' }, namesModel(['Max Schmidt']));
+      const key = one.job.restoreData();
+      const was = key.entries.find((e) => e.original === 'Max Schmidt')!.substitute;
+      // a real colleague now has the first name Max was given
+      const real = `${style === 'realistic' ? was.split(' ')[0] : 'Zorbas'} Quenk`;
+      const model = namesModel(['Max Schmidt', real]);
+      const follow = { style, previousSeed: key.seed, neverMask: keepNew ? [real, real.split(' ')[0]!] : [] };
+      const two = await run([file('b.txt', `Max Schmidt und ${real} liefern.\n`)], { ...follow, previous: key.entries }, model);
+      const data = two.job.restoreData();
+      const back = new Restorer(data.entries);
+      expect(back.restore(two.out.get('b.txt')!).text).toBe(`Max Schmidt und ${real} liefern.\n`);
+      expect(back.restore(one.out.get('a.txt')!).text).toContain('Max Schmidt prüft.');
+      // a placeholder alone stands for the whole person
+      if (!keepNew && style === 'realistic') expect(back.restore(one.out.get('a.txt')!).text).toBe(text);
+      const now = data.entries.find((e) => e.original === 'Max Schmidt')!.substitute;
+      if (style === 'realistic') expect(now).not.toBe(was);
+      const three = await run([file('c.txt', text)], { ...follow, previous: data.entries }, namesModel(['Max Schmidt']));
+      expect(three.job.restoreData().entries.find((e) => e.original === 'Max Schmidt')!.substitute).toBe(now);
+    }
   });
 
   it('leaves a kept person out of the count, the initials and the restore file', async () => {

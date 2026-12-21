@@ -228,7 +228,7 @@ function saveReport(saved: Saved) {
     row('Version', __VERSION__),
     row('Detection', model ? `Local AI model (bardsai EU PII v3, ${device === 'gpu' ? 'fp16, on GPU' : 'int8, on CPU'}) and patterns` : 'Patterns only, without local AI: emails, phone numbers, IBANs, IDs, your own words'),
     row('Masked', groups.join(', ')),
-    row('Replacements', `${st.style === 'realistic' ? 'realistic names' : 'placeholders'}${st.markStandIns ? ', bracketed [[ ]]' : ''}`),
+    row('Replacement style', `${st.style === 'realistic' ? 'realistic names' : 'placeholders'}${st.markStandIns ? ', bracketed [[ ]]' : ''}`),
     row('Custom words masked', `${st.hideOn ? words(st.hide).length : 0} words`),
     row('Words kept unchanged', `${st.keepOn ? words(st.keep).length : 0} words`),
     row('Review decisions', `${a.mask} masked, ${a.keep} kept, ${a.added} added`),

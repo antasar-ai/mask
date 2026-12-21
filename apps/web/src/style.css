@@ -69,7 +69,7 @@
 }
 html {
   -webkit-text-size-adjust: 100%;
-  scroll-padding-top: 80px;
+  scroll-padding: 80px 0;
 }
 body {
   margin: 0;
@@ -146,6 +146,10 @@ button:disabled {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* text-wrap: pretty on .meta would let it wrap again */
+.clip .meta {
   white-space: nowrap;
 }
 .grow {
@@ -273,7 +277,7 @@ main {
   margin-top: -8px;
 }
 .page > .sect,
-.page > .summary {
+.page .summary {
   margin-top: 72px;
 }
 .sect {
@@ -885,9 +889,21 @@ textarea {
 .summary .sect-head > h2 {
   font: 500 17px/24px var(--font-sans);
 }
-.summary > .meta {
-  margin-top: -8px;
-  text-align: center;
+/* the summary and the button that ends the page. The box is no box of its own, so the button's bar sticks to the
+   bottom of the window from the top of the page on: with the defaults, nobody has to scroll to start */
+.ending {
+  display: contents;
+}
+.go {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin-top: -16px;
+  padding: 12px 0 max(12px, env(safe-area-inset-bottom));
+  background: var(--paper);
+}
+.go .btn {
+  width: 100%;
 }
 
 .note {
@@ -992,7 +1008,7 @@ textarea {
   font-size: 13px;
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: 80px; /* above the button that ends the page */
   z-index: 30;
   display: flex;
   align-items: center;
@@ -2174,6 +2190,9 @@ label.node {
 }
 .grid.names {
   max-height: 55vh;
+}
+.grid.names :is(td, .toggle) {
+  vertical-align: middle;
 }
 .tabs {
   display: flex;
