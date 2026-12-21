@@ -12,7 +12,7 @@ import { pairKeys, Register, type Decision, type NameToken, type RegisterSnapsho
 import type { RestoreData } from './restore.ts';
 import { parsePersonName } from './detect/names.ts';
 import { nameKey } from './text/normalize.ts';
-import { SAVED_FLAGGED, toWrite } from './outcome.ts';
+import { COPIED, SAVED_FLAGGED, toCopy, toWrite } from './outcome.ts';
 import { nameLeaks, rawSweep } from './sweep.ts';
 import { SkipFileError, UnsupportedPartError, type Edit, type FileIssue, type MaskGroup, type Rewrite, type Segment } from './types.ts';
 
@@ -353,6 +353,29 @@ export class MaskJob {
     const out = taken.claim(path, this.outPath(path));
     byPath.set(path, out);
     return out;
+  }
+
+  /** Copy files that can't be masked (toCopy) into the copy as they are, so the folder stays complete. */
+  copyUnchanged = false;
+
+  /**
+   * A file that can't be masked, as it is, at its saved path: only when the user chose copyUnchanged. Its name and
+   * folders are masked like every other; its contents are not, and an issue says so. Null when it stays out.
+   */
+  async copyFile(file: JobFile): Promise<{ path: string; bytes: Uint8Array } | null> {
+    const r = this.files.get(file.path);
+    if (!this.copyUnchanged || !toCopy(r)) return null;
+    let bytes: Uint8Array;
+    try {
+      bytes = await file.read();
+    } catch (e) {
+      this.files.set(file.path, { ...r!, reason: 'error', detail: `could not be read again: ${e instanceof Error ? e.message : String(e)}` });
+      return null;
+    }
+    const { reason, detail: _, held: __, ...rest } = r!;
+    const outPath = this.savedPath(file.path);
+    this.files.set(file.path, { ...rest, status: 'written', handler: 'copy', outPath, replacements: 0, issues: [...r!.issues, { level: 'warn', code: COPIED, message: `Copied unchanged (${reason}): not masked.` }] });
+    return { path: outPath, bytes };
   }
 
   /** Writes one file. Returns null when the file is skipped; the reason is in files.get(path). */

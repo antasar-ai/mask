@@ -530,7 +530,7 @@ class Stopped extends Error {
     super('Stopped');
   }
 }
-async function write(run: Run, out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers?: number, leaveOut = new Set<string>(), saveFlagged = false): Promise<FromWorker> {
+async function write(run: Run, out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers?: number, leaveOut = new Set<string>(), saveFlagged = false, copyRest = false): Promise<FromWorker> {
   // one write at a time: Cancel then Save again waits for the stopped write to end
   const before = writing.done;
   const me: typeof writing = { stopped: false, done: before, run };
@@ -539,17 +539,18 @@ async function write(run: Run, out: FileSystemDirectoryHandle | undefined, zipNa
     await run.checkpoint();
     if (me.stopped) throw new Stopped();
   };
-  me.done = before.catch(() => undefined).then(() => writeOnce(out, zipName, restore, writers, leaveOut, saveFlagged, check));
+  me.done = before.catch(() => undefined).then(() => writeOnce(out, zipName, restore, writers, leaveOut, saveFlagged, copyRest, check));
   return me.done as Promise<FromWorker>;
 }
 
-async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers: number | undefined, leaveOut: Set<string>, saveFlagged: boolean, check: Checkpoint): Promise<FromWorker> {
+async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers: number | undefined, leaveOut: Set<string>, saveFlagged: boolean, copyRest: boolean, check: Checkpoint): Promise<FromWorker> {
   const j = job!;
   await check();
   // A cancelled or failed save must not leak earlier totals, held bytes or skipped
   // statuses into a retry with different review decisions or exclusions.
   j.resetWrite(scanned);
   j.saveFlagged = saveFlagged;
+  j.copyUnchanged = copyRest;
   for (const path of leaveOut) {
     const file = scanned.get(path);
     if (file?.status === 'scanned') j.files.set(path, { ...file, status: 'skipped', reason: 'excluded-pictures' });
@@ -585,6 +586,15 @@ async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: st
         progress(i);
         const r = await j.writeFile(jobFile(list[i]!));
         if (r) await save(r, list[i]!.path);
+      }
+    }
+    // files the app can't mask, as they are, when the user wants the folder complete: after the masked ones
+    if (copyRest) {
+      for (const f of inputs.values()) {
+        if (leaveOut.has(f.path)) continue;
+        await check();
+        const r = await j.copyFile(jobFile(f));
+        if (r) await save(r, f.path);
       }
     }
     post({ type: 'progress', phase: 'write', done: list.length, total: list.length });
@@ -842,7 +852,7 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
       return { reply: { type: 'preview', path: m.path, ...(await job.preview(jobFile(f))) } };
     }
     case 'write': {
-      const reply = await write(runs.get(m.id!)!, m.out, m.zip, m.restore, m.writers, new Set(m.leaveOut), !!m.saveFlagged);
+      const reply = await write(runs.get(m.id!)!, m.out, m.zip, m.restore, m.writers, new Set(m.leaveOut), !!m.saveFlagged, !!m.copyRest);
       return { reply, transfer: reply.type === 'written' && reply.restore ? [reply.restore] : [] };
     }
     case 'pause':

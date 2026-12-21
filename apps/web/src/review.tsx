@@ -3,10 +3,11 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent, type ReactNode, type SetStateAction } from 'react';
 import type { Entry, PreviewSegment } from '@antasar/mask-core';
-import { toWrite } from '@antasar/mask-core/outcome';
+import { toCopy, toWrite } from '@antasar/mask-core/outcome';
 import type { Scan, Ui } from './App.tsx';
 import { Boundary } from './fallback.tsx';
 import { canPickFolder, Choice, Confirm, en, FilePicker, formatNotes, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
+import { REST_WHY, RestCheck } from './mix.tsx';
 import { Empty, NoPreview, Preview } from './preview.tsx';
 import type { Added, InputFile } from './protocol.ts';
 import { shown, words, type Settings } from './settings.ts';
@@ -40,19 +41,20 @@ export const tooBig = (bytes: number) => `${mb(bytes)} exceeds this browser’s 
 type DirPicker = { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> };
 
 /** Where the copy goes and what stays out of it: kept by the app, so a cancelled save comes back to the same choices. */
-export type CopyChoice = { folder: boolean; parent?: FileSystemDirectoryHandle; dropPics: boolean; saveFlagged: boolean };
+export type CopyChoice = { folder: boolean; parent?: FileSystemDirectoryHandle; dropPics: boolean; saveFlagged: boolean; copyRest: boolean };
 
-export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Settings; keep: boolean; setKeep: (on: boolean) => void; choice: CopyChoice; setChoice: Dispatch<SetStateAction<CopyChoice>>; error: ReactNode; onDecide: (key: string, d: 'mask' | 'keep') => void; onAdd: (texts: string[]) => Promise<Added[]>; onNames: () => void; onSave: (toFolder: boolean, parent: FileSystemDirectoryHandle | undefined, leaveOut: string[], saveFlagged: boolean) => void }) {
+export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Settings; keep: boolean; setKeep: (on: boolean) => void; choice: CopyChoice; setChoice: Dispatch<SetStateAction<CopyChoice>>; error: ReactNode; onDecide: (key: string, d: 'mask' | 'keep') => void; onAdd: (texts: string[]) => Promise<Added[]>; onNames: () => void; onSave: (toFolder: boolean, parent: FileSystemDirectoryHandle | undefined, leaveOut: string[], saveFlagged: boolean, copyRest: boolean) => void }) {
   const { scan, files, keep } = p;
   const skipped = useMemo(() => new Set(scan.skipped.map((f) => f.path)), [scan.skipped]);
   // files with pictures inside: nobody checked them, so they can stay out of the copy
   const pics = useMemo(() => [...scan.pictures].filter((f) => !skipped.has(f)), [scan.pictures, skipped]);
-  const { folder, parent, dropPics, saveFlagged } = p.choice;
+  const { folder, parent, dropPics, saveFlagged, copyRest } = p.choice;
   const choose = (patch: Partial<CopyChoice>) => p.setChoice((c) => ({ ...c, ...patch }));
   const setDropPics = (on: boolean) => choose({ dropPics: on });
   const leaveOut = dropPics ? pics : [];
-  // a file the scan flagged goes into the copy too when the user saves flagged files
-  const excluded = saveFlagged ? scan.skipped.filter((f) => !toWrite(f)) : scan.skipped;
+  // a file the scan flagged goes into the copy too when the user saves flagged files, one it can't mask when the
+  // user includes those unmasked
+  const excluded = scan.skipped.filter((f) => !(saveFlagged && toWrite(f)) && !(copyRest && toCopy(f)));
   const out = files.length - excluded.length - leaveOut.length;
   const bytes = copySize(files, [...excluded, ...leaveOut.map((path) => ({ path }))]);
   const zipOk = zipFits(bytes, useFreeSpace());
@@ -86,7 +88,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
       </details>}
       {files.length !== scan.skipped.length && <p className="meta">Replacements apply across the folder automatically. Use the preview to spot-check them. {p.settings.groups.person || p.settings.groups.ids ? 'SharePoint and OneDrive links are replaced so they can’t open the originals.' : ''}</p>}
       <Numbers scan={scan} files={files.length - scan.skipped.length} onDetails={scan.overview.some((o) => o.kind === 'people' || o.kind === 'companies') ? showNames : undefined} />
-      <NotChecked skipped={scan.skipped} pics={pics} drop={dropPics} setDrop={setDropPics} />
+      <NotChecked skipped={scan.skipped} pics={pics} drop={dropPics} setDrop={setDropPics} copyRest={copyRest} setCopyRest={(on) => choose({ copyRest: on })} />
       <Check {...p} version={names ? opened.current : scan.version} />
       <section className="sect">
         <h2>Where to save</h2>
@@ -128,7 +130,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
           ]}
         />
         {stuck && <Note tone="risk">{tooBig(bytes)}</Note>}
-        <button className="btn pri big" disabled={!out || stuck} onClick={() => p.onSave(toFolder, parent, leaveOut, saveFlagged)}>
+        <button className="btn pri big" disabled={!out || stuck} onClick={() => p.onSave(toFolder, parent, leaveOut, saveFlagged, copyRest)}>
           Save masked copy
         </button>
         <p className="meta">Original files are never modified.</p>
@@ -202,8 +204,11 @@ function Pie({ parts }: { parts: { key: string; label: string; value: number; sl
 }
 
 /** What the scan could not look into: files it could not read, and pictures nobody checked. */
-function NotChecked({ skipped, pics, drop, setDrop }: { skipped: Scan['skipped']; pics: string[]; drop: boolean; setDrop: (on: boolean) => void }) {
+function NotChecked({ skipped, pics, drop, setDrop, copyRest, setCopyRest }: { skipped: Scan['skipped']; pics: string[]; drop: boolean; setDrop: (on: boolean) => void; copyRest: boolean; setCopyRest: (on: boolean) => void }) {
   if (!skipped.length && !pics.length) return null;
+  // files the app can't mask, which can go into the copy as they are; the others (damaged, flagged) never do
+  const rest = skipped.filter((f) => toCopy(f)).length;
+  const included = copyRest ? rest : 0;
   return (
     <section className="sect">
       <h2>
@@ -213,7 +218,7 @@ function NotChecked({ skipped, pics, drop, setDrop }: { skipped: Scan['skipped']
           </>
         ) : skipped.length > 0 ? (
           <>
-            Excluded files. <span>Unsupported or skipped files stay out of the masked copy.</span>
+            {included ? 'Not masked.' : 'Excluded files.'} <span>{included ? 'Some go into the copy as they are. Check them before sharing.' : 'Unsupported or skipped files stay out of the masked copy.'}</span>
           </>
         ) : (
           <>
@@ -226,9 +231,16 @@ function NotChecked({ skipped, pics, drop, setDrop }: { skipped: Scan['skipped']
           <div className="unchecked-row">
             <Pict name="off" tint={0} />
             <div className="grow">
-              <strong>{plural(skipped.length, 'file', 'files')} excluded</strong>
-              <span className="meta block">{skipped.length === 1 ? (REASON[skipped[0]!.reason ?? '']?.[1] ?? 'Couldn’t read file. Excluded.') : 'Not included in the masked copy.'}</span>
+              <strong>{included ? `${plural(skipped.length, 'file', 'files')} not masked` : `${plural(skipped.length, 'file', 'files')} excluded`}</strong>
+              <span className={`meta block ${included ? 'mix-warn' : ''}`}>
+                {included ? (included === skipped.length ? `In the copy, unmasked. ${REST_WHY}` : `${en(included)} in the copy unmasked, ${en(skipped.length - included)} left out. Check the included ones before sharing.`) : skipped.length === 1 ? (REASON[skipped[0]!.reason ?? '']?.[1] ?? 'Couldn’t read file. Excluded.') : 'Not included in the masked copy.'}
+              </span>
               <FewFiles list={skipped.map((f) => ({ path: f.path, why: f.detail ?? REASON[f.reason ?? '']?.[0] }))} />
+              {rest > 0 && (
+                <div className="rest-line">
+                  <RestCheck on={copyRest} onChange={setCopyRest} />
+                </div>
+              )}
             </div>
           </div>
         )}

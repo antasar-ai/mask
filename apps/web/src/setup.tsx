@@ -6,6 +6,7 @@ import type { Progress, Ui } from './App.tsx';
 import { about, Bar, canPickFolder, Choice, Cycle, en, Example, explain, filesFromDrop, Icon, mb, Modal, Note, PickButton, Pict, plural, Ready, Recap, Reveal, Spinner, Switch, Tags, useCycle, useFreeSpace, useOnline, WordChips, zipFits, type IconName, type Key } from './parts.tsx';
 import type { MaskGroup } from '@antasar/mask-core';
 import type { Device, InputFile, Probe } from './protocol.ts';
+import { MixBox, mixOf } from './mix.tsx';
 import { KeySlot } from './restore.tsx';
 import { FLAGGED_HINT, tooBig } from './review.tsx';
 import { runOn, shown, words, type Settings } from './settings.ts';
@@ -150,7 +151,7 @@ function PasteBox({ onFiles }: Pick<SetupProps, 'onFiles'>) {
   );
 }
 
-function FilesBox({ files, unpicked, ruled, setUnpicked, onFiles, onClear }: SetupProps) {
+function FilesBox({ files, unpicked, ruled, setUnpicked, settings, setSettings, onFiles, onClear }: SetupProps) {
   const [over, setOver] = useState(false);
   // a folder being listed: how many files so far. Shown only when listing takes a moment, so a quick pick does not flash
   const [listing, setListing] = useState<number>();
@@ -163,7 +164,7 @@ function FilesBox({ files, unpicked, ruled, setUnpicked, onFiles, onClear }: Set
     onFiles(f);
   };
   const count = (n: number) => setListing(n);
-  const c = useMemo(() => counts(files, unpicked, ruled), [files, unpicked, ruled]);
+  const mix = useMemo(() => mixOf(files, unpicked, ruled), [files, unpicked, ruled]);
   const drop = {
     onDragOver: (e: DragEvent) => (e.preventDefault(), setOver(true)),
     onDragLeave: () => setOver(false),
@@ -192,18 +193,18 @@ function FilesBox({ files, unpicked, ruled, setUnpicked, onFiles, onClear }: Set
         </div>
       </div>
     );
-  const out = [c.cannot && `${en(c.cannot)} unsupported`, c.rule && `${en(c.rule)} excluded by rules`].filter(Boolean).join(', ');
   return (
     <section id="files" className={`files ${over ? 'over' : ''}`} aria-label="Files" {...drop}>
       <header className="row between">
         <div>
-          <strong className="files-n">{plural(c.read, 'file', 'files')} selected</strong>
-          {out && <span className="meta block">{out}. Not copied.</span>}
+          <strong className="files-n">{plural(mix.masked + mix.rest.length, 'file', 'files')} selected</strong>
+          {ruled.size > 0 && <span className="meta block">{plural(ruled.size, 'file', 'files')} left out by your rules</span>}
         </div>
         <button className="link sm" onClick={onClear}>
           Change files
         </button>
       </header>
+      <MixBox mix={mix} copyRest={settings.copyRest} setCopyRest={(on) => setSettings((s) => ({ ...s, copyRest: on }))} />
       <FileTree files={files} unpicked={unpicked} ruled={ruled} onChange={setUnpicked} />
     </section>
   );
@@ -432,6 +433,8 @@ function removes(s: Settings): string[] {
 function Summary({ files, unpicked, ruled, settings, probe, previous, kept, useKept, onScan, output }: SetupProps & { output?: FileSystemDirectoryHandle }) {
   // counted when the files, a tick or a rule change, not on every other setting
   const c = useMemo(() => counts(files, unpicked, ruled), [files, unpicked, ruled]);
+  const mix = useMemo(() => mixOf(files, unpicked, ruled), [files, unpicked, ruled]);
+  const rest = mix.rest.length;
   const bytes = c.bytes;
   const on = runOn(settings, probe);
   // ?ai=off turns the model off for tests; otherwise no model means no masking
@@ -453,8 +456,8 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, kept, useK
             'Files',
             files.length ? (
               <>
-                {plural(c.read, 'file', 'files')}
-                {c.cannot + c.rule > 0 && `, ${en(c.cannot + c.rule)} excluded`}
+                {plural(mix.masked, 'file', 'files')} to mask
+                {rest > 0 && (settings.copyRest ? `, ${en(rest)} included unmasked` : `, ${en(rest)} left out`)}
                 {settings.dropPictures && <span className="meta block">Common embedded images blanked. Files with remaining detected images excluded.</span>}
                 {(settings.groups.person || settings.groups.ids) && <span className="meta block">Recognized SharePoint and OneDrive links disabled.</span>}
               </>
