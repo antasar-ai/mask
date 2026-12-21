@@ -72,7 +72,7 @@ export function Setup(p: SetupProps) {
               {pasting ? 'Select files' : 'Paste text'}
             </button>
           </nav>
-          {p.kept && <Continue line {...p} kept={p.kept} />}
+          {p.kept && <KeptLine {...p} kept={p.kept} />}
           <Explain onHow={() => p.ui.dispatch({ type: 'how' })} />
           <Benefits />
           <Maker />
@@ -80,7 +80,6 @@ export function Setup(p: SetupProps) {
       ) : (
         <>
           <ModelCard {...p} onDetails={() => setDetails(true)} />
-          {p.kept && <Continue {...p} kept={p.kept} />}
           <Remove {...p} />
           <Replace {...p} />
           <Options {...p} output={output} setOutput={setOutput} />
@@ -92,38 +91,48 @@ export function Setup(p: SetupProps) {
   );
 }
 
-/** The key of the last batch, kept in this browser: continue on it, so the same people get the same replacements.
- * One quiet line under the drop zone on the home page; a box of its own in the set up. */
-function Continue({ kept, previous, setPrevious, onForget, line }: SetupProps & { kept: Key; line?: boolean }) {
+/** When a key was saved: the day and month, the year too when it is not this one. */
+export const keyDate = (k: Key) => {
+  const d = new Date(k.created!);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+};
+
+/** The key of the last batch, kept in this browser, on the home page: one green line, like the ready AI model. */
+function KeptLine({ kept, previous, setPrevious, onForget }: SetupProps & { kept: Key }) {
   const on = previous?.bytes === kept.bytes;
-  const saved = new Date(kept.created!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  if (line)
-    return (
-      <p className="meta continue-line">
-        {on ? 'Replacements stay the same as last time.' : 'Keep replacements the same as last time:'}{' '}
-        <button className="link sm" onClick={() => setPrevious(on ? undefined : kept)}>
-          {on ? 'Don’t use key' : `Use key from ${saved}`}
-        </button>
-        {' · '}
-        <button className="link sm" onClick={onForget}>
-          Remove
-        </button>
-      </p>
-    );
   return (
-    <div className="card continue">
+    <p className="model-line kept-line">
+      <span className="ok-dot">
+        <Icon name="check" size={14} />
+      </span>
+      <span>{on ? `Reusing your recovery key from ${keyDate(kept)}` : `Recovery key from ${keyDate(kept)} saved in this browser`}</span>
+      <button className="link sm" onClick={() => setPrevious(on ? undefined : kept)}>
+        {on ? 'Don’t reuse' : 'Reuse'}
+      </button>
+      <button className="link sm" onClick={onForget}>
+        Remove
+      </button>
+    </p>
+  );
+}
+
+/** The same in the set up, under How to replace: reusing it gives the people of the last batch the same replacements. */
+function Kept({ kept, previous, setPrevious, onForget }: SetupProps & { kept: Key }) {
+  const on = previous?.bytes === kept.bytes;
+  return (
+    <div className="card kept">
       <Pict name={on ? 'ready' : 'key'} tint={on ? 2 : 4} />
       <div className="grow">
-        <strong>{on ? 'Replacements stay the same as last time' : 'Keep replacements the same as last time'}</strong>
+        <strong>{on ? 'Reusing your last recovery key' : 'Reuse your last recovery key'}</strong>
         <span className="meta block">
-          Uses your recovery key from {saved}, kept in this browser.{' '}
+          From {keyDate(kept)}, saved in this browser. The same people get the same replacements.{' '}
           <button className="link sm" onClick={onForget}>
             Remove from browser
           </button>
         </span>
       </div>
       <button className={on ? 'btn sm' : 'btn pri sm'} onClick={() => setPrevious(on ? undefined : kept)}>
-        {on ? 'Don’t use key' : 'Use key'}
+        {on ? 'Don’t reuse' : 'Reuse key'}
       </button>
     </div>
   );
@@ -349,7 +358,8 @@ const SAMPLES: [MaskGroup, string, string, string][] = [
   ['address', 'Leopoldstraße 12', 'Lindenweg 7', 'Address_001'],
 ];
 
-function Replace({ settings, setSettings }: SetupProps) {
+function Replace(p: SetupProps) {
+  const { settings, setSettings } = p;
   const at = useCycle(SAMPLES.length);
   const [kind, was, real, ph] = SAMPLES[at]!;
   const style = (v: Settings['style']) => () => setSettings((s) => ({ ...s, style: v }));
@@ -360,6 +370,7 @@ function Replace({ settings, setSettings }: SetupProps) {
         <Choice type="radio" name="style" pict={['realistic', 1]} title="Realistic names" text={<Cycle at={at}>{<Example was={was} now={shown(settings, kind, real)} />}</Cycle>} checked={settings.style === 'realistic'} onChange={style('realistic')} />
         <Choice type="radio" name="style" pict={['placeholder', 5]} title="Placeholders" text={<Cycle at={at}>{<Example was={was} now={shown(settings, kind, ph)} />}</Cycle>} checked={settings.style === 'placeholder'} onChange={style('placeholder')} />
       </div>
+      {p.kept && <Kept {...p} kept={p.kept} />}
     </section>
   );
 }

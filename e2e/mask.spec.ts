@@ -277,24 +277,111 @@ test('a cancelled save leaves nothing behind; saving again gives one ZIP, which 
   await page.getByRole('dialog').getByRole('button', { name: 'Start over' }).click();
   await expect.poll(zips).toBe(0);
 
-  // the key stayed in this browser: the next batch is offered to continue on it, also after a reload
+  // the key stayed in this browser: the next batch is offered to reuse it, also after a reload
   await page.reload();
-  // a quiet line under the drop zone on the home page
-  await expect(page.getByText('Keep replacements the same as last time:')).toBeVisible();
-  await page.getByRole('button', { name: /^Use key from / }).click();
-  await expect(page.getByText('Replacements stay the same as last time.')).toBeVisible();
-  // a box of its own in the set up, below the AI model
+  // a green line under the drop zone on the home page
+  await expect(page.getByText(/^Recovery key from .+ saved in this browser$/)).toBeVisible();
+  await page.getByRole('button', { name: 'Reuse', exact: true }).click();
+  await expect(page.getByText(/^Reusing your recovery key from /)).toBeVisible();
+  // a box of its own in the set up, under How to replace
   await page.getByRole('button', { name: 'Select later' }).click();
-  await expect(page.getByText('Replacements stay the same as last time', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Don’t use key' }).click();
-  await expect(page.getByText('Keep replacements the same as last time', { exact: true })).toBeVisible();
+  await expect(page.getByText('Reusing your last recovery key', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Don’t reuse' }).click();
+  await expect(page.getByText('Reuse your last recovery key', { exact: true })).toBeVisible();
   // and it goes when asked to
   await page.getByRole('button', { name: 'Remove from browser' }).click();
   await expect(page.getByText('Recovery key removed from this browser')).toBeVisible();
-  await expect(page.getByText('Keep replacements the same as last time', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Reuse your last recovery key', { exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await expect(page.getByText('Keep replacements the same as last time:')).toHaveCount(0);
+  await expect(page.getByText(/^Recovery key from .+ saved in this browser$/)).toHaveCount(0);
+});
+
+test('the kept key, reused twice, keeps a returning person’s replacement and restores every batch; a run without it asks first', async ({ page }) => {
+  const a = join(WORK, 'batch-a');
+  const b = join(WORK, 'batch-b');
+  for (const [dir, text] of [[a, 'Kontakt: anna.weber@firm.de\n'], [b, 'Kontakt: anna.weber@firm.de und max.braun@firm.de\n']] as const) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'notes.txt'), text);
+  }
+  const zips: string[] = [];
+  page.on('download', async (d) => {
+    const path = join(WORK, `batch-${zips.length}-${d.suggestedFilename()}`);
+    await d.saveAs(path);
+    zips.push(path);
+  });
+  /** The one masked file in the n-th ZIP. */
+  const notes = async (n: number) => {
+    await expect.poll(() => zips.length).toBe(n + 1);
+    return execFileSync('python3', ['-c', 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); print(z.read(z.namelist()[0]).decode(), end="")', zips[n]!], { encoding: 'utf8' });
+  };
+  const save = async () => {
+    await asZip(page, true);
+    await page.getByRole('button', { name: 'Save masked copy' }).click();
+    await expect(page.getByRole('heading', { name: DONE })).toBeVisible({ timeout: 180_000 });
+    await expect(page.getByText(/^Kept in this browser for /)).toBeVisible();
+  };
+  const home = page.getByText(/^Recovery key from .+ saved in this browser$/);
+  const ask = page.getByRole('dialog');
+
+  // the first batch: nothing kept yet, so nothing to replace and nothing asked
+  await setUp(page, a);
+  await expect(page.getByText('Reuse your last recovery key', { exact: true })).toHaveCount(0);
+  await mask(page);
+  await save();
+  const first = await notes(0);
+  const anna = first.replace(/^Kontakt: /, '').trim();
+  expect(anna).not.toContain('anna.weber');
+
+  // the second batch reuses it from the home page: Anna keeps her replacement, Max gets a new one
+  await page.goto('/?ai=off');
+  await expect(home).toBeVisible();
+  await page.getByRole('button', { name: 'Reuse', exact: true }).click();
+  await expect(page.getByText(/^Reusing your recovery key from /)).toBeVisible();
+  await page.getByTestId('folder-input').setInputFiles(b);
+  await expect(page.getByRole('heading', { name: SETUP })).toBeVisible();
+  await expect(page.getByText('Reusing your last recovery key', { exact: true })).toBeVisible();
+  await mask(page);
+  await save();
+  const second = await notes(1);
+  expect(second.startsWith(`Kontakt: ${anna} und `)).toBe(true);
+  const max = second.replace(`Kontakt: ${anna} und `, '').trim();
+  expect(max).not.toContain('max.braun');
+  expect(max).not.toBe(anna);
+
+  // a third batch that doesn't reuse the key would replace it: asked first, and Reuse key reuses it a second time
+  await page.goto('/?ai=off');
+  await expect(home).toBeVisible();
+  await page.getByTestId('folder-input').setInputFiles(a);
+  await expect(page.getByRole('heading', { name: SETUP })).toBeVisible();
+  await page.getByRole('button', { name: 'Start masking' }).click();
+  await expect(ask).toContainText('Replace your last recovery key?');
+  await ask.getByRole('button', { name: 'Reuse key' }).click();
+  await expect(page.getByRole('heading', { name: CHECK })).toBeVisible({ timeout: 180_000 });
+  await save();
+  expect(await notes(2)).toBe(first);
+
+  // the key kept now holds both batches: the restore page has it chosen already and brings back Anna and Max
+  await page.goto('/?ai=off');
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Restore real names' })).toBeVisible();
+  await page.getByLabel('Text with replacements').fill(`${anna} und ${max}`);
+  await page.getByRole('button', { name: 'Restore names' }).click();
+  await expect(page.locator('.result .result-text')).toHaveText('anna.weber@firm.de und max.braun@firm.de');
+
+  // Replace key starts without it, and Cancel on the question leaves the set up as it was
+  await page.goto('/?ai=off');
+  await page.getByTestId('folder-input').setInputFiles(a);
+  await page.getByRole('button', { name: 'Start masking' }).click();
+  await ask.getByRole('button', { name: 'Close' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: SETUP })).toBeVisible();
+  await page.getByRole('button', { name: 'Start masking' }).click();
+  await ask.getByRole('button', { name: 'Replace key' }).click();
+  await expect(page.getByRole('heading', { name: CHECK })).toBeVisible({ timeout: 180_000 });
+  await save();
+  expect(await notes(3)).not.toBe(first);
 });
 
 test('on a phone the list of replacements fits the screen, and every name shows its replacement', async ({ page }) => {

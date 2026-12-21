@@ -14,7 +14,7 @@ import { NO_AI, type Added, type Device, type FromWorker, type InputFile, type O
 import { Restore } from './restore.tsx';
 import { copySize, Review, type CopyChoice } from './review.tsx';
 import { DEFAULTS, jobOptions, runOn, skipRule, words, type Settings } from './settings.ts';
-import { Setup, type ModelState } from './setup.tsx';
+import { keyDate, Setup, type ModelState } from './setup.tsx';
 import { Saving, Scanning } from './work.tsx';
 import { HOME_TITLE, PAGES } from '../pages.ts';
 import { NoAi } from './fallback.tsx';
@@ -315,14 +315,14 @@ export function App() {
   };
   const storedModel = probe ? (probe.cpu.cached ? probe.cpu.bytes : 0) + (probe.gpu.cached ? probe.gpu.bytes : 0) : 0;
 
-  const startScan = async (output?: FileSystemDirectoryHandle) => {
+  const startScan = async (output?: FileSystemDirectoryHandle, key = previous) => {
     dest.current = output;
     showToast('');
     setScan(null);
     setProgress({});
     try {
       if (settings.ai && !device) throw new Error(NO_AI + 'No model is available on this device.');
-      const r = await call({ type: 'scan', files, options: jobOptions(settings), device, previous: previous && { bytes: previous.bytes } });
+      const r = await call({ type: 'scan', files, options: jobOptions(settings), device, previous: key && { bytes: key.bytes } });
       const completed: Scan = { ...r, pictures: new Set(r.pictures), entries: null, answers: {}, added: 0, version: 0 };
       setScan(completed);
       setChoice({ folder: canPickFolder, parent: output, dropPics: settings.dropPictures, saveFlagged: settings.saveFlagged });
@@ -489,6 +489,19 @@ export function App() {
     void forgetKey().then(() => showToast('Recovery key removed from this browser'));
   };
 
+  /** A run that doesn't reuse the kept key replaces it with its own: asked first, with reusing it one click away. */
+  const [askReplace, setAskReplace] = useState<{ output?: FileSystemDirectoryHandle }>();
+  const scanFromSetup = (output?: FileSystemDirectoryHandle, sure = false, key = previous) => {
+    if (kept && key?.bytes !== kept.bytes && !sure) return setAskReplace({ output });
+    setAskReplace(undefined);
+    dispatch({ type: 'scan' });
+    void startScan(output, key);
+  };
+  const reuseKept = () => {
+    setPrevious(kept);
+    scanFromSetup(askReplace?.output, true, kept);
+  };
+
   /** Start over: everything back to the first screen, settings kept; Undo for a few seconds brings it back. */
   const [askOver, setAskOver] = useState(false);
   const startOver = (sure = false) => {
@@ -526,7 +539,7 @@ export function App() {
   // ---- screens -------------------------------------------------------------------------------------------------
   const error = flow.error ? <Problem message={flow.error} onClose={() => dispatch({ type: 'dismiss' })} /> : null;
   let screen: ReactNode = null;
-  const setup = (home: boolean, error: ReactNode) => <Setup ui={ui} home={home} files={all} unpicked={unpicked} ruled={ruled} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} model={model} progress={progress} previous={previous} setPrevious={setPrevious} kept={kept} onForget={forget} error={error} onFiles={choose} onClear={clear} onModel={fetchModel} onRemoveModel={() => void removeModel()} onScan={(output) => (dispatch({ type: 'scan' }), void startScan(output))} />;
+  const setup = (home: boolean, error: ReactNode) => <Setup ui={ui} home={home} files={all} unpicked={unpicked} ruled={ruled} setUnpicked={setUnpicked} settings={settings} setSettings={setSettings} probe={probe} model={model} progress={progress} previous={previous} setPrevious={setPrevious} kept={kept} onForget={forget} error={error} onFiles={choose} onClear={clear} onModel={fetchModel} onRemoveModel={() => void removeModel()} onScan={(output) => scanFromSetup(output)} />;
   if (step === 'home' || step === 'setup') screen = setup(step === 'home', error);
   // the set up the scan started from stays behind the message
   else if (step === 'scan' && flow.error?.startsWith(NO_AI)) screen = <NoAi error={flow.error.slice(NO_AI.length)} behind={setup(false, null)} onRetry={retryScan} onBack={() => (boot(), dispatch({ type: 'back' }))} />;
@@ -606,6 +619,17 @@ export function App() {
       )}
       {copyBox && <CopyBox text={copyBox} onClose={() => setCopyBox('')} />}
       {askOver && <Confirm title="Start over?" text="You haven’t downloaded the recovery key yet. Without it, real names can’t be restored." yes="Start over" no="Go back" onYes={() => startOver(true)} onClose={() => setAskOver(false)} />}
+      {askReplace && kept && (
+        <Confirm
+          title="Replace your last recovery key?"
+          text={`This run doesn’t reuse your key from ${keyDate(kept)}, so its new key replaces it in this browser. A downloaded copy still restores your earlier files.`}
+          yes="Replace key"
+          no={previous ? 'Go back' : 'Reuse key'}
+          onYes={() => scanFromSetup(askReplace.output, true)}
+          onNo={previous ? undefined : reuseKept}
+          onClose={() => setAskReplace(undefined)}
+        />
+      )}
       <div className={`toast ${toast ? 'on' : ''}`} role="status">
         {toast?.text}
         {toast?.action && (

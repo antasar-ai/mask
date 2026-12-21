@@ -2125,9 +2125,14 @@ label.node {
 .card > .grow {
   min-width: 0;
 }
-.continue-line {
-  margin-top: 4px;
-  text-align: center;
+.kept-line {
+  margin-top: 16px;
+}
+.kept-line > .link + .link {
+  margin-left: 4px;
+}
+.card.kept {
+  margin-top: 12px;
 }
 .card strong,
 .steps strong {
