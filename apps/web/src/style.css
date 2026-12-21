@@ -2127,12 +2127,55 @@ label.node {
 }
 .kept-line {
   margin-top: 16px;
+  transition: background 0.15s, color 0.15s;
 }
-.kept-line > .link + .link {
-  margin-left: 4px;
+.kept-line > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
 }
-.card.kept {
-  margin-top: 12px;
+.kept-line input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.kept-line:has(input:focus-visible) {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+/* the tick: green and filled while on, an empty box once taken off */
+.kept-box {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: #17683a;
+}
+.kept-box::after {
+  content: '';
+  position: absolute;
+  left: 5.5px;
+  top: 2.5px;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.kept-line.off {
+  background: var(--fog-1);
+  color: var(--ink-2);
+}
+.kept-line.off .kept-box {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--mist);
+}
+.kept-line.off .kept-box::after {
+  content: none;
+}
+.choices.kept {
+  margin-top: 8px;
 }
 .card strong,
 .steps strong {

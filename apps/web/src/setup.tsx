@@ -43,6 +43,9 @@ export type SetupProps = {
   setPrevious: (k?: Key) => void;
   /** The latest recovery key, kept in this browser. */
   kept?: Key;
+  /** Whether the next run continues on it: on unless the user takes the tick off. */
+  useKept: boolean;
+  setUseKept: (on: boolean) => void;
   onForget: () => void;
   error: ReactNode;
   onFiles: (f: Promise<InputFile[]>) => void;
@@ -72,7 +75,7 @@ export function Setup(p: SetupProps) {
               {pasting ? 'Select files' : 'Paste text'}
             </button>
           </nav>
-          {p.kept && <KeptLine {...p} kept={p.kept} />}
+          {p.kept && !p.previous && <KeptLine {...p} kept={p.kept} />}
           <Explain onHow={() => p.ui.dispatch({ type: 'how' })} />
           <Benefits />
           <Maker />
@@ -97,43 +100,36 @@ export const keyDate = (k: Key) => {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 };
 
-/** The key of the last batch, kept in this browser, on the home page: one green line, like the ready AI model. */
-function KeptLine({ kept, previous, setPrevious, onForget }: SetupProps & { kept: Key }) {
-  const on = previous?.bytes === kept.bytes;
+/** The key of the last batch, kept in this browser, on the home page: a green line with a tick, on by default, so a
+ * new batch keeps the replacements of the last one unless the tick is taken off. */
+function KeptLine({ kept, useKept, setUseKept, onForget }: SetupProps & { kept: Key }) {
   return (
-    <p className="model-line kept-line">
-      <span className="ok-dot">
-        <Icon name="check" size={14} />
-      </span>
-      <span>{on ? `Reusing your recovery key from ${keyDate(kept)}` : `Recovery key from ${keyDate(kept)} saved in this browser`}</span>
-      <button className="link sm" onClick={() => setPrevious(on ? undefined : kept)}>
-        {on ? 'Don’t reuse' : 'Reuse'}
-      </button>
+    <div className={`model-line kept-line ${useKept ? '' : 'off'}`}>
+      <label>
+        <input type="checkbox" checked={useKept} onChange={(e) => setUseKept(e.target.checked)} />
+        <span className="kept-box" aria-hidden="true" />
+        Keep replacements from {keyDate(kept)}
+      </label>
       <button className="link sm" onClick={onForget}>
-        Remove
+        Forget
       </button>
-    </p>
+    </div>
   );
 }
 
-/** The same in the set up, under How to replace: reusing it gives the people of the last batch the same replacements. */
-function Kept({ kept, previous, setPrevious, onForget }: SetupProps & { kept: Key }) {
-  const on = previous?.bytes === kept.bytes;
-  return (
-    <div className="card kept">
-      <Pict name={on ? 'ready' : 'key'} tint={on ? 2 : 4} />
-      <div className="grow">
-        <strong>{on ? 'Reusing your last recovery key' : 'Reuse your last recovery key'}</strong>
-        <span className="meta block">
-          From {keyDate(kept)}, saved in this browser. The same people get the same replacements.{' '}
-          <button className="link sm" onClick={onForget}>
-            Remove from browser
-          </button>
-        </span>
-      </div>
-      <button className={on ? 'btn sm' : 'btn pri sm'} onClick={() => setPrevious(on ? undefined : kept)}>
-        {on ? 'Don’t reuse' : 'Reuse key'}
+/** The same tick in the set up, under How to replace. */
+function Kept({ kept, useKept, setUseKept, onForget }: SetupProps & { kept: Key }) {
+  const forget = (
+    <>
+      People from your last batch keep theirs.{' '}
+      <button className="link sm" onClick={onForget}>
+        Forget
       </button>
+    </>
+  );
+  return (
+    <div className="choices kept">
+      <Choice small pict={['key', 4]} title={`Keep replacements from ${keyDate(kept)}`} text={forget} checked={useKept} onChange={setUseKept} />
     </div>
   );
 }
@@ -370,7 +366,7 @@ function Replace(p: SetupProps) {
         <Choice type="radio" name="style" pict={['realistic', 1]} title="Realistic names" text={<Cycle at={at}>{<Example was={was} now={shown(settings, kind, real)} />}</Cycle>} checked={settings.style === 'realistic'} onChange={style('realistic')} />
         <Choice type="radio" name="style" pict={['placeholder', 5]} title="Placeholders" text={<Cycle at={at}>{<Example was={was} now={shown(settings, kind, ph)} />}</Cycle>} checked={settings.style === 'placeholder'} onChange={style('placeholder')} />
       </div>
-      {p.kept && <Kept {...p} kept={p.kept} />}
+      {p.kept && !p.previous && <Kept {...p} kept={p.kept} />}
     </section>
   );
 }
@@ -433,7 +429,7 @@ function removes(s: Settings): string[] {
   ];
 }
 
-function Summary({ files, unpicked, ruled, settings, probe, previous, onScan, output }: SetupProps & { output?: FileSystemDirectoryHandle }) {
+function Summary({ files, unpicked, ruled, settings, probe, previous, kept, useKept, onScan, output }: SetupProps & { output?: FileSystemDirectoryHandle }) {
   // counted when the files, a tick or a rule change, not on every other setting
   const c = useMemo(() => counts(files, unpicked, ruled), [files, unpicked, ruled]);
   const bytes = c.bytes;
@@ -472,6 +468,7 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, onScan, ou
             <>
               {settings.style === 'realistic' ? 'Realistic names' : 'Placeholders'}
               <Example was="Max Müller" now={settings.style === 'realistic' ? shown(settings, 'person', 'Jonas Becker') : shown(settings, 'person', 'Person_001')} />
+              {(previous || (kept && useKept)) && <span className="meta block">Same replacements as {previous ? 'your recovery key' : keyDate(kept!)}</span>}
             </>,
           ],
           ['Local AI', <>{ai}{on && <span className="meta block">{on === 'gpu' ? 'GPU · FP16' : 'CPU · INT8'} for the whole folder</span>}</>],
