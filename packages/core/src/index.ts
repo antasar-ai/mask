@@ -22,3 +22,4 @@ export * from './mask.ts';
 export * from './restore.ts';
 export * from './sweep.ts';
 export * from './job.ts';
+export * from './outcome.ts';

@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
     "./media": "./src/formats/media.ts",
+    "./outcome": "./src/outcome.ts",
     "./data/*": "./data/*"
   },
   "scripts": {

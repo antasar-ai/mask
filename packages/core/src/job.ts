@@ -12,6 +12,7 @@ import { pairKeys, Register, type Decision, type NameToken, type RegisterSnapsho
 import type { RestoreData } from './restore.ts';
 import { parsePersonName } from './detect/names.ts';
 import { nameKey } from './text/normalize.ts';
+import { SAVED_FLAGGED, toWrite } from './outcome.ts';
 import { nameLeaks, rawSweep } from './sweep.ts';
 import { SkipFileError, UnsupportedPartError, type Edit, type FileIssue, type MaskGroup, type Rewrite, type Segment } from './types.ts';
 
@@ -321,6 +322,8 @@ export class MaskJob {
   /** The most bytes held in all: past it, a failed file is only left out. */
   holdTotal = 256 * 1024 * 1024;
   private heldBytes = 0;
+  /** Save a file that failed a check into the copy, as it came out of the masker, with the finding as an issue. */
+  saveFlagged = false;
 
   resetWrite(scanned: ReadonlyMap<string, FileResult>) {
     this.held.clear();
@@ -354,7 +357,7 @@ export class MaskJob {
 
   /** Writes one file. Returns null when the file is skipped; the reason is in files.get(path). */
   async writeFile(file: JobFile): Promise<{ path: string; bytes: Uint8Array } | null> {
-    if (this.files.get(file.path)?.status === 'skipped') return null;
+    if (!toWrite(this.files.get(file.path))) return null;
     return this.record(await this.rewriteFile(file));
   }
 
@@ -364,6 +367,11 @@ export class MaskJob {
    */
   record(outcome: FileOutcome): { path: string; bytes: Uint8Array } | null {
     let r = outcome.result;
+    // the user chose to save flagged files: written, and the issue says what the check found
+    if (this.saveFlagged && r.status === 'skipped' && r.held && outcome.bytes) {
+      const { reason: _, detail, held: __, ...rest } = r;
+      r = { ...rest, status: 'written', issues: [...r.issues, { level: 'warn', code: SAVED_FLAGGED, message: detail ?? 'A check after masking flagged this file.' }] };
+    }
     if (r.status !== 'written' || !outcome.bytes) {
       if (r.status === 'skipped' && outcome.bytes) {
         const before = this.held.get(r.path)?.length ?? 0;
@@ -449,7 +457,7 @@ export class MaskJob {
     } catch (e) {
       const [reason, detail] = reasonOf(e);
       // masked, but a check found something: kept, so the user can save it anyway once they have read what
-      if (reason === 'unsafe' && out && out.length <= HOLD_LIMIT) return { result: { ...skipped(reason, detail, issues).result, held: true }, bytes: out };
+      if (reason === 'unsafe' && out && out.length <= HOLD_LIMIT) return { result: { ...skipped(reason, detail, issues).result, handler: h.id, replacements, held: true }, bytes: out };
       return skipped(reason, detail, issues);
     }
     return { result: { path: file.path, status: 'written', handler: h.id, issues, replacements }, bytes: out };
