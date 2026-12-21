@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import type { FileResult } from '@antasar/mask-core';
+import { SAVED_FLAGGED } from '@antasar/mask-core/outcome';
 import type { Ui } from './App.tsx';
 import { Pictures } from './review.tsx';
 import { download, en, explain, formatNotes, Icon, LeftOut, mb, Note, Paths, Pict, plural, REASON, today } from './parts.tsx';
@@ -23,6 +24,8 @@ export type Saved = {
   run: { settings: Settings; model: boolean; device?: Device; answers: { mask: number; keep: number; added: number } };
 };
 
+const isFlagged = (f: FileResult) => f.status === 'written' && f.issues.some((i) => i.code === SAVED_FLAGGED);
+
 const keyName = () => `recovery-key-${today()}.antasar`;
 
 /**
@@ -34,14 +37,16 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
   const skipped = saved.files.filter((f) => f.status === 'skipped');
   const refused = saved.planned - written.length;
   const blanked = written.filter((f) => f.issues.some((i) => i.code === 'image-blanked')).length;
-  const noted = written.filter((f) => f.issues.some((i) => i.level === 'warn'));
+  // saved although a check flagged them, as the user chose: what the check found, on this computer only
+  const flagged = written.filter(isFlagged);
+  const noted = written.filter((f) => f.issues.some((i) => i.level === 'warn' && i.code !== SAVED_FLAGGED));
   const removed = noted.reduce((n, f) => n + f.issues.filter((i) => i.code === 'attachment-removed').length, 0);
   const pics = written.filter((f) => pictures.has(f.path)).map((f) => f.outPath ?? f.path);
   const saveKey = () => {
     download(new Blob([saved.restore!], { type: 'application/octet-stream' }), keyName());
     onKeySaved();
   };
-  const saveHeld = (path: string) => ui.call({ type: 'held', path }).then((r) => (download(new Blob([r.bytes]), r.name), ui.toast(`${r.name} downloaded`)), ui.fail);
+  const saveHeld = (path?: string) => ui.call({ type: 'held', path }).then((r) => (download(new Blob([r.bytes]), r.name), ui.toast(`${r.name} downloaded`)), ui.fail);
   const leftOut = <LeftOut list={skipped} title={refused > 0 ? 'Reasons by file' : `${plural(skipped.length, 'file', 'files')} left out`} onSave={saveHeld} />;
   const stats: [number, string][] = [
     [written.length, written.length === 1 ? 'file saved' : 'files saved'],
@@ -57,7 +62,7 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
         <h1 id="done-title" tabIndex={-1}>
           {written.length ? 'Masked copy saved' : 'No files passed the checks'}
         </h1>
-        <p className="lead">{written.length ? 'Files passed the automatic checks. Review the copy for missed details before sharing.' : 'No files were saved. Review the reasons below before trying again.'}</p>
+        <p className="lead">{!written.length ? 'No files were saved. Review the reasons below before trying again.' : flagged.length ? 'Some files were saved although a check flagged them. Review the copy for missed details before sharing.' : 'Files passed the automatic checks. Review the copy for missed details before sharing.'}</p>
         <dl className="done-stats">
           {stats.map(([n, label]) => (
             <div key={label}>
@@ -83,6 +88,18 @@ export function Done({ ui, saved, pictures, error, storedModel, onRemoveModel, o
         </Note>
       ) : (
         leftOut
+      )}
+      {flagged.length > 0 && (
+        <Note tone="watch">
+          {plural(flagged.length, 'file', 'files')} saved although a check flagged {flagged.length === 1 ? 'it' : 'them'}. Check {flagged.length === 1 ? 'it' : 'them'} before sharing.
+          <details className="fold">
+            <summary>
+              <span>What the checks found</span>
+              <Icon name="chevron" size={14} className="caret" />
+            </summary>
+            <Paths list={flagged.map((f) => `${f.outPath ?? f.path}: ${f.issues.find((i) => i.code === SAVED_FLAGGED)!.message}`)} />
+          </details>
+        </Note>
       )}
       {blanked > 0 && <p className="meta">Embedded images were blanked in {plural(blanked, 'file', 'files')}.</p>}
       {noted.length > 0 && (
@@ -177,6 +194,7 @@ function saveReport(saved: Saved) {
   const { settings: st, model, device, answers: a } = saved.run;
   const groups = GROUPS.filter(([g]) => st.groups[g]).map(([, label]) => label.charAt(0).toLowerCase() + label.slice(1));
   const skipped = saved.files.filter((f) => f.status === 'skipped').length;
+  const flagged = saved.files.filter(isFlagged).length;
   const rows = [
     row('Antasar Mask: audit report'),
     row('Created', new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC'),
@@ -187,7 +205,7 @@ function saveReport(saved: Saved) {
     row('Custom words masked', `${st.hideOn ? words(st.hide).length : 0} words`),
     row('Words kept unchanged', `${st.keepOn ? words(st.keep).length : 0} words`),
     row('Review decisions', `${a.mask} masked, ${a.keep} kept, ${a.added} added`),
-    row('Files', `${saved.files.length} selected, ${saved.summary.written} masked and verified, ${skipped} excluded`),
+    row('Files', `${saved.files.length} selected, ${saved.summary.written - flagged} masked and verified, ${flagged ? `${flagged} saved although a check flagged them, ` : ''}${skipped} excluded`),
     row('Replacements', saved.summary.replacements),
     row('Not scanned', 'Text inside images. Scanned PDFs are excluded.'),
     '',

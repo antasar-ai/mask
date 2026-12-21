@@ -46,15 +46,16 @@ export type ToWorker = { id?: number } & (
   | { type: 'preview'; path: string }
   /** writers: how many write workers to use, overriding the automatic choice (0: write on this worker alone).
    * zip: without out, the name of the ZIP in the private storage; the page holds a Web Lock of that name. */
-  /** leaveOut: files the user keeps out of the copy, on top of those the scan left out. */
-  | { type: 'write'; out?: FileSystemDirectoryHandle; zip?: string; restore: boolean; writers?: number; leaveOut?: string[] }
+  /** leaveOut: files the user keeps out of the copy, on top of those the scan left out.
+   * saveFlagged: a file that fails a check after masking goes into the copy, marked, instead of being left out. */
+  | { type: 'write'; out?: FileSystemDirectoryHandle; zip?: string; restore: boolean; writers?: number; leaveOut?: string[]; saveFlagged?: boolean }
   /** Stops a write between two files; the scan stays. */
   | { type: 'stop' }
   | { type: 'pause' | 'resume'; run: number }
   /** Deletes the masked ZIP from the browser's private storage once it is downloaded. */
   | { type: 'forget'; name: string }
-  /** The masked bytes of a file that failed a check, for Save anyway. */
-  | { type: 'held'; path: string }
+  /** The masked bytes of a file that failed a check, for Save anyway; without a path, every such file in one ZIP. */
+  | { type: 'held'; path?: string }
   | { type: 'key'; key: KeyInput }
   | { type: 'unmask'; text: string; key?: KeyInput }
   | { type: 'unmask-file'; file: File; key?: KeyInput }

@@ -11,6 +11,7 @@ import {
   readRestoreFile,
   restoreFiles,
   Restorer,
+  toWrite,
   writeRestoreFile,
   type FileOutcome,
   type FileResult,
@@ -523,7 +524,7 @@ class Stopped extends Error {
     super('Stopped');
   }
 }
-async function write(run: Run, out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers?: number, leaveOut = new Set<string>()): Promise<FromWorker> {
+async function write(run: Run, out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers?: number, leaveOut = new Set<string>(), saveFlagged = false): Promise<FromWorker> {
   // one write at a time: Cancel then Save again waits for the stopped write to end
   const before = writing.done;
   const me: typeof writing = { stopped: false, done: before, run };
@@ -532,16 +533,17 @@ async function write(run: Run, out: FileSystemDirectoryHandle | undefined, zipNa
     await run.checkpoint();
     if (me.stopped) throw new Stopped();
   };
-  me.done = before.catch(() => undefined).then(() => writeOnce(out, zipName, restore, writers, leaveOut, check));
+  me.done = before.catch(() => undefined).then(() => writeOnce(out, zipName, restore, writers, leaveOut, saveFlagged, check));
   return me.done as Promise<FromWorker>;
 }
 
-async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers: number | undefined, leaveOut: Set<string>, check: Checkpoint): Promise<FromWorker> {
+async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: string | undefined, restore: boolean, writers: number | undefined, leaveOut: Set<string>, saveFlagged: boolean, check: Checkpoint): Promise<FromWorker> {
   const j = job!;
   await check();
   // A cancelled or failed save must not leak earlier totals, held bytes or skipped
   // statuses into a retry with different review decisions or exclusions.
   j.resetWrite(scanned);
+  j.saveFlagged = saveFlagged;
   for (const path of leaveOut) {
     const file = scanned.get(path);
     if (file?.status === 'scanned') j.files.set(path, { ...file, status: 'skipped', reason: 'excluded-pictures' });
@@ -558,8 +560,9 @@ async function writeOnce(out: FileSystemDirectoryHandle | undefined, zipName: st
       j.files.set(source, { path: source, status: 'skipped', reason: 'output-name', issues: [] });
     }
   };
-  // files the scan left out are not written, nor those the user kept out: the count is what goes into the copy
-  const list = [...inputs.values()].filter((f) => j.files.get(f.path)?.status !== 'skipped' && !leaveOut.has(f.path));
+  // files the scan could not read are not written, nor those the user kept out; one the scan flagged is masked
+  // and checked again, so it is held for Save anyway, or saved when the user chose to save flagged files
+  const list = [...inputs.values()].filter((f) => toWrite(j.files.get(f.path)) && !leaveOut.has(f.path));
   let last = 0;
   const progress = (i: number) => {
     if (Date.now() - last > 100) (last = Date.now()), post({ type: 'progress', phase: 'write', done: i, total: list.length, detail: list[i]!.path });
@@ -827,7 +830,7 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
       return { reply: { type: 'preview', path: m.path, ...(await job.preview(jobFile(f))) } };
     }
     case 'write': {
-      const reply = await write(runs.get(m.id!)!, m.out, m.zip, m.restore, m.writers, new Set(m.leaveOut));
+      const reply = await write(runs.get(m.id!)!, m.out, m.zip, m.restore, m.writers, new Set(m.leaveOut), !!m.saveFlagged);
       return { reply, transfer: reply.type === 'written' && reply.restore ? [reply.restore] : [] };
     }
     case 'pause':
@@ -842,6 +845,17 @@ async function handle(m: ToWorker): Promise<{ reply: FromWorker; transfer?: Tran
       await forget(undefined, m.name);
       return { reply: { type: 'done' } };
     case 'held': {
+      if (m.path === undefined) {
+        // every file kept: one ZIP, each at the path it would have in the copy
+        if (!job?.held.size) throw new Error('These files are no longer kept. Save the copy again.');
+        const chunks: Uint8Array[] = [];
+        const zip = new ZipOutput((c) => void chunks.push(c));
+        for (const [path, bytes] of job.held) zip.add(job.savedPath(path), bytes, inputs.get(path)?.file.lastModified);
+        zip.end();
+        const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+        chunks.reduce((at, c) => (bytes.set(c, at), at + c.length), 0);
+        return { reply: { type: 'held', name: `flagged-${new Date().toLocaleDateString('sv')}.zip`, bytes: bytes.buffer }, transfer: [bytes.buffer] };
+      }
       const held = job?.held.get(m.path);
       if (!held) throw new Error('This file is no longer kept. Save the copy again.');
       const bytes = held.slice().buffer;

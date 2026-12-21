@@ -478,3 +478,57 @@ test('unattended run writes a new local folder and skips a damaged file without 
     expect(copy).toContain('Green,Green,4');
   }
 });
+
+test('a flagged mail can be saved anyway: one file, all at once, or straight into the copy', async ({ page }) => {
+  const input = join(WORK, 'flagged');
+  rmSync(input, { recursive: true, force: true });
+  mkdirSync(input, { recursive: true });
+  // a winmail.dat cannot be masked: the check flags both mails, and they used to be left out with nothing to save
+  const mail = (n: number) => `From: anna.weber@firm.de\r\nSubject: Angebot ${n}\r\nContent-Type: multipart/mixed; boundary="b"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nBitte an anna.weber@firm.de antworten.\r\n--b\r\nContent-Type: application/ms-tnef; name="winmail.dat"\r\nContent-Transfer-Encoding: base64\r\n\r\neHg=\r\n--b--\r\n`;
+  writeFileSync(join(input, 'one.eml'), mail(1));
+  writeFileSync(join(input, 'two.eml'), mail(2));
+  writeFileSync(join(input, 'notes.txt'), 'Kontakt: anna.weber@firm.de\n');
+  const downloads: { name: string; path: string }[] = [];
+  page.on('download', async (d) => {
+    const path = join(WORK, `flagged-${downloads.length}-${d.suggestedFilename()}`);
+    await d.saveAs(path);
+    downloads.push({ name: d.suggestedFilename(), path });
+  });
+  const unzip = (zip: string) => JSON.parse(execFileSync('python3', ['-c', 'import json, sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); print(json.dumps({n: z.read(n).decode("latin-1") for n in z.namelist()}))', zip], { encoding: 'utf8' })) as Record<string, string>;
+
+  // left out by default, and each can be saved anyway
+  await setUp(page, input);
+  await mask(page);
+  await asZip(page, false);
+  await page.getByRole('button', { name: 'Save masked copy' }).click();
+  await expect(page.getByRole('heading', { name: DONE })).toBeVisible({ timeout: 180_000 });
+  await expect.poll(() => downloads.length).toBe(1);
+  expect(Object.keys(unzip(downloads[0]!.path)).map((n) => basename(n))).toEqual(['notes.txt']);
+  await page.getByText('Reasons by file').click();
+  await expect(page.getByText(/winmail\.dat/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Save anyway' }).first().click();
+  await expect.poll(() => downloads.length).toBe(2);
+  expect(downloads[1]!.name).toBe('one.eml');
+  const single = readFileSync(downloads[1]!.path, 'latin1');
+  expect(single).toContain('winmail.dat');
+  expect(single).not.toContain('anna.weber@firm.de');
+  await page.getByRole('button', { name: 'Save all 2 anyway (ZIP)' }).click();
+  await expect.poll(() => downloads.length).toBe(3);
+  const all = unzip(downloads[2]!.path);
+  // each at the path it would have in the copy
+  expect(Object.keys(all).sort()).toEqual(['flagged/one.eml', 'flagged/two.eml']);
+  for (const text of Object.values(all)) expect(text).not.toContain('anna.weber@firm.de');
+
+  // with the switch on, they go into the copy and the last page says so
+  await setUp(page, input);
+  await mask(page);
+  await asZip(page, false);
+  await tick(page, 'switch', 'Save flagged files too');
+  await page.getByRole('button', { name: 'Save masked copy' }).click();
+  await expect(page.getByRole('heading', { name: DONE })).toBeVisible({ timeout: 180_000 });
+  await expect.poll(() => downloads.length).toBe(4);
+  const copy = unzip(downloads[3]!.path);
+  expect(Object.keys(copy).map((n) => basename(n)).sort()).toEqual(['notes.txt', 'one.eml', 'two.eml']);
+  for (const text of Object.values(copy)) expect(text).not.toContain('anna.weber@firm.de');
+  await expect(page.getByText('2 files saved although a check flagged them.')).toBeVisible();
+});

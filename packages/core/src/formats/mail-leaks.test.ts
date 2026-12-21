@@ -3,6 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { MaskJob, type JobFile } from '../job.ts';
+import { SAVED_FLAGGED } from '../outcome.ts';
+import type { FileIssue } from '../types.ts';
 import { namesModel, testLexicon } from '../testing.ts';
 import { decodeBase64, decodeQP } from './msg/charset.ts';
 import { emlHandler } from './eml.ts';
@@ -172,10 +174,42 @@ describe('embedded files', () => {
       verify: async () => ({ ok: false, problems: ['does not open'] }),
     };
     const changes = { ...broken, process: async () => u8('changed') };
-    const ctx = (h: typeof broken) => new HandlerRegistry([h]).context('a.eml', 'write', () => undefined, () => {});
-    await expect(ctx(changes).recurse('x.brk', u8('data'))).rejects.toThrow(/does not open/);
+    const issues: FileIssue[] = [];
+    const ctx = (h: typeof broken) => new HandlerRegistry([h]).context('a.eml', 'write', () => undefined, (i) => issues.push(i));
+    // a removable attachment is dropped by the mail; any other part fails the file and keeps its masked bytes
+    await expect(ctx(changes).recurse('x.brk', u8('data'), true)).rejects.toThrow(/does not open/);
+    await expect(ctx(changes).recurse('x.brk', u8('data'))).resolves.toEqual(u8('changed'));
+    expect(issues).toMatchObject([{ level: 'fail', code: 'check-failed', message: expect.stringMatching(/does not open/) }]);
     // an unchanged part is the input itself, which was never written by us
     await expect(ctx(broken).recurse('x.brk', u8('data'))).resolves.toEqual(u8('data'));
+  });
+});
+
+describe('a mail the checks flag can still be saved', () => {
+  // a winmail.dat cannot be masked: the scan flags the mail, and it used to be left out with nothing to save
+  const tnef = file('tnef.eml', u8(`From: a@x.de\r\nSubject: t\r\nContent-Type: multipart/mixed; boundary="b"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nHallo Klaus Krause\r\n--b\r\nContent-Type: application/ms-tnef; name="winmail.dat"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64('xx')}\r\n--b--\r\n`));
+
+  it('is masked and held for Save anyway', async () => {
+    const { job, out } = await mask([tnef]);
+    expect(out.has('tnef.eml')).toBe(false);
+    expect(job.files.get('tnef.eml')).toMatchObject({ status: 'skipped', reason: 'unsafe', held: true, detail: expect.stringMatching(/winmail\.dat/) });
+    const held = latin1(job.held.get('tnef.eml')!);
+    expect(held).not.toMatch(NAMES);
+    expect(held).toContain('winmail.dat');
+  });
+
+  it('goes into the copy when the user chose to save flagged files, with what the check found', async () => {
+    const job = new MaskJob(testLexicon(), new HandlerRegistry([emlHandler, ...textFamilyHandlers, textFallbackHandler]), { seed: 'test' });
+    for (const f of [NOTES, tnef]) await job.scanFile(f);
+    await job.classify(namesModel(['Klaus Krause']));
+    job.saveFlagged = true;
+    const r = await job.writeFile(tnef);
+    expect(latin1(r!.bytes)).not.toMatch(NAMES);
+    const res = job.files.get('tnef.eml')!;
+    expect(res).toMatchObject({ status: 'written', handler: 'eml', outPath: 'tnef.eml' });
+    expect(res.held).toBeUndefined();
+    expect(res.issues.find((i) => i.code === SAVED_FLAGGED)).toMatchObject({ level: 'warn', message: expect.stringMatching(/winmail\.dat/) });
+    expect(job.held.size).toBe(0);
   });
 });
 

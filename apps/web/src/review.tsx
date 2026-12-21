@@ -3,6 +3,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent, type ReactNode, type SetStateAction } from 'react';
 import type { Entry, PreviewSegment } from '@antasar/mask-core';
+import { toWrite } from '@antasar/mask-core/outcome';
 import type { Scan, Ui } from './App.tsx';
 import { Boundary } from './fallback.tsx';
 import { canPickFolder, Choice, Confirm, en, FilePicker, formatNotes, Icon, IN_PARTS, mb, Modal, Note, Paths, Pict, plural, Ready, REASON, Recap, Spinner, Split, StandIn, Switch, today, Toggle, useFreeSpace, zipFits } from './parts.tsx';
@@ -30,25 +31,30 @@ export const copySize = (files: InputFile[], skipped: { path: string }[]) => {
   return files.reduce((n, f) => (out.has(f.path) ? n : n + f.file.size), 0);
 };
 
+/** What the switch that saves flagged files does: on the set up and the review. */
+export const FLAGGED_HINT = 'Include files that fail a check after masking, such as a mail with a part that can’t be masked. They’re marked on the last page. Check them before sharing.';
+
 /** Why Firefox and Safari can't save this copy, and what helps. */
 export const tooBig = (bytes: number) => `${mb(bytes)} exceeds this browser’s ZIP download limit. Use Chrome or Edge to save directly to a folder, or ${IN_PARTS}.`;
 
 type DirPicker = { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> };
 
 /** Where the copy goes and what stays out of it: kept by the app, so a cancelled save comes back to the same choices. */
-export type CopyChoice = { folder: boolean; parent?: FileSystemDirectoryHandle; dropPics: boolean };
+export type CopyChoice = { folder: boolean; parent?: FileSystemDirectoryHandle; dropPics: boolean; saveFlagged: boolean };
 
-export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Settings; keep: boolean; setKeep: (on: boolean) => void; choice: CopyChoice; setChoice: Dispatch<SetStateAction<CopyChoice>>; error: ReactNode; onDecide: (key: string, d: 'mask' | 'keep') => void; onAdd: (texts: string[]) => Promise<Added[]>; onNames: () => void; onSave: (toFolder: boolean, parent: FileSystemDirectoryHandle | undefined, leaveOut: string[]) => void }) {
+export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Settings; keep: boolean; setKeep: (on: boolean) => void; choice: CopyChoice; setChoice: Dispatch<SetStateAction<CopyChoice>>; error: ReactNode; onDecide: (key: string, d: 'mask' | 'keep') => void; onAdd: (texts: string[]) => Promise<Added[]>; onNames: () => void; onSave: (toFolder: boolean, parent: FileSystemDirectoryHandle | undefined, leaveOut: string[], saveFlagged: boolean) => void }) {
   const { scan, files, keep } = p;
   const skipped = useMemo(() => new Set(scan.skipped.map((f) => f.path)), [scan.skipped]);
   // files with pictures inside: nobody checked them, so they can stay out of the copy
   const pics = useMemo(() => [...scan.pictures].filter((f) => !skipped.has(f)), [scan.pictures, skipped]);
-  const { folder, parent, dropPics } = p.choice;
+  const { folder, parent, dropPics, saveFlagged } = p.choice;
   const choose = (patch: Partial<CopyChoice>) => p.setChoice((c) => ({ ...c, ...patch }));
   const setDropPics = (on: boolean) => choose({ dropPics: on });
   const leaveOut = dropPics ? pics : [];
-  const out = files.length - scan.skipped.length - leaveOut.length;
-  const bytes = copySize(files, [...scan.skipped, ...leaveOut.map((path) => ({ path }))]);
+  // a file the scan flagged goes into the copy too when the user saves flagged files
+  const excluded = saveFlagged ? scan.skipped.filter((f) => !toWrite(f)) : scan.skipped;
+  const out = files.length - excluded.length - leaveOut.length;
+  const bytes = copySize(files, [...excluded, ...leaveOut.map((path) => ({ path }))]);
   const zipOk = zipFits(bytes, useFreeSpace());
   const toFolder = canPickFolder && (folder || !zipOk);
   const stuck = !canPickFolder && !zipOk;
@@ -66,7 +72,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
   const [more, setMore] = useState(scan.added > 0);
   const [leaving, setLeaving] = useState(false);
   const found = scan.overview.reduce((n, r) => n + r.count, 0);
-  const gone = scan.skipped.length + leaveOut.length;
+  const gone = excluded.length + leaveOut.length;
   // no folder chosen above: the save button asks for one
   const where = toFolder ? (parent ? `${parent.name} › masked-${today()}` : 'New folder') : 'ZIP file';
   return (
@@ -103,6 +109,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
             <AddName where="these files" onAdd={p.onAdd} />
           </Switch>
           <Switch label="Create recovery key" hint="A separate .antasar file that puts the real names back into AI responses later. Anyone with it can read them." checked={keep} onChange={p.setKeep} />
+          <Switch label="Save flagged files too" hint={FLAGGED_HINT} checked={saveFlagged} onChange={(on) => choose({ saveFlagged: on })} />
         </div>
       </section>
       <section className="summary" aria-label="Summary">
@@ -121,7 +128,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
           ]}
         />
         {stuck && <Note tone="risk">{tooBig(bytes)}</Note>}
-        <button className="btn pri big" disabled={!out || stuck} onClick={() => p.onSave(toFolder, parent, leaveOut)}>
+        <button className="btn pri big" disabled={!out || stuck} onClick={() => p.onSave(toFolder, parent, leaveOut, saveFlagged)}>
           Save masked copy
         </button>
         <p className="meta">Original files are never modified.</p>

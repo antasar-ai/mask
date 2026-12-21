@@ -7,7 +7,7 @@ import { about, Bar, canPickFolder, Choice, Cycle, en, Example, explain, filesFr
 import type { MaskGroup } from '@antasar/mask-core';
 import type { Device, InputFile, Probe } from './protocol.ts';
 import { KeySlot } from './restore.tsx';
-import { tooBig } from './review.tsx';
+import { FLAGGED_HINT, tooBig } from './review.tsx';
 import { runOn, shown, words, type Settings } from './settings.ts';
 import { Benefits, Explain, Maker } from './start.tsx';
 import { counts, FileTree } from './tree.tsx';
@@ -346,6 +346,7 @@ function Options({ ui, files, ruled, settings, setSettings, previous, setPreviou
           {files.length > 0 && words(settings.skip).length > 0 && <p className="meta">{ruled.size ? `${plural(ruled.size, 'file', 'files')} excluded. See the list above.` : 'No file matches.'}</p>}
         </Switch>
         <Switch label="Remove embedded images" hint="Blank PNG, JPEG and GIF images in Office documents, email attachments and ZIP files. Exclude files with other detected pictures, including PDFs with images. Turn off to keep unchecked images." checked={settings.dropPictures} onChange={(on) => set({ dropPictures: on })} />
+        <Switch label="Save flagged files too" hint={FLAGGED_HINT} checked={settings.saveFlagged} onChange={(on) => set({ saveFlagged: on })} />
         <Switch label="Reuse previous recovery key" hint="Load an earlier .antasar key to keep replacements consistent across runs." checked={reuse} onChange={(on) => (setReuse(on), on || setPrevious(undefined))}>
           <KeySlot ui={ui} value={previous} onChange={setPrevious} empty="The .antasar file from an earlier run" />
         </Switch>

@@ -20,6 +20,8 @@ export interface Settings {
   skipOn: boolean;
   /** Blank common embedded images and exclude files with remaining unchecked pictures. */
   dropPictures: boolean;
+  /** Save a file that fails a check after masking into the copy, marked, instead of leaving it out. */
+  saveFlagged: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -35,6 +37,7 @@ export const DEFAULTS: Settings = {
   skip: '',
   skipOn: false,
   dropPictures: true,
+  saveFlagged: false,
 };
 
 const esc = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');

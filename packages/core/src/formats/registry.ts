@@ -72,7 +72,12 @@ export class HandlerRegistry {
         // an embedded file is checked like a file of its own; a part that no longer opens fails the outer file
         if (mode === 'write' && out !== bytes) {
           const v = await h.verify(out, sub);
-          if (!v.ok) throw new SkipFileError('unsafe', `check failed: ${name}: ${v.problems.slice(0, 3).join('; ')}`);
+          if (!v.ok) {
+            const message = `check failed: ${name}: ${v.problems.slice(0, 3).join('; ')}`;
+            // a removable attachment goes; any other part fails the file, which keeps its masked bytes for Save anyway
+            if (removable) throw new SkipFileError('unsafe', message);
+            issue({ level: 'fail', code: 'check-failed', message, path: `${path}/${name}` });
+          }
         }
         const problem = pending.find((i) => i.level === 'fail' || (this.blankImages && (i.code === 'image-not-checked' || i.code === 'not-checked')));
         if (problem) throw new SkipFileError('unsafe', problem.message);

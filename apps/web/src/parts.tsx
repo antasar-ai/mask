@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Edit, FileResult } from '@antasar/mask-core';
 import { isMedia } from '@antasar/mask-core/media';
+import { SAVED_FLAGGED } from '@antasar/mask-core/outcome';
 import type { InputFile } from './protocol.ts';
 
 export const en = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -767,15 +768,17 @@ export const REASON: Record<string, [string, string]> = {
   scanned: ['Scanned PDFs', 'Scanned PDF (no selectable text). Excluded.'],
   'zip-password': ['Password-protected ZIPs', 'Password-protected ZIP. Excluded.'],
   corrupt: ['Corrupted files', 'File is corrupted. Excluded.'],
-  unsafe: ['Failed verification', 'Failed post-mask leak check. Excluded.'],
+  unsafe: ['Flagged by a check', 'A check flagged this file. Left out unless you save it anyway.'],
   error: ['Unreadable files', 'Couldn’t read file. Excluded.'],
 };
 
 /** The files left out, grouped by why, behind one line that says how many. A file that failed a check says what
  * failed: that can name a real value, so it is shown here, on this computer, and never in the list of changes.
- * With onSave, such a file can be saved anyway: the user reads what the check found and decides. */
-export function LeftOut({ list, title, onSave }: { list: FileResult[]; title?: string; onSave?: (path: string) => void }) {
+ * With onSave, such a file can be saved anyway: the user reads what the check found and decides; with more than one,
+ * all of them at once (onSave without a path). */
+export function LeftOut({ list, title, onSave }: { list: FileResult[]; title?: string; onSave?: (path?: string) => void }) {
   if (!list.length) return null;
+  const held = list.filter((f) => f.held).length;
   const by = new Map<string, FileResult[]>();
   for (const f of list) {
     const reason = f.reason ?? 'error';
@@ -800,6 +803,12 @@ export function LeftOut({ list, title, onSave }: { list: FileResult[]; title?: s
             {onSave && fs.some((f) => f.held) ? (
               <>
                 <p className="meta">Only save a file if you’ve checked that the flagged text is safe to share.</p>
+                {held > 1 && (
+                  <button className="btn sm" onClick={() => onSave()}>
+                    <Icon name="download" size={14} />
+                    Save all {en(held)} anyway (ZIP)
+                  </button>
+                )}
                 <Paths list={fs} onSave={onSave} />
               </>
             ) : (
@@ -814,7 +823,7 @@ export function LeftOut({ list, title, onSave }: { list: FileResult[]; title?: s
 
 /** Local details can show attachment names. The downloaded report contains only issue codes. */
 export function formatNotes(f: FileResult) {
-  return [f.path, ...f.issues.filter((i) => i.level === 'warn').map((i) =>
+  return [f.path, ...f.issues.filter((i) => i.level === 'warn' && i.code !== SAVED_FLAGGED).map((i) =>
     i.code === 'attachment-removed' && i.part ? `Removed “${i.part}” because it could not be checked.` : i.message,
   )].join(' · ');
 }
