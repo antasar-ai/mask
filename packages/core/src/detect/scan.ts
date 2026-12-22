@@ -4,7 +4,7 @@
 // Whether a word is a person, a company or a street, the model decides (classify.ts).
 
 import type { Lexicon } from '../lexicon.ts';
-import type { Context, LiteralType, Register, Source } from '../register.ts';
+import type { Context, Register } from '../register.ts';
 import { SOURCE_CONFIDENCE } from '../register.ts';
 import { own } from '../text/normalize.ts';
 import type { Segment, SegmentKind } from '../types.ts';
@@ -104,88 +104,16 @@ export interface ModelText {
   record?: string;
 }
 
-/** Only explicit diagnostic runs should limit text coverage. The app batches instead. */
-export const FULL_TEXT_BUDGET = Infinity;
-
-/** What the scanner writes to: the register, or a recorder on another thread. It never reads the register back. */
-export interface RegisterSink {
+export class Scanner {
+  readonly reg: Register;
   readonly lex: Lexicon;
-  addLiteral(type: LiteralType, text: string, path: string, street?: string): unknown;
-  addName(first: string | undefined, last: string | undefined, source: Source, confidence: number, ctx?: Context): unknown;
-  addOrg(name: string, distinctive: string[], legalForm: string | undefined, source: Source, confidence: number, ctx?: Context, domain?: string): unknown;
-  hintGender(name: string, g: 'm' | 'f'): unknown;
-}
-
-/** One call to the register, as recorded: replayed in input order, it gives the register a direct scan gives. */
-export type ScanOp =
-  | ['literal', LiteralType, string, string, string | undefined]
-  | ['name', string | undefined, string | undefined, Source, number, Context | undefined]
-  | ['org', string, string[], string | undefined, Source, number, Context | undefined, string | undefined]
-  | ['gender', string, 'm' | 'f'];
-
-/**
- * What scanning one file found, made on any thread and structured-cloneable. Applied in input order with
- * Scanner.apply, it changes the register and the model's text exactly as scanning the file here would.
- */
-export interface ScanRecord {
-  ops: ScanOp[];
-  /** The text for the model, in order; empty when it was not asked for. */
-  texts: Omit<ModelText, 'path'>[];
-  /** The file had text that was not asked for: the budget was full when it was read. */
-  textLeft: boolean;
-}
-
-class Recorder implements RegisterSink {
-  readonly ops: ScanOp[] = [];
-  readonly lex: Lexicon;
-  constructor(lex: Lexicon) {
-    this.lex = lex;
-  }
-  addLiteral(type: LiteralType, text: string, path: string, street?: string) {
-    this.ops.push(['literal', type, text, path, street]);
-  }
-  addName(first: string | undefined, last: string | undefined, source: Source, confidence: number, ctx?: Context) {
-    this.ops.push(['name', first, last, source, confidence, ctx]);
-  }
-  addOrg(name: string, distinctive: string[], legalForm: string | undefined, source: Source, confidence: number, ctx?: Context, domain?: string) {
-    this.ops.push(['org', name, distinctive, legalForm, source, confidence, ctx, domain]);
-  }
-  hintGender(name: string, g: 'm' | 'f') {
-    this.ops.push(['gender', name, g]);
-  }
-}
-
-/** A scanner for one file that records instead of registering: record() hands over what it found. */
-export function recordingScanner(lex: Lexicon, keepText: boolean): { scanner: Scanner<RegisterSink>; record(): ScanRecord } {
-  const rec = new Recorder(lex);
-  const scanner = new Scanner<RegisterSink>(rec, keepText ? Infinity : 0);
-  return {
-    scanner,
-    record: () => ({
-      ops: rec.ops,
-      texts: scanner.texts,
-      textLeft: scanner.partial,
-    }),
-  };
-}
-
-export class Scanner<R extends RegisterSink = Register> {
-  readonly reg: R;
-  readonly lex: Lexicon;
-  /** Text for the model, up to textBudget characters of distinct text. */
+  /** Text for the model, since the last releaseTexts. */
   readonly texts: ModelText[] = [];
-  textBudget: number;
-  /** Text was left out of texts because of the budget: texts do not hold the whole folder. */
+  /** Text was released: texts do not hold the whole folder. */
   partial = false;
   /** What the model marked: where a word that is also an ordinary word is a name. */
   readonly marks: Marks = new Map();
   private textChars = 0;
-  /** Called for every text kept, in order: the model's read can start while the scan goes on. */
-  onKeep?: (text: string, path: string) => void;
-  /** The budget is used up: no more text is kept. */
-  get textFull(): boolean {
-    return this.textChars >= this.textBudget;
-  }
   // A repeated value with the same field in the same file receives the same
   // model result. Store its multiplicity instead of retaining a million cells.
   private readonly repeated = new Map<string, ModelText>();
@@ -205,10 +133,9 @@ export class Scanner<R extends RegisterSink = Register> {
     this.textChars = 0;
   }
 
-  constructor(reg: R, textBudget = FULL_TEXT_BUDGET) {
+  constructor(reg: Register) {
     this.reg = reg;
     this.lex = reg.lex;
-    this.textBudget = textBudget;
   }
 
   segment(seg: Segment, path: string) {
@@ -239,53 +166,28 @@ export class Scanner<R extends RegisterSink = Register> {
     this.keepText(text, path, kind, field, nameFieldRole(field) && seg.ctx.record);
   }
 
-  /** Text for the model, up to the budget. */
+  /** Text for the model: a value with its label, a repeated one once. */
   private keepText(raw: string, path: string, kind: SegmentKind, field?: string, record?: string) {
     const { text, at } = modelText(raw, kind, field);
-    this.keep({ text, kind, key: spanKey(raw, kind, field), at, ...(record ? { record } : {}) }, path);
-  }
-
-  private keep(t: Omit<ModelText, 'path'>, path: string) {
-    if (this.textChars >= this.textBudget) {
-      this.partial = true;
-      return;
-    }
+    const key = spanKey(raw, kind, field);
     if (this.texts.at(-1)?.path !== path) this.repeated.clear();
-    const prior = this.repeated.get(t.key);
+    const prior = this.repeated.get(key);
     // a name cell of another row is another person's half: kept, so its row can be linked
-    if (prior && prior.text === t.text && prior.record === t.record) {
-      prior.repeats = (prior.repeats ?? 1) + (t.repeats ?? 1);
+    if (prior && prior.text === text && prior.record === record) {
+      prior.repeats = (prior.repeats ?? 1) + 1;
       return;
     }
     // one copy per distinct text, so the file's whole string is not kept alive by a slice, and a repeated text is
     // not copied again; a repeated text is read once (classify.ts), so only the first counts
-    let text = this.seenTexts.get(t.text);
-    if (text === undefined) {
-      text = own(t.text);
-      this.seenTexts.set(text, text); // the copy as the key too: a slice as key would keep its file alive
-      this.textChars += text.length;
+    let copy = this.seenTexts.get(text);
+    if (copy === undefined) {
+      copy = own(text);
+      this.seenTexts.set(copy, copy); // the copy as the key too: a slice as key would keep its file alive
+      this.textChars += copy.length;
     }
-    const kept = { ...t, text, key: own(t.key), path };
+    const kept: ModelText = { text: copy, kind, key: own(key), at, path, ...(record && { record }) };
     this.repeated.set(kept.key, kept);
     this.texts.push(kept);
-    this.onKeep?.(text, path);
-  }
-
-  /**
-   * What recordingScanner() found in a file, applied here: the same register calls in the same order, the text
-   * kept up to the budget. The file's own name is scanned here first, as scanFile does; the record holds only its content.
-   */
-  apply(rec: ScanRecord, path: string) {
-    const reg = this.reg;
-    for (const op of rec.ops) {
-      if (op[0] === 'literal') reg.addLiteral(op[1], op[2], op[3], op[4]);
-      else if (op[0] === 'name') reg.addName(op[1], op[2], op[3], op[4], op[5]);
-      else if (op[0] === 'org') reg.addOrg(op[1], op[2], op[3], op[4], op[5], op[6], op[7]);
-      else reg.hintGender(op[1], op[2]);
-    }
-    for (const t of rec.texts) this.keep(t, path);
-    // asked without text only once the budget was full: here it would have been left out the same way
-    if (rec.textLeft) this.partial = true;
   }
 
   /** A value under a staff-number, phone, birth-date or IBAN header (bare digits too), or a Jira or

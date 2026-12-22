@@ -86,7 +86,7 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
         <summary>Format warnings in {plural(scan.warnings.length, 'file', 'files')}</summary>
         <Paths list={scan.warnings.map(formatNotes)} />
       </details>}
-      {files.length !== scan.skipped.length && <p className="meta">Replacements apply across the folder automatically. Use the preview to spot-check them. {p.settings.groups.person || p.settings.groups.ids ? 'SharePoint and OneDrive links are replaced so they can’t open the originals.' : ''}</p>}
+      {files.length !== scan.skipped.length && <p className="meta">The same name gets the same replacement in every file. Slide the preview to check. {p.settings.groups.person || p.settings.groups.ids ? 'SharePoint and OneDrive links won’t open the originals.' : ''}</p>}
       <Numbers scan={scan} files={files.length - scan.skipped.length} onDetails={scan.overview.some((o) => o.kind === 'people' || o.kind === 'companies') ? showNames : undefined} />
       <NotChecked skipped={scan.skipped} pics={pics} drop={dropPics} setDrop={setDropPics} copyRest={copyRest} setCopyRest={(on) => choose({ copyRest: on })} />
       <Check {...p} version={names ? opened.current : scan.version} />
@@ -114,26 +114,30 @@ export function Review(p: { ui: Ui; files: InputFile[]; scan: Scan; settings: Se
           <Switch label="Save flagged files too" hint={FLAGGED_HINT} checked={saveFlagged} onChange={(on) => choose({ saveFlagged: on })} />
         </div>
       </section>
-      <section className="summary" aria-label="Summary">
-        <div className="sect-head">
-          <h2>Summary</h2>
-          <button className="link sm" onClick={() => setLeaving(true)}>
-            Change setup
-          </button>
+      <section className="ending" aria-label="Summary">
+        <div className="summary">
+          <div className="sect-head">
+            <h2>Summary</h2>
+            <button className="link sm" onClick={() => setLeaving(true)}>
+              Change setup
+            </button>
         </div>
         <Recap
           rows={[
-            ['Files', `${plural(out, 'file', 'files')} planned for the copy${gone ? `, ${en(gone)} excluded` : ''}`],
+            ['Files', `${plural(out, 'file', 'files')} to save${gone ? `, ${en(gone)} left out` : ''}`],
             ['Found', found ? plural(found, 'name or detail', 'names and details') : 'Nothing'],
             ['Recovery key', keep ? <Ready>Separate file</Ready> : 'None'],
             ['Saved to', where],
           ]}
         />
         {stuck && <Note tone="risk">{tooBig(bytes)}</Note>}
-        <button className="btn pri big" disabled={!out || stuck} onClick={() => p.onSave(toFolder, parent, leaveOut, saveFlagged, copyRest)}>
-          Save masked copy
-        </button>
         <p className="meta">Original files are never modified.</p>
+        </div>
+        <div className="go">
+          <button className="btn pri big" disabled={!out || stuck} onClick={() => p.onSave(toFolder, parent, leaveOut, saveFlagged, copyRest)}>
+            Save masked copy
+          </button>
+        </div>
       </section>
       {names && <Names entries={scan.entries} settings={p.settings} onDecide={p.onDecide} onClose={() => setNames(false)} />}
       {leaving && <Confirm title="Change the setup?" text="Masking runs again. Your answers and added names on this page are lost." yes="Change setup" no="Stay here" onYes={() => p.ui.dispatch({ type: 'back' })} onClose={() => setLeaving(false)} />}
@@ -214,11 +218,11 @@ function NotChecked({ skipped, pics, drop, setDrop, copyRest, setCopyRest }: { s
       <h2>
         {skipped.length > 0 && pics.length > 0 ? (
           <>
-            Not scanned. <span>Excluded files and embedded images need a quick look.</span>
+            Not scanned. <span>Files left out and embedded images need a quick look.</span>
           </>
         ) : skipped.length > 0 ? (
           <>
-            {included ? 'Not masked.' : 'Excluded files.'} <span>{included ? 'Some go into the copy as they are. Check them before sharing.' : 'Unsupported or skipped files stay out of the masked copy.'}</span>
+            {included ? 'Not masked.' : 'Left out.'} <span>{included ? 'Some go into the copy as they are. Check them before sharing.' : 'These files won’t be in the masked copy.'}</span>
           </>
         ) : (
           <>
@@ -231,10 +235,10 @@ function NotChecked({ skipped, pics, drop, setDrop, copyRest, setCopyRest }: { s
           <div className="unchecked-row">
             <Pict name="off" tint={0} />
             <div className="grow">
-              <strong>{included ? `${plural(skipped.length, 'file', 'files')} not masked` : `${plural(skipped.length, 'file', 'files')} excluded`}</strong>
-              <span className={`meta block ${included ? 'mix-warn' : ''}`}>
-                {included ? (included === skipped.length ? `In the copy, unmasked. ${REST_WHY}` : `${en(included)} in the copy unmasked, ${en(skipped.length - included)} left out. Check the included ones before sharing.`) : skipped.length === 1 ? (REASON[skipped[0]!.reason ?? '']?.[1] ?? 'Couldn’t read file. Excluded.') : 'Not included in the masked copy.'}
-              </span>
+              <strong>{included ? `${plural(skipped.length, 'file', 'files')} not masked` : `${plural(skipped.length, 'file', 'files')} left out`}</strong>
+              {(included > 0 || skipped.length === 1) && <span className={`meta block ${included ? 'mix-warn' : ''}`}>
+                {included ? (included === skipped.length ? `In the copy, unmasked. ${REST_WHY}` : `${en(included)} in the copy unmasked, ${en(skipped.length - included)} left out. Check the included ones before sharing.`) : (REASON[skipped[0]!.reason ?? ''] ?? REASON.error!)[1]}
+              </span>}
               <FewFiles list={skipped.map((f) => ({ path: f.path, why: f.detail ?? REASON[f.reason ?? '']?.[0] }))} />
               {rest > 0 && (
                 <div className="rest-line">
@@ -251,7 +255,7 @@ function NotChecked({ skipped, pics, drop, setDrop, copyRest, setCopyRest }: { s
               <strong>Embedded images in {plural(pics.length, 'file', 'files')}</strong>
               <span className="meta block">Image contents aren’t scanned (e.g. screenshots or scanned IDs).</span>
               <FewFiles list={pics.map((path) => ({ path }))} />
-              <Toggle label="Exclude all files with unchecked images" checked={drop} onChange={setDrop} />
+              <Toggle label="Leave out all files with unchecked images" checked={drop} onChange={setDrop} />
             </div>
           </div>
         )}
@@ -268,7 +272,7 @@ function FewFiles({ list }: { list: { path: string; why?: string }[] }) {
       {all ? <Paths list={list.map((f) => f.why ? `${f.path} · ${f.why}` : f.path)} /> : <ul className="paths few">
         {list.slice(0, 5).map((f) => (
           <li key={f.path}>
-            {f.path} {f.why && <span className="meta">{f.why}</span>}
+            {f.path}{f.why && <span className="meta"> · {f.why}</span>}
           </li>
         ))}
       </ul>}
@@ -289,7 +293,6 @@ function firstPreview(fs: InputFile[]): string {
   return [...fs].sort((a, b) => rank(a.path) - rank(b.path))[0]?.path ?? '';
 }
 
-/** One file before and after, any file to pick, a name to add, and every name found. */
 /** One file before and after, any file to pick, and the words left unchanged on request. */
 function Check({ ui, files, scan, settings, version }: Parameters<typeof Review>[0] & { version: number }) {
   const paths = useMemo(() => files.map((f) => f.path), [files]);

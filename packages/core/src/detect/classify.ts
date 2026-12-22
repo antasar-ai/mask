@@ -48,14 +48,11 @@ export type Progress = (done: number, total: number) => void;
 const DOC_CHARS = 100_000;
 
 /**
- * The model's full read, fed one piece of running text at a time in input order, so it can read while the scan
- * goes on. The model reads each file as one text and the spans go back to the pieces they fall in: a name is easier
+ * The model's full read, fed one piece of running text at a time in input order. The model reads each file as one text and the spans go back to the pieces they fall in: a name is easier
  * to see with the page around it ("- Okonkwo hat die Matrix abgestimmt" alone reads as nothing, in the report as a
  * person). A piece repeated in one file (a status, a repeated cell) is read once and gets the spans of its first
  * time there; every file reads its own text, so what the model makes of a file never depends on the files before it.
- * Documents go to the model in calls of at most DETECT_CHUNK texts and DETECT_CHARS characters, cut in
- * order, and a call starts once every document in it is complete: the calls, and so the spans, are the same as
- * reading everything at the end.
+ * Documents go to the model in calls of at most DETECT_CHUNK texts and DETECT_CHARS characters, cut in order.
  */
 export class FullTextRead {
   readonly model: NerModel;
@@ -69,7 +66,6 @@ export class FullTextRead {
   private batch: string[] = [];
   private batchChars = 0;
   private calls: Promise<void> = Promise.resolve();
-  private done = 0;
   private total = 0;
   private report?: Progress;
 
@@ -137,9 +133,8 @@ export class FullTextRead {
         }
         this.found.push(spans);
       }
-      this.done = before + chars;
     });
-    // Report a failed call through finish(), even if scanning is still in progress.
+    // finish() reports a failed call.
     this.calls.catch(() => {});
   }
 
@@ -148,8 +143,6 @@ export class FullTextRead {
     this.closeDocument();
     this.send();
     this.report = onProgress;
-    // read while the scan went on: that part is done already
-    if (this.done) onProgress?.(this.done, this.total);
     await this.calls;
     const out: NerSpan[][] = this.len.map(() => []);
     this.docs.forEach((d, k) => {
@@ -174,12 +167,6 @@ export class FullTextRead {
     for (const [i, k] of this.same) out[i] = out[k]!;
     return out;
   }
-}
-
-async function detectInFiles(model: NerModel, pieces: { text: string; path: string }[], onProgress?: Progress): Promise<NerSpan[][]> {
-  const read = new FullTextRead(model);
-  for (const p of pieces) read.add(p.text, p.path);
-  return read.finish(onProgress);
 }
 
 /** A name the model found, as first name and surname. */
@@ -270,15 +257,16 @@ function addModelPerson(scanner: Scanner, name: string, listed: boolean, score: 
 }
 
 /**
- * The model reads the text the scan kept (up to its budget) once. Each person and company it is sure of goes into
+ * The model reads the text the scan kept once. Each person and company it is sure of goes into
  * the register and into the marks of the segment it stands in. A soft span right before or after a sure person span
  * is part of that name: the model split "Anna Okonkwo" into a soft "Anna" and a sure "Okonkwo".
  */
-export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: Progress, started?: FullTextRead): Promise<void> {
+export async function classifyFullText(scanner: Scanner, model: NerModel, threshold: number, onProgress?: Progress): Promise<void> {
   const texts = scanner.texts;
   if (!texts.length) return;
-  // started: the read that has had every kept text since the scan began (MaskJob.readWhileScanning)
-  const results = started ? await started.finish(onProgress) : await detectInFiles(model, texts, onProgress);
+  const read = new FullTextRead(model);
+  for (const t of texts) read.add(t.text, t.path);
+  const results = await read.finish(onProgress);
   // the first-name and surname cells of one row, by file and row: one person
   const surnames = new Set<string>();
   const rows = new Map<string, Partial<Record<'first' | 'last', NameToken>>>();

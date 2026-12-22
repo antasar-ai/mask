@@ -443,9 +443,9 @@ function Options({ ui, files, ruled, settings, setSettings, output, setOutput }:
         <Switch label="Keep specific words" hint="Never mask these terms, such as your own company name or product names like SAP or Jira." checked={settings.keepOn} onChange={(on) => set({ keepOn: on })}>
           <WordChips label="Words to skip" placeholder="Your company name, SAP, Jira, then Enter" value={settings.keep} onChange={(keep) => set({ keep })} />
         </Switch>
-        <Switch label="Exclude files" hint="Skip by extension (.pdf), folder (Drafts/), or name. Media files are always excluded." checked={settings.skipOn} onChange={(on) => set({ skipOn: on })}>
+        <Switch label="Exclude files" hint="Skip by extension (.pdf), folder (Drafts/), or name. Media files always stay out." checked={settings.skipOn} onChange={(on) => set({ skipOn: on })}>
           <WordChips label="Files to leave out" placeholder="Type .pdf, a folder such as Drafts/, or a name, then Enter" value={settings.skip} onChange={(skip) => set({ skip })} />
-          {files.length > 0 && words(settings.skip).length > 0 && <p className="meta">{ruled.size ? `${plural(ruled.size, 'file', 'files')} excluded. See the list above.` : 'No file matches.'}</p>}
+          {files.length > 0 && words(settings.skip).length > 0 && <p className="meta">{ruled.size ? `${plural(ruled.size, 'file', 'files')} left out. See the list above.` : 'No file matches.'}</p>}
         </Switch>
         <Switch label="Remove embedded images" hint="Blank PNG, JPEG and GIF images in Office documents, email attachments and ZIP files. Exclude files with other detected pictures, including PDFs with images. Turn off to keep unchecked images." checked={settings.dropPictures} onChange={(on) => set({ dropPictures: on })} />
         <Switch label="Save flagged files too" hint={FLAGGED_HINT} checked={settings.saveFlagged} onChange={(on) => set({ saveFlagged: on })} />
@@ -465,7 +465,6 @@ function Options({ ui, files, ruled, settings, setSettings, output, setOutput }:
   );
 }
 
-/** What is removed, in the words of the cards above. */
 /** Every kind of data the settings remove, one chip each; your own words as they are. */
 function removes(s: Settings): string[] {
   const g = s.groups;
@@ -497,49 +496,53 @@ function Summary({ files, unpicked, ruled, settings, probe, previous, kept, useK
   const secs = estimate(bytes, on);
   const disabled = !probe || noModel || !c.read || stuck || (!!previous && previous.state !== 'ok');
   return (
-    <section className="summary" aria-label="Summary">
-      <h2>Summary</h2>
-      <Recap
-        rows={[
-          [
-            'Files',
-            files.length ? (
+    <section className="ending" aria-label="Summary">
+      <div className="summary">
+        <h2>Summary</h2>
+        <Recap
+          rows={[
+            [
+              'Files',
+              files.length ? (
+                <>
+                  {plural(mix.masked, 'file', 'files')} to mask
+                  {rest > 0 && (settings.copyRest ? `, ${en(rest)} included unmasked` : `, ${en(rest)} left out`)}
+                  {settings.dropPictures && <span className="meta block">Embedded images are blanked. Files with other pictures, such as PDF logos, are left out.</span>}
+                  {(settings.groups.person || settings.groups.ids) && <span className="meta block">SharePoint and OneDrive links won’t open the originals.</span>}
+                </>
+              ) : (
+                'None yet'
+              ),
+            ],
+            ['Masks', gone.length ? <Tags list={gone} /> : 'Nothing'],
+            [
+              'Style',
               <>
-                {plural(mix.masked, 'file', 'files')} to mask
-                {rest > 0 && (settings.copyRest ? `, ${en(rest)} included unmasked` : `, ${en(rest)} left out`)}
-                {settings.dropPictures && <span className="meta block">Common embedded images blanked. Files with remaining detected images excluded.</span>}
-                {(settings.groups.person || settings.groups.ids) && <span className="meta block">Recognized SharePoint and OneDrive links disabled.</span>}
-              </>
-            ) : (
-              'None yet'
-            ),
-          ],
-          ['Masks', gone.length ? <Tags list={gone} /> : 'Nothing'],
-          [
-            'Style',
-            <>
-              {settings.style === 'realistic' ? 'Realistic names' : 'Placeholders'}
-              <Example was="Max Müller" now={settings.style === 'realistic' ? shown(settings, 'person', 'Jonas Becker') : shown(settings, 'person', 'Person_001')} />
-              {(previous || (kept && useKept)) && <span className="meta block">Same replacements as {previous ? 'your recovery key' : keyDate(kept!)}</span>}
-            </>,
-          ],
-          ['Local AI', <>{ai}{on && <span className="meta block">{on === 'gpu' ? 'GPU · FP16' : 'CPU · INT8'} for the whole folder</span>}</>],
-          ...(output ? ([['Save to', <><bdi>{output.name}</bdi><span className="meta">New subfolder, without review</span></>]] as [string, ReactNode][]) : []),
-          ...(c.read ? ([['Est. time', `${about(secs).replace(/^a/, 'A')}${fresh ? ', after the download' : ''}`]] as [string, string][]) : []),
-        ]}
-      />
-      {bytes >= 1e9 && !stuck && <Note tone="watch">Make cloud files available offline before starting. Large text exports can take hours or days. Keep this tab open and save to a new local folder with enough free space.</Note>}
-      {stuck && <Note tone="risk">{tooBig(bytes)}</Note>}
-      {files.length ? (
-        <button className="btn pri big" disabled={disabled} onClick={() => onScan(output)}>
-          {output ? 'Mask and save' : 'Start masking'}
-        </button>
-      ) : (
-        <button className="btn pri big" onClick={() => document.getElementById('files')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
-          Choose files
-        </button>
-      )}
-      <p className="meta">Processed locally. Nothing is uploaded.</p>
+                {settings.style === 'realistic' ? 'Realistic names' : 'Placeholders'}
+                <Example was="Max Müller" now={settings.style === 'realistic' ? shown(settings, 'person', 'Jonas Becker') : shown(settings, 'person', 'Person_001')} />
+                {(previous || (kept && useKept)) && <span className="meta block">Same replacements as {previous ? 'your recovery key' : keyDate(kept!)}</span>}
+              </>,
+            ],
+            ['Local AI', <>{ai}{on && <span className="meta block">{on === 'gpu' ? 'GPU · FP16' : 'CPU · INT8'} for the whole folder</span>}</>],
+            ...(output ? ([['Save to', <><bdi>{output.name}</bdi><span className="meta">New subfolder, without review</span></>]] as [string, ReactNode][]) : []),
+            ...(c.read ? ([['Est. time', `${about(secs).replace(/^a/, 'A')}${fresh ? ', after the download' : ''}`]] as [string, string][]) : []),
+          ]}
+        />
+        {bytes >= 1e9 && !stuck && <Note tone="watch">Make cloud files available offline before starting. Large text exports can take hours or days. Keep this tab open and save to a new local folder with enough free space.</Note>}
+        {stuck && <Note tone="risk">{tooBig(bytes)}</Note>}
+        <p className="meta">Processed locally. Nothing is uploaded.</p>
+      </div>
+      <div className="go">
+        {files.length ? (
+          <button className="btn pri big" disabled={disabled} onClick={() => onScan(output)}>
+            {output ? 'Mask and save' : 'Start masking'}
+          </button>
+        ) : (
+          <button className="btn pri big" onClick={() => document.getElementById('files')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
+            Choose files
+          </button>
+        )}
+      </div>
     </section>
   );
 }

@@ -87,6 +87,39 @@ function area(t: Target, pass: (typeof PASSES)[number]): Quad {
 }
 
 /**
+ * One area per run of letters that touch on a line, not one per letter: PDFium compares every area with every glyph,
+ * so its time grows with their number. A gap, a space or another height starts a new area, so nothing that is kept
+ * lies in one.
+ */
+function areas(targets: Target[], pass: (typeof PASSES)[number]): Quad[] {
+  const out: Quad[] = [];
+  let prev: Target | undefined;
+  for (const t of targets) {
+    const q = area(t, pass);
+    const run = out.at(-1);
+    if (prev && run && touch(prev, t) && sameBand(run, q, t)) [run[2], run[3], run[6], run[7]] = [q[2], q[3], q[6], q[7]];
+    else out.push(q);
+    prev = t;
+  }
+  return out;
+}
+
+/** Whether b's glyph starts where a's ends, on the same line. */
+function touch(a: Target, b: Target): boolean {
+  if (a.dir !== b.dir) return false;
+  const [dx, dy] = a.dir;
+  const s = a.ch.size > 0 ? a.ch.size : 10;
+  const step = (b.ch.x - a.ch.x) * dx + (b.ch.y - a.ch.y) * dy;
+  return step > 0 && Math.abs(step - frame(a.ch, a.dir).w) < 0.12 * s;
+}
+
+/** Whether both areas have the same upper and lower edge, measured across the line. */
+function sameBand(a: Quad, b: Quad, { dir: [dx, dy] }: Target): boolean {
+  const across = (q: Quad, k: number) => q[k]! * dy - q[k + 1]! * dx;
+  return Math.abs(across(a, 0) - across(b, 0)) < 0.01 && Math.abs(across(a, 4) - across(b, 4)) < 0.01;
+}
+
+/**
  * Splits a substitute over the lines an edit spans: at spaces, in proportion to the characters removed
  * per line. Without enough spaces the whole substitute goes on the first line.
  */
@@ -311,7 +344,7 @@ export function editPage(pdfium: Pdfium, page: number, before: PdfText, blocks: 
     let after = before;
     let result: Diff = { left: p.targets, moved: 0, shifted: 0, collateral: 0 };
     for (const pass of PASSES) {
-      redact(pdfium, page, pending.map((t) => area(t, pass)));
+      redact(pdfium, page, areas(pending, pass));
       after = pageText(pdfium, page);
       result = diff(before, after, p.targets);
       pending = result.left;

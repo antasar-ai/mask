@@ -1,7 +1,7 @@
 // One masking job: scan every file, decide, ask, then write each file and check it.
 
-import { classifyFullText, FullTextRead, type NerModel } from './detect/classify.ts';
-import { FULL_TEXT_BUDGET, recordingScanner, Scanner, type Marks, type ScanRecord } from './detect/scan.ts';
+import { classifyFullText, type NerModel } from './detect/classify.ts';
+import { Scanner, type Marks } from './detect/scan.ts';
 import { HandlerRegistry } from './formats/registry.ts';
 import { OutputPaths, safePart } from './formats/paths.ts';
 import { extOf } from './formats/encoding.ts';
@@ -40,8 +40,6 @@ export interface JobOptions {
   previousSeed?: string;
   /** Files above this size are skipped and reported. */
   maxFileSize: number;
-  /** Optional limit for diagnostic runs only. Defaults to all text. */
-  fullTextBudget: number;
   /** Substitutes from an earlier run's restore file. */
   previous?: RestoreEntry[];
 }
@@ -54,7 +52,6 @@ export const DEFAULT_OPTIONS: JobOptions = {
   markStandIns: true,
   threshold: 0.3,
   maxFileSize: MAX_FILE_SIZE,
-  fullTextBudget: FULL_TEXT_BUDGET,
 };
 
 export type SkipReason = 'image' | 'video' | 'system' | 'unsupported' | 'too-large' | 'encrypted' | 'macros' | 'scanned' | 'zip-password' | 'unsafe' | 'error' | string;
@@ -126,40 +123,6 @@ function reasonOf(e: unknown): [SkipReason, string] {
   return ['error', e instanceof Error ? e.message : String(e)];
 }
 
-/** One file read by the scan: what it found (applied in input order by MaskJob.applyScan) and how reading went. */
-export interface FileScan {
-  record: ScanRecord;
-  outcome: Omit<FileResult, 'path'>;
-}
-
-/**
- * Reads one file and records what the scan finds in it. It needs no job, so a scan worker can run it while
- * the job applies the files before. keepText: hand over the running text for the model's full read.
- */
-export async function scanContent(handlers: HandlerRegistry, lex: Lexicon, file: JobFile, keepText: boolean): Promise<FileScan> {
-  const { scanner, record } = recordingScanner(lex, keepText);
-  const done = (outcome: Omit<FileResult, 'path'>): FileScan => ({ record: record(), outcome });
-  const skipped = ([reason, detail]: [SkipReason, string?], issues: FileIssue[] = []) => done({ status: 'skipped', reason, detail, issues });
-  const bytes = await file.read();
-  const h = handlers.find(file.path, bytes);
-  if (!h) return skipped(noHandler(file.path));
-  const issues: FileIssue[] = [];
-  const rewrite: Rewrite = (seg: Segment) => {
-    if (seg.ctx.kind === 'file-name') scanner.fileName(seg.text, file.path, seg.ctx.field === 'folder');
-    else scanner.segment(seg, file.path);
-    return undefined;
-  };
-  try {
-    await h.process(bytes, handlers.context(file.path, 'scan', rewrite, (i) => issues.push(i)));
-  } catch (e) {
-    // what the file showed before it failed still counts, as it does for every file
-    return skipped(reasonOf(e), issues);
-  }
-  const fail = issues.find((i) => i.level === 'fail');
-  if (fail) return skipped(['unsafe', fail.message], issues);
-  return done({ status: 'scanned', handler: h.id, issues });
-}
-
 export class MaskJob {
   readonly lex: Lexicon;
   readonly handlers: HandlerRegistry;
@@ -180,7 +143,7 @@ export class MaskJob {
     this.seed = this.options.previousSeed || this.options.seed || randomSeed();
     this.reg = reg ?? new Register(lex);
     if (!reg) for (const w of this.options.neverMask) this.reg.keepWord(w);
-    this.scanner = new Scanner(this.reg, this.options.fullTextBudget);
+    this.scanner = new Scanner(this.reg);
   }
 
   /** Skip decision that needs no reading: images, video, size. */
@@ -200,23 +163,35 @@ export class MaskJob {
     return r;
   }
 
+  /** Reads one file: its folder and file names first, then its content, into the register and the model's text. */
   async scanFile(file: JobFile): Promise<FileResult> {
-    const pre = this.precheck(file.path, file.size);
+    const { path } = file;
+    const pre = this.precheck(path, file.size);
     if (pre) return pre;
-    return this.applyScan(file.path, await scanContent(this.handlers, this.lex, file, this.wantsText()));
+    const bytes = await file.read();
+    this.scanPath(path);
+    const h = this.handlers.find(path, bytes);
+    if (!h) return this.skip(path, ...noHandler(path));
+    const issues: FileIssue[] = [];
+    const rewrite: Rewrite = (seg: Segment) => {
+      if (seg.ctx.kind === 'file-name') this.scanner.fileName(seg.text, path, seg.ctx.field === 'folder');
+      else this.scanner.segment(seg, path);
+      return undefined;
+    };
+    try {
+      await h.process(bytes, this.handlers.context(path, 'scan', rewrite, (i) => issues.push(i)));
+    } catch (e) {
+      // what the file showed before it failed still counts, as it does for every file
+      return this.skip(path, ...reasonOf(e), issues);
+    }
+    const fail = issues.find((i) => i.level === 'fail');
+    if (fail) return this.skip(path, 'unsafe', fail.message, issues);
+    const r: FileResult = { path, status: 'scanned', handler: h.id, issues };
+    this.files.set(path, r);
+    return r;
   }
 
-  /** Whether a file scanned from now on should hand over its running text: no longer once the budget is full. */
-  wantsText(): boolean {
-    return !this.scanner.textFull;
-  }
-
-  /**
-   * A file's scan, made here or on a scan worker (scanContent), applied after every file before it: first its
-   * folder and file names, then what its content showed. Applied in input order, the job comes out the same
-   * whichever thread read which file.
-   */
-  applyScan(path: string, scan: FileScan): FileResult {
+  private scanPath(path: string) {
     const parts = path.split('/');
     parts.forEach((part, i) => {
       if (i < parts.length - 1) {
@@ -226,32 +201,11 @@ export class MaskJob {
       }
       this.scanner.fileName(part, path, i < parts.length - 1);
     });
-    this.scanner.apply(scan.record, path);
-    const r: FileResult = { path, ...scan.outcome };
-    this.files.set(path, r);
-    return r;
   }
 
-  private reading?: FullTextRead;
-
-  /**
-   * Lets the model read the running text while files are still being scanned: what is kept so far now, the rest as
-   * it is kept. classify() with the same model then waits only for what is left. The model reads the same calls
-   * as it would at the end, so the result is the same; only the time it takes changes.
-   */
-  readWhileScanning(model: NerModel) {
-    if (this.reading) return;
-    const read = (this.reading = new FullTextRead(model));
-    for (const t of this.scanner.texts) read.add(t.text, t.path);
-    this.scanner.onKeep = (text, path) => read.add(text, path);
-  }
-
-  /** The model reads all text the scan kept (up to the budget) and decides what is a person or a company. */
+  /** The model reads all text the scan kept and decides what is a person or a company. */
   async classify(model: NerModel | undefined, onProgress?: (done: number, total: number) => void): Promise<void> {
-    const started = this.reading?.model === model ? this.reading : undefined;
-    this.reading = undefined;
-    this.scanner.onKeep = undefined;
-    if (model) await classifyFullText(this.scanner, model, this.options.threshold, onProgress, started);
+    if (model) await classifyFullText(this.scanner, model, this.options.threshold, onProgress);
   }
 
   /**
@@ -504,9 +458,15 @@ export class MaskJob {
   restoreData(): RestoreData {
     const entries = this.getMasker().restoreEntries();
     // A follow-up job's key covers the earlier batches too: names this folder does not mention stay in it. What this
-    // job decided wins: an earlier entry for the same original, or one whose stand-in means someone else now, is dropped.
-    const now = new Set(entries.flatMap((e) => [`${e.type}:${nameKey(e.original)}`, `=${nameKey(e.substitute)}`]));
-    const earlier = (this.options.previous ?? []).filter((e) => !now.has(`${e.type}:${nameKey(e.original)}`) && !now.has(`=${nameKey(e.substitute)}`));
+    // job decided comes first. Someone who got a new stand-in, because the old one is a real name here, keeps the old
+    // entry too: the earlier copy still says it. It goes only when the stand-in means someone else now, or is a name
+    // this copy shows as it is.
+    const now = new Set([...entries.map((e) => nameKey(e.substitute)), ...this.reg.kept]);
+    for (const role of ['first', 'last'] as const) {
+      const masked = new Set(this.options.groups.person ? this.reg.activeTokens(role).map((t) => t.key) : []);
+      for (const k of this.reg[role].keys()) if (!masked.has(k)) now.add(k);
+    }
+    const earlier = (this.options.previous ?? []).filter((e) => !now.has(nameKey(e.substitute)));
     return { format: 'antasar-restore', version: 2, created: new Date().toISOString(), seed: this.seed, style: this.options.style, entries: [...entries, ...earlier] };
   }
 
@@ -514,12 +474,14 @@ export class MaskJob {
   entries(limit = 3000): Entry[] {
     const m = this.getMasker();
     const out: Entry[] = [];
+    // a kind the user chose not to mask has no rows: nothing there is replaced, and a switch would do nothing
+    const { person, org } = this.options.groups;
     const hidden = (t: NameToken) => t.decision === 'keep' && !t.answered;
     // a person as the model marked them: "Steve Canny" is one row, not a first name and a surname
     const paired = new Set<NameToken>();
     const people = new Map<string, number>();
     for (const p of this.reg.pairs.values()) people.set(nameKey(p.last), (people.get(nameKey(p.last)) ?? 0) + 1);
-    for (const [key, p] of this.reg.pairs) {
+    for (const [key, p] of person ? this.reg.pairs : []) {
       // "Wolf Sabine" in a file name is Sabine Wolf: one row, as the masker gives it one stand-in
       const rev = this.reg.pairs.get(`${nameKey(p.last)}|${nameKey(p.first)}`);
       if (rev && rev !== p && (rev.mentions > p.mentions || (rev.mentions === p.mentions && nameKey(rev.first) < nameKey(p.first)))) continue;
@@ -535,12 +497,12 @@ export class MaskJob {
     }
     // a name the model marked on its own: "Ritterwald", "Steve"
     for (const [kind, map] of [['last', this.reg.last], ['first', this.reg.first]] as const) {
-      for (const t of map.values()) {
+      for (const t of person ? map.values() : []) {
         if (hidden(t) || paired.has(t)) continue;
         out.push({ key: `${kind}:${t.key}`, kind: 'person', text: t.text, substitute: t.decision === 'keep' ? t.text : m.maskText(t.text), mentions: t.mentions, files: t.files.size, decision: t.decision });
       }
     }
-    for (const o of this.reg.orgs.values()) {
+    for (const o of org ? this.reg.orgs.values() : []) {
       if (o.decision === 'keep' && !o.answered) continue;
       out.push({ key: `org:${o.key}`, kind: 'org', text: o.name, substitute: o.decision === 'keep' ? o.name : m.maskText(o.name), mentions: o.mentions, files: o.files.size, decision: o.decision });
     }

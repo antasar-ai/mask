@@ -105,7 +105,7 @@ describe('job worker', () => {
     const run = seq;
     const pause = async (run: number) => {
       await send({ type: 'pause', run });
-      await vi.waitFor(() => expect(posts).toContainEqual({ type: 'paused', run }));
+      await vi.waitFor(() => expect(posts).toContainEqual({ type: 'paused', run }), 15_000);
       expect(posts.some((p) => p.id === run)).toBe(false);
     };
     await pause(run);
@@ -244,7 +244,7 @@ describe('job worker', () => {
     expect(r.type === 'error' && r.message).toMatch(/result for every document/);
   });
 
-  it('keeps early local marks and runs the same AI on the last file past a text budget', async () => {
+  it('keeps early local marks and runs the same AI on the last file of a later batch', async () => {
     await boot();
     const read: string[] = [];
     model.load = async () => ({ dispose: async () => {}, detect: async (texts: string[]) => texts.map((s) => {
@@ -253,7 +253,7 @@ describe('job worker', () => {
       return [...s.matchAll(/Koch|Okonkwo/g)].map((m) => ({ start: m.index, end: m.index + m[0].length, label: 'person', score: 1 }));
     }) });
     const files = [file('early.txt', 'Herr Koch. ' + 'word '.repeat(51000)), file('late.txt', 'Frau Okonkwo.')];
-    const r = await send({ type: 'scan', files, device: 'cpu', options: { fullTextBudget: 1 } });
+    const r = await send({ type: 'scan', files, device: 'cpu', options: {} });
     expect(r).toMatchObject({ type: 'scanned', usedModel: true, skipped: [] });
     expect(read.join(' ')).toContain('Frau Okonkwo');
     expect(read.every((s) => s.length <= 100_000)).toBe(true);

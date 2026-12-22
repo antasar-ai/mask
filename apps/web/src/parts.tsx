@@ -749,27 +749,27 @@ export function Problem({ message, actions, onClose }: { message: string; action
 
 /** Why a file is left out, as a short group name and as one line for its preview. */
 export const REASON: Record<string, [string, string]> = {
-  image: ['Images', 'Image files aren’t scanned. Excluded.'],
-  video: ['Audio & video', 'Media files aren’t scanned. Excluded.'],
-  unsupported: ['Unsupported format', 'Unsupported file format. Excluded.'],
-  'too-large': ['Over the size limit', 'Too large for this file type. Excluded.'],
+  image: ['Images', 'Image files aren’t scanned. Left out.'],
+  video: ['Audio & video', 'Media files aren’t scanned. Left out.'],
+  unsupported: ['Unsupported format', 'Unsupported file format. Left out.'],
+  'too-large': ['Over the size limit', 'Too large for this file type. Left out.'],
   'zip-too-large': ['Large archive', 'The expanded archive exceeds the safety limit.'],
   'zip-corrupt': ['Damaged archive', 'The ZIP could not be checked.'],
   'recovery-key': ['Recovery keys', 'A recovery key contains original values. Keep it separate.'],
-  'excluded-pictures': ['Unchecked images', 'Excluded because the file contains unchecked images.'],
+  'excluded-pictures': ['Unchecked images', 'Left out because the file contains unchecked images.'],
   'output-name': ['Output path rejected', 'The destination rejected this file or folder name.'],
   'invalid-json': ['Damaged JSON', 'The JSON is incomplete or malformed.'],
   'invalid-csv': ['Damaged tables', 'The table has invalid quoting.'],
   'invalid-xml': ['Damaged XML', 'The XML could not be parsed.'],
   'unavailable': ['Unavailable files', 'Make the file available offline and select it again.'],
   'unavailable-folder': ['Unavailable folders', 'Could not list the entire folder. Its contents may be missing.'],
-  encrypted: ['Password-protected', 'Password-protected file. Excluded.'],
-  macros: ['Macro-enabled Office files', 'Macro-enabled files aren’t supported. Excluded.'],
-  scanned: ['Scanned PDFs', 'Scanned PDF (no selectable text). Excluded.'],
-  'zip-password': ['Password-protected ZIPs', 'Password-protected ZIP. Excluded.'],
-  corrupt: ['Corrupted files', 'File is corrupted. Excluded.'],
+  encrypted: ['Password-protected', 'Password-protected file. Left out.'],
+  macros: ['Macro-enabled Office files', 'Macro-enabled files aren’t supported. Left out.'],
+  scanned: ['Scanned PDFs', 'Scanned PDF (no selectable text). Left out.'],
+  'zip-password': ['Password-protected ZIPs', 'Password-protected ZIP. Left out.'],
+  corrupt: ['Corrupted files', 'File is corrupted. Left out.'],
   unsafe: ['Flagged by a check', 'A check flagged this file. Left out unless you save it anyway.'],
-  error: ['Unreadable files', 'Couldn’t read file. Excluded.'],
+  error: ['Unreadable files', 'Couldn’t read file. Left out.'],
 };
 
 /** The files left out, grouped by why, behind one line that says how many. A file that failed a check says what
@@ -790,7 +790,7 @@ export function LeftOut({ list, title, onSave }: { list: FileResult[]; title?: s
     <details className="fold">
       <summary>
         <Icon name="ban" size={14} />
-        <span>{title ?? `${plural(list.length, 'file', 'files')} excluded`}</span>
+        <span>{title ?? `${plural(list.length, 'file', 'files')} left out`}</span>
         <Icon name="chevron" size={14} className="caret" />
       </summary>
       <div className="fold-body">
@@ -917,7 +917,7 @@ export function FilePicker({ files, value, onPick, skipped, pictures }: { files:
                     <FileIcon path={f} />
                     <span className="clip grow">{baseName(f)}</span>
                     {pictures.has(f) && <Icon name="image" size={14} />}
-                    {skipped.has(f) && <span className="meta">excluded</span>}
+                    {skipped.has(f) && <span className="meta">left out</span>}
                   </button>
                 </div>
               );

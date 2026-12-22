@@ -172,7 +172,8 @@ export class Masker {
     const lasts = this.reg.activeTokens('last').sort((a, b) => a.key.localeCompare(b.key));
     if (this.opts.style === 'placeholder') {
       let n = draw.highest('Person');
-      for (const e of previous) {
+      // backwards, so the first entry of a name wins (Draw)
+      for (const e of [...previous].reverse()) {
         if (!/^Person_\d+$/.test(e.substitute)) continue;
         if (e.type === 'name') {
           const [first, ...last] = e.original.split(/\s+/);
